@@ -15,7 +15,7 @@ import { qrMatrix, qrSvgPath } from "../../badges/qr";
 
 const LIVE_SITE = String(import.meta.env.VITE_PUBLIC_SITE_URL || "https://www.fockis.com").replace(/\/+$/, "");
 
-function siteOrigin(): { origin: string; local: boolean } {
+export function siteOrigin(): { origin: string; local: boolean } {
   if (typeof window === "undefined") return { origin: LIVE_SITE, local: false };
   const host = window.location.hostname;
   const local = host === "localhost" || host === "127.0.0.1" || host.endsWith(".local");
@@ -26,7 +26,7 @@ export function joinLinkFor(organizationId: string): string {
   return `${siteOrigin().origin}/organizations/${encodeURIComponent(organizationId)}/join`;
 }
 
-function svgMarkup(text: string, size: number): string {
+export function svgMarkup(text: string, size: number): string {
   const m = qrMatrix(text);
   const dim = m.length + 8;
   return (
@@ -35,7 +35,7 @@ function svgMarkup(text: string, size: number): string {
   );
 }
 
-function download(name: string, href: string) {
+export function download(name: string, href: string) {
   const a = document.createElement("a");
   a.href = href;
   a.download = name;
@@ -44,7 +44,7 @@ function download(name: string, href: string) {
   a.remove();
 }
 
-async function downloadPng(text: string, fileName: string) {
+export async function downloadPng(text: string, fileName: string) {
   const svg = svgMarkup(text, 1024);
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   try {

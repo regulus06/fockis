@@ -270,6 +270,18 @@ import { ChurchRequest, ChurchRequestSchema } from './requests/church-request.sc
 import { ChurchRequestsService } from './requests/church-requests.service';
 import { ChurchRequestsController } from './requests/church-requests.controller';
 import { NotificationsModule } from '../notifications/notifications.module';
+
+// Fockis Connect: public visitor registration (no sign-in).
+import {
+  ConnectSettings,
+  ConnectSettingsSchema,
+  Visitor,
+  VisitorSchema,
+  VisitorVisit,
+  VisitorVisitSchema,
+} from './connect/connect.schemas';
+import { ConnectService } from './connect/connect.service';
+import { ConnectController } from './connect/connect.controller';
 import { MessagesModule } from '../messages/messages.module';
 import { RegistrationMailer } from '../events/registrations/registration-mailer';
 
@@ -511,6 +523,12 @@ import { PageBrandingController } from './page-branding/page-branding.controller
         name: OrganizationVisit.name,
         schema: OrganizationVisitSchema,
       },
+      // ----------------------------------------------------------------------
+      // Fockis Connect (visitor profiles and visit records)
+      // ----------------------------------------------------------------------
+      { name: ConnectSettings.name, schema: ConnectSettingsSchema },
+      { name: Visitor.name, schema: VisitorSchema },
+      { name: VisitorVisit.name, schema: VisitorVisitSchema },
     ]),
 
     // ------------------------------------------------------------------------
@@ -561,6 +579,7 @@ import { PageBrandingController } from './page-branding/page-branding.controller
     ChurchMediaController,
     OrganizationVisitsController,
     MyVisitsController,
+    ConnectController,
   ],
 
   // ==========================================================================
@@ -582,6 +601,7 @@ import { PageBrandingController } from './page-branding/page-branding.controller
     ChurchMediaService,
     MediaTranscodeService,
     OrganizationVisitsService,
+    ConnectService,
     MemberHistoryService,
     OrganizationDashboardService,
     OrganizationFollowService,
@@ -631,4 +651,4 @@ import { PageBrandingController } from './page-branding/page-branding.controller
     // ------------------------------------------------------------------------
   ],
 })
-export class ChurchModule {}
+export class ChurchModule {}

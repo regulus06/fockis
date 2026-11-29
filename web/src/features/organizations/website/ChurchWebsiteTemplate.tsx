@@ -90,6 +90,7 @@ import HeroBackgroundDialog, { HERO_KEY, HeroBackdrop, heroFromBranding, heroFro
 import { usePageBranding } from "../branding/usePageBranding";
 import { givingApi, type GivingInfo } from "../giving/givingApi";
 import { adminCenterApi } from "../settings-center/adminCenterApi";
+import PublicVisitorButton, { useConnectButton } from "../connect/PublicVisitorButton";
 import "../styles/ChurchWebsite.scss";
 
 /* ============================================================================
@@ -365,6 +366,9 @@ export default function ChurchWebsiteTemplate({
   /* ------------------------------------------------------------ derived */
 
   const p = (s = "") => `/organizations/${encodeURIComponent(org.id)}${s}`;
+  // Fockis Connect visitor button (server says whether it is on and where it goes).
+  const connect = useConnectButton(org.id);
+  const connectInHero = Boolean(connect?.enabled && connect.showButton && connect.position === "hero");
   const portal = `/organization/me?organizationId=${encodeURIComponent(org.id)}`;
   const signIn = "/login?returnTo=" + encodeURIComponent(p());
   const [brand1, brand2] = brandLines(org.name);
@@ -614,6 +618,30 @@ export default function ChurchWebsiteTemplate({
                 <h1>{org.name}</h1>
                 {tagline && <p className="cw-hero__tagline">{tagline}</p>}
                 {heroQuote && <p className="cw-hero__quote">“{heroQuote}”</p>}
+                {connectInHero ? (
+                  /* Fockis Connect: I'm Visiting · Plan a Visit · Become a Member · Contact Us */
+                  <div className="cw-hero__actions">
+                    <PublicVisitorButton organizationId={org.id} button={connect} placement="hero" className="cw-btn cw-btn--primary cw-btn--lg" />
+                    {live && (
+                      <Link to={p("/live")} className="cw-btn cw-btn--white cw-btn--lg">
+                        <PlayCircle aria-hidden="true" /> {profile.liveButton}
+                      </Link>
+                    )}
+                    {profile.visitButton && (
+                      <Link to={p("/visit")} className="cw-btn cw-btn--white cw-btn--lg">
+                        <MapPin aria-hidden="true" /> {profile.visitButton}
+                      </Link>
+                    )}
+                    {!access.isMember && !access.isPending && joinOpen && connect?.membershipOpen && (
+                      <Link to={p("/join")} className="cw-btn cw-btn--white cw-btn--lg">
+                        <UserPlus aria-hidden="true" /> {connect.membershipLabel}
+                      </Link>
+                    )}
+                    <a href="#contact" className="cw-btn cw-btn--white cw-btn--lg">
+                      <Mail aria-hidden="true" /> Contact Us
+                    </a>
+                  </div>
+                ) : (
                 <div className="cw-hero__actions">
                   {live ? (
                     <Link to={p("/live")} className="cw-btn cw-btn--primary cw-btn--lg">
@@ -632,6 +660,7 @@ export default function ChurchWebsiteTemplate({
                     <CalendarDays aria-hidden="true" /> {profile.scheduleButton}
                   </a>
                 </div>
+                )}
               </div>
 
               <aside className="cw-schedule" id="schedule" aria-labelledby="cw-schedule-title">
@@ -1247,6 +1276,7 @@ export default function ChurchWebsiteTemplate({
       {qrOpen && givingOn && <GivingQrDialog organizationId={org.id} organizationName={org.name} onClose={() => setQrOpen(false)} />}
       {giveOpen && giving?.enabled && <GiveDialog organizationId={org.id} info={giving} initialHistory={giveHistory} initialFund={giveFund} signedIn={signedIn} signInHref={"/login?returnTo=" + encodeURIComponent(p("?give=1" + (giveFund ? "&fund=" + encodeURIComponent(giveFund) : "") + "#give"))} onClose={() => (setGiveOpen(false), setGiveFund(undefined))} />}
       {aboutEditor && <PageBrandingEditor organizationId={org.id} pageKey={ABOUT_KEY} pageLabel="About section image" icon={Church} initialTab="banner" onClose={() => setAboutEditor(false)} />}
+      <PublicVisitorButton organizationId={org.id} button={connect} placement="floating" />
     </div>
   );
 }

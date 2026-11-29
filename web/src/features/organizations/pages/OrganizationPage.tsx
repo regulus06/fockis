@@ -76,6 +76,7 @@ import { categoryInfo, termsFor, welcomesVisitors } from "../ui/orgTerminology";
 import { Alert, Avatar, EmptyState, OrgLogoBox, errorMessage, formatDate, useOrgFonts } from "../ui/orgUi";
 import FockisFMark from "../ui/FockisFMark";
 import ChurchWebsiteTemplate, { isChurchType } from "../website/ChurchWebsiteTemplate";
+import { AutoVisitorButton } from "../connect/PublicVisitorButton";
 import "../ui/fockisOrgTheme.scss";
 import "../styles/OrganizationPublicSite.scss";
 
@@ -457,6 +458,7 @@ export default function OrganizationPage({
           <h1>{org.name}</h1>
           {tagline && <p className="fos-hero__tagline">{tagline}</p>}
           <div className="fos-hero__actions">
+            <AutoVisitorButton organizationId={org.id} className="fo-btn fo-btn--primary" />
             {visits && !access.isMember && (
               <Link to={p("/visit")} className="fo-btn fo-btn--primary">
                 Plan a Visit

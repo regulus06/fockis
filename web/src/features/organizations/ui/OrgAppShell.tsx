@@ -33,6 +33,7 @@ import { ChevronDown, LogOut, PanelLeftClose, PanelLeftOpen, UserCog } from "luc
 import type { LucideIcon } from "lucide-react";
 import {
   Bell,
+  UserPlus,
   Building2,
   CalendarCheck,
   CalendarDays,
@@ -132,6 +133,7 @@ function adminNav(org: ShellOrganization): { main: NavItem[]; modules: NavItem[]
   if (welcomesVisitors(org.organizationType)) {
     main.splice(6, 0, { to: p("/admin/visits"), label: "Visit requests", icon: CalendarCheck });
   }
+  main.splice(2, 0, { to: p("/admin/connect"), label: "Visitors & Connections", icon: UserPlus });
   const existing = new Set(main.map((m) => m.to));
   const modules = modulesFor(org.organizationType)
     .filter((m) => m.available && m.path && !existing.has(p(m.path)))

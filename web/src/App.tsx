@@ -110,6 +110,8 @@ import OrganizationDepartmentManagement from "./features/organizations/admin/Org
 import MinistriesPage from "./features/organizations/ministries/MinistriesPage";
 import OrganizationEventManagement from "./features/organizations/admin/OrganizationEventManagement";
 import CreateMemberPage from "./features/organizations/admin/members/CreateMemberPage";
+import ConnectAdminPage from "./features/organizations/admin/ConnectAdminPage";
+import VisitorRegistrationPage from "./features/organizations/connect/VisitorRegistrationPage";
 import OrganizationMembersAdminPage from "./features/organizations/admin/OrganizationMembersAdminPage";
 import CreateOrganizationWizard from "./features/organizations/admin/CreateOrganizationWizard";
 import RequireOrgAdmin, { LegacyAdminRedirect } from "./features/organizations/ui/RequireOrgAdmin";
@@ -1292,6 +1294,12 @@ function FockisApp(): React.JSX.Element {
         element={<OrganizationVisitRoute />}
       />
 
+      {/* Fockis Connect: visitor registration, no sign-in (link, QR, kiosk). */}
+      <Route
+        path="/organizations/:organizationId/connect"
+        element={<VisitorRegistrationPage />}
+      />
+
       <Route
         path="/organizations/:organizationId/members"
         element={<OrganizationMembersRoute />}
@@ -1448,6 +1456,12 @@ function FockisApp(): React.JSX.Element {
       <Route
         path="/organizations/:organizationId/admin/payouts"
         element={<OrgPayoutsPage />}
+      />
+
+      {/* Fockis Connect: visitor registrations, QR codes, settings. */}
+      <Route
+        path="/organizations/:organizationId/admin/connect"
+        element={<RequireOrgAdmin><ConnectAdminPage /></RequireOrgAdmin>}
       />
 
       {/* Plan-a-visit requests (dates, party size). */}
