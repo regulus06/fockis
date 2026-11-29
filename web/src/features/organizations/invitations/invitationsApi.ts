@@ -4,11 +4,15 @@
  * invitation page, certificate verification) need no sign-in.
  */
 
-import { CHURCH_API_BASE, ChurchApiError, ChurchAuthError, buildQuery, churchGet, churchPatch, churchPost, churchUpload, getAuthToken } from "../api/organizationApi";
+import { CHURCH_API_BASE, ChurchApiError, ChurchAuthError, buildQuery, churchGet, churchPatch, churchPost, churchRequest, churchUpload, getAuthToken } from "../api/organizationApi";
+
+/** Public calls carry the session when there is one and work without it. */
+const guest = () => !getAuthToken();
 
 const org = (id: string) => `/organizations/${encodeURIComponent(id)}`;
 const base = (id: string) => `${org(id)}/invitations`;
 const mine = (id: string) => `${org(id)}/my-invitations`;
+const inv = (token: string) => `/invite/${encodeURIComponent(token)}`;
 
 export type Stage = "created" | "opened" | "sent" | "accepted" | "registered" | "attended" | "membership_requested" | "membership_approved" | "declined" | "expired" | "revoked";
 export type CampaignStatus = "draft" | "scheduled" | "active" | "paused" | "completed" | "cancelled" | "archived";
@@ -140,6 +144,9 @@ export interface RecordDetail extends InvitationRecord {
   attendance: { at: string; method: string; online: boolean; by: string | null; note: string }[];
   history: { at: string; action: string; note: string; by: string | null }[];
   final: boolean;
+  /** The guest's answer on the public invitation page (not a visit). */
+  rsvp?: { mode: "accept" | "register"; attendance: "in_person" | "online"; guests: number; message?: string; consent: boolean; at: string; plannedFor: string | null } | null;
+  declineReason?: string;
 }
 
 export interface InviteLink {
@@ -300,7 +307,21 @@ export interface InviteSettings {
   currency: string;
   requireRewardApproval: boolean;
   showGuestNamesToInviters: boolean;
+  whatToExpect: ExpectItem[];
+  whatToExpectCustom: boolean;
+  quickFields: Record<QuickField, FieldMode>;
   canEdit: boolean;
+}
+
+export type FieldMode = "required" | "optional" | "hidden";
+export type QuickField = "email" | "phone" | "guests" | "attendance" | "message";
+export const QUICK_FIELD_LABEL: Record<QuickField, string> = { email: "Email", phone: "Phone", guests: "People coming with them", attendance: "In person / online", message: "Message" };
+export const EXPECT_ICONS = ["music", "book", "users", "coffee", "baby", "car", "map", "cap", "help", "handshake", "presentation", "chat", "monitor", "heart", "hands", "dumbbell", "smile", "info", "trophy"] as const;
+export interface ExpectItem {
+  title: string;
+  description: string;
+  icon: (typeof EXPECT_ICONS)[number] | string;
+  visible: boolean;
 }
 
 export interface Annual {
@@ -314,20 +335,70 @@ export interface Annual {
   topInviters: Standing[];
 }
 
-export interface PublicInvite {
-  organization: { id: string; name: string; logoUrl: string | null };
-  inviter: string | null;
+export type DestinationState = "open" | "cancelled" | "ended" | "not_open" | "closed" | "full";
+export interface PublicDestination {
+  type: "event" | "service" | "program" | "membership" | "custom" | "visit" | "unavailable";
+  title?: string;
+  description?: string;
+  coverUrl?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  timeZone?: string | null;
+  branch?: string | null;
+  location?: string;
+  address?: string;
+  online?: boolean;
+  inPerson?: boolean;
+  hours?: string[];
+  schedule?: string;
+  url?: string;
+  host?: string;
+  state?: DestinationState;
+  eventPath?: string;
+  registerPath?: string;
+  registration?: { mode: string; required: boolean; paid: boolean; minPrice: number; currency: string; allowGuests: boolean; remaining: number | null; closesAt: string | null; waitlist: boolean };
+}
+
+/** The public invitation page (GET /invite/:token). Never carries member IDs or contact details. */
+export interface PublicInvitePage {
+  organization: { id: string; name: string; logoUrl: string | null; coverUrl: string | null; tagline: string; description: string; mission: string; category: string; type: string | null; path: string };
+  inviter: { name: string; photoUrl: string | null } | null;
   code: string;
   campaign: { name: string; description: string; coverUrl: string | null; status: string; startAt: string | null; endAt: string | null } | null;
+  personal: { note: string; guestFirstName: string; declined: boolean; responded: boolean } | null;
   purpose: TargetType;
-  destination: { path: string; external: boolean; label: string };
+  destination: PublicDestination;
+  actions: { acceptKey: string; membershipKey: string; quickRegistration: boolean; visitorForm: boolean; visitorPath: string; membership: boolean; membershipPath: string; external: { url: string; host: string } | null };
+  whatToExpect: ExpectItem[];
+  explore: { events: string | null; programs: string | null; membership: string | null; about: string };
+  contact: { phone: string; email: string; website: string; address: string; directions: string | null };
+  quickFields: Record<QuickField, FieldMode>;
+  formToken: string;
+  viewer: { firstName: string; lastName: string; email: string } | null;
   notice: string;
-  declined: boolean;
-  canDecline: boolean;
-  personalNote?: string;
-  guestFirstName?: string;
-  event?: { title: string; startDate: string | null; endDate: string | null; timeZone: string | null; location: string; coverUrl: string | null; cancelled: boolean } | null;
-  service?: string | null;
+}
+
+export interface RespondBody {
+  mode: "accept" | "register";
+  formToken: string;
+  website: string;
+  r?: string;
+  firstName: string;
+  lastName: string;
+  email?: string;
+  phone?: string;
+  guests?: number;
+  attendance?: "in_person" | "online";
+  message?: string;
+  consent: boolean;
+  verified?: string;
+}
+export interface RespondResult {
+  status: "accepted" | "registered";
+  alreadyResponded: boolean;
+  reference: string;
+  firstName: string;
+  destination: { type: PublicDestination["type"]; title?: string; startDate: string | null; endDate: string | null; timeZone: string | null; location: string; address: string; online: boolean };
 }
 
 export interface MyInvitations {
@@ -587,10 +658,14 @@ export const invitationsApi = {
   claim: (o: string, body: { token?: string; code?: string; r?: string }) => churchPost<{ attributed: boolean }>(`${mine(o)}/claim`, body),
 
   /* public */
-  resolve: (token: string, r?: string, s?: AbortSignal) => churchGet<PublicInvite>(`/invite/${encodeURIComponent(token)}`, { r }, s),
-  open: (token: string, r?: string) => churchPost<{ ok: boolean }>(`/invite/${encodeURIComponent(token)}/open`, r ? { r } : {}),
-  decline: (token: string, r: string) => churchPost<{ declined: boolean }>(`/invite/${encodeURIComponent(token)}/decline`, { r }),
-  verifyCertificate: (token: string, s?: AbortSignal) => churchGet<Certificate>(`/invite-certificates/${encodeURIComponent(token)}`, undefined, s),
+  page: (token: string, r?: string, s?: AbortSignal) => churchRequest<PublicInvitePage>(inv(token), { query: { r }, signal: s, anonymous: guest() }),
+  open: (token: string, r?: string) => churchRequest<{ ok: boolean }>(`${inv(token)}/open`, { method: "POST", body: r ? { r } : {}, anonymous: guest() }),
+  respond: (token: string, body: RespondBody) => churchRequest<RespondResult>(`${inv(token)}/respond`, { method: "POST", body, anonymous: guest() }),
+  decline: (token: string, body: { r?: string; reason?: string }) => churchRequest<{ declined: boolean }>(`${inv(token)}/decline`, { method: "POST", body, anonymous: true }),
+  verifyStart: (token: string, email: string) => churchRequest<{ sent: boolean; message: string }>(`${inv(token)}/verify`, { method: "POST", body: { email }, anonymous: true }),
+  verifyConfirm: (token: string, email: string, code: string) =>
+    churchRequest<{ firstName: string; lastName: string; email: string; phone: string; verified: string }>(`${inv(token)}/verify/confirm`, { method: "POST", body: { email, code }, anonymous: true }),
+  verifyCertificate: (token: string, s?: AbortSignal) => churchRequest<Certificate>(`/invite-certificates/${encodeURIComponent(token)}`, { signal: s, anonymous: guest() }),
 };
 
 /** Download an export (CSV / Excel) with the session token. */

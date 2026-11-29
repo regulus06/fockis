@@ -496,3 +496,46 @@ export function purposesFor(organizationType: string | null | undefined, orgName
   ];
   return [...(byCat[cat] ?? general), common.online, common.membership, common.campaign];
 }
+
+/* ------------------------------------------------------ public invitation page */
+
+export interface ExpectItem {
+  title: string;
+  description: string;
+  /** Icon key the page knows (music, book, users, coffee, baby, car, map, cap, help, handshake, presentation, chat, monitor, heart, hands, dumbbell, smile, info, trophy). */
+  icon: string;
+  visible: boolean;
+}
+
+const X = (title: string, icon: string, description = '', visible = true): ExpectItem => ({ title, description, icon, visible });
+
+/** Category defaults for "What to expect" (organizations edit them in Settings). */
+export function defaultExpectations(organizationType: string | null | undefined): ExpectItem[] {
+  const cat = categoryOf(organizationType);
+  const by: Partial<Record<ConnectCategory, ExpectItem[]>> = {
+    faith: [X('Uplifting Worship', 'music'), X('Practical Message', 'book'), X('Friendly People', 'users'), X('Fellowship After Service', 'coffee'), X("Children's Programs", 'baby', '', false), X('Parking Information', 'car', '', false)],
+    education: [X('Campus Tour', 'map'), X('Meet Instructors', 'cap'), X('Program Information', 'book'), X('Admissions Assistance', 'help')],
+    business: [X('Networking', 'handshake'), X('Presentations', 'presentation'), X('Professional Discussions', 'chat'), X('Product Demonstrations', 'monitor')],
+    nonprofit: [X('Meet the Team', 'users'), X('Our Mission', 'heart'), X('Ways to Help', 'hands'), X('Refreshments', 'coffee')],
+    sports: [X('Friendly Coaches', 'users'), X('Try a Session', 'dumbbell'), X('Meet the Club', 'trophy'), X('Facilities Tour', 'map')],
+  };
+  return by[cat] ?? [X('A Warm Welcome', 'smile'), X('Meet People', 'users'), X('Learn About Us', 'info'), X('Refreshments', 'coffee')];
+}
+
+export const EXPECT_ICONS = ['music', 'book', 'users', 'coffee', 'baby', 'car', 'map', 'cap', 'help', 'handshake', 'presentation', 'chat', 'monitor', 'heart', 'hands', 'dumbbell', 'smile', 'info', 'trophy'];
+
+/** Which wording the page uses for the main actions (translated on the page). */
+export function actionKeys(organizationType: string | null | undefined, target: TargetType, event?: { required: boolean; paid: boolean; online: boolean; rsvp: boolean } | null) {
+  const cat = categoryOf(organizationType);
+  let accept = 'accept';
+  if (target === 'event' && event) accept = event.online && !event.required ? 'join_online' : event.paid ? 'reserve' : event.required ? 'register_event' : 'rsvp';
+  else if (target === 'service') accept = 'register_service';
+  else if (target === 'visitor_form' && cat === 'education') accept = 'campus_tour';
+  else if (target === 'program') accept = 'join_program';
+  const membership = cat === 'faith' ? 'become_member' : cat === 'clubs' || cat === 'sports' ? 'join_club' : cat === 'nonprofit' || cat === 'social' || cat === 'environment' || cat === 'civic' ? 'join_community' : 'apply_membership';
+  return { accept, membership, category: cat };
+}
+
+/** Quick registration fields an organization can switch (names are always asked). */
+export const QUICK_FIELDS = ['email', 'phone', 'guests', 'attendance', 'message'] as const;
+export const QUICK_DEFAULTS: Record<string, 'required' | 'optional' | 'hidden'> = { email: 'optional', phone: 'optional', guests: 'hidden', attendance: 'optional', message: 'hidden' };

@@ -3,7 +3,10 @@
  * without signing in; staff calls need the right organization permissions.
  */
 
-import { churchGet, churchPatch, churchPost } from "../api/organizationApi";
+import { churchGet, churchPatch, churchRequest, getAuthToken } from "../api/organizationApi";
+
+/** Public calls: send the session when there is one, work without it otherwise. */
+const guest = () => !getAuthToken();
 
 const base = (organizationId: string) => `/organizations/${encodeURIComponent(organizationId)}/connect`;
 
@@ -164,13 +167,13 @@ export interface ConnectSettings {
 }
 
 export const connectApi = {
-  button: (organizationId: string, signal?: AbortSignal) => churchGet<ConnectButton>(`${base(organizationId)}/button`, undefined, signal),
+  button: (organizationId: string, signal?: AbortSignal) => churchRequest<ConnectButton>(`${base(organizationId)}/button`, { signal, anonymous: guest() }),
 
   form: (organizationId: string, query: { branch?: string; service?: string; source?: string }, signal?: AbortSignal) =>
-    churchGet<ConnectForm>(`${base(organizationId)}/form`, { branch: query.branch || undefined, service: query.service || undefined, source: query.source || undefined }, signal),
+    churchRequest<ConnectForm>(`${base(organizationId)}/form`, { query: { branch: query.branch || undefined, service: query.service || undefined, source: query.source || undefined }, signal, anonymous: guest() }),
 
   submit: (organizationId: string, body: { formToken: string; source: ConnectSource; answers: Record<string, unknown>; website: string; invite?: string; inviteRecipient?: string }) =>
-    churchPost<ConnectConfirmation>(`${base(organizationId)}/visits`, body),
+    churchRequest<ConnectConfirmation>(`${base(organizationId)}/visits`, { method: "POST", body, anonymous: guest() }),
 
   visits: (organizationId: string, query: Record<string, string | number | undefined>, signal?: AbortSignal) =>
     churchGet<ConnectVisitPage>(`${base(organizationId)}/visits`, query, signal),

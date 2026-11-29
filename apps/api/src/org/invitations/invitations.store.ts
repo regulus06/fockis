@@ -56,6 +56,8 @@ export function settingsDefaults(s: Lean | null): Lean {
     currency: s?.currency ?? '',
     requireRewardApproval: s?.requireRewardApproval !== false,
     showGuestNamesToInviters: s?.showGuestNamesToInviters !== false,
+    whatToExpect: Array.isArray(s?.whatToExpect) ? s.whatToExpect : null,
+    quickFields: s?.quickFields && typeof s.quickFields === 'object' ? s.quickFields : {},
   };
 }
 

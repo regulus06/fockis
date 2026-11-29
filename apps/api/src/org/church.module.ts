@@ -290,6 +290,7 @@ import {
   InviteCampaignSchema,
   InviteLinkSchema,
   InviteMemberPrefsSchema,
+  InviteOtpSchema,
   InviteOpenSchema,
   InviteRewardSchema,
   InviteSettingsSchema,
@@ -301,6 +302,7 @@ import { InviteCampaignsService } from './invitations/invite-campaigns.service';
 import { InviteRewardsService } from './invitations/invite-rewards.service';
 import { InviteReportsService } from './invitations/invite-reports.service';
 import { InviteMemberService } from './invitations/invite-member.service';
+import { PublicInvitationService } from './invitations/invite-public.service';
 import { InvitationsController, MyInvitationsController, PublicInvitationsController } from './invitations/invitations.controller';
 import { MessagesModule } from '../messages/messages.module';
 import { RegistrationMailer } from '../events/registrations/registration-mailer';
@@ -560,6 +562,7 @@ import { PageBrandingController } from './page-branding/page-branding.controller
       { name: INVITE_MODELS.reward, schema: InviteRewardSchema },
       { name: INVITE_MODELS.award, schema: InviteAwardSchema },
       { name: INVITE_MODELS.prefs, schema: InviteMemberPrefsSchema },
+      { name: INVITE_MODELS.otp, schema: InviteOtpSchema },
     ]),
 
     // ------------------------------------------------------------------------
@@ -642,6 +645,7 @@ import { PageBrandingController } from './page-branding/page-branding.controller
     InviteRewardsService,
     InviteReportsService,
     InviteMemberService,
+    PublicInvitationService,
     MemberHistoryService,
     OrganizationDashboardService,
     OrganizationFollowService,

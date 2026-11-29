@@ -18,6 +18,7 @@ function matchValue(v: any, cond: any): boolean {
       if (op === '$in') return (c as any[]).some((x) => (Array.isArray(v) ? v.some((y) => same(y, x)) : same(v, x)));
       if (op === '$gte') return v != null && v >= (c as any);
       if (op === '$lt') return v != null && v < (c as any);
+      if (op === '$gt') return v != null && v > (c as any);
       if (op === '$lte') return v != null && v <= (c as any);
       if (op === '$elemMatch') return Array.isArray(v) && v.some((x) => matches(x, c));
       throw new Error(`op ${op}`);

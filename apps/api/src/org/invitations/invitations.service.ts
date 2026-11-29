@@ -168,6 +168,7 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
       campaign: c ? { id: String(c._id), name: c.name, status: c.status } : null,
       target: { type: l.target?.type ?? 'visitor_form', eventId: l.target?.eventId ? String(l.target.eventId) : null, branchId: l.target?.branchId ? String(l.target.branchId) : null, service: l.target?.service ?? '', url: l.target?.url ?? '' },
       opens: l.opens ?? 0,
+      declines: l.declines ?? 0,
       lastOpenedAt: iso(l.lastOpenedAt),
       expiresAt: iso(l.expiresAt),
       revokedAt: iso(l.revokedAt),
@@ -932,6 +933,8 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
     return {
       ...out,
       visitorId: r.visitorId ? String(r.visitorId) : null,
+      rsvp: r.rsvp ? { mode: r.rsvp.mode, attendance: r.rsvp.attendance, guests: r.rsvp.guests ?? 0, message: privateOk ? r.rsvp.message || '' : '', consent: Boolean(r.rsvp.consent), at: iso(r.rsvp.at), plannedFor: iso(r.rsvp.plannedFor) } : null,
+      declineReason: r.declineReason || '',
       registrationCount: (r.registrationIds ?? []).length,
       visitCount: (r.visitIds ?? []).length,
       attendance: (r.attendance ?? []).map((a: Lean) => ({ at: iso(a.at), method: a.method, online: Boolean(a.online), by: a.by ? (actors.get(String(a.by)) ?? 'Staff') : null, note: a.note || '' })),

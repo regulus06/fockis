@@ -1327,3 +1327,74 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Settings: "What to expect" editor (public invitation page) */
+.fir-expect {
+  ol {
+    list-style: none;
+    margin: 8px 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+  li {
+    display: grid;
+    grid-template-columns: 150px minmax(120px, 1fr) minmax(160px, 2fr) auto;
+    gap: 8px;
+    align-items: center;
+    &.is-hidden {
+      opacity: 0.55;
+    }
+    input,
+    select {
+      min-width: 0;
+      border: 1px solid #d5dce8;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font: inherit;
+      background: #fff;
+    }
+  }
+  &__tools {
+    display: inline-flex;
+    gap: 4px;
+  }
+  &__btn {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid #d5dce8;
+    border-radius: 8px;
+    background: #fff;
+    cursor: pointer;
+    svg {
+      width: 16px;
+      height: 16px;
+    }
+    &:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+  }
+  &__foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  &__sub {
+    font-size: 1rem;
+    margin-top: 18px;
+  }
+  @media (max-width: 760px) {
+    li {
+      grid-template-columns: 1fr 1fr;
+      padding: 10px;
+      border: 1px solid #e3e9f2;
+      border-radius: 10px;
+      input:last-of-type {
+        grid-column: 1 / -1;
+      }
+    }
+  }
+}

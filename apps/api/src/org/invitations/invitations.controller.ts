@@ -27,6 +27,7 @@ import { InviteCampaignsService } from './invite-campaigns.service';
 import { InviteReportsService } from './invite-reports.service';
 import { InviteRewardsService } from './invite-rewards.service';
 import { InviteMemberService } from './invite-member.service';
+import { PublicInvitationService } from './invite-public.service';
 import { InviteStore } from './invitations.store';
 
 type Body_ = Record<string, unknown>;
@@ -472,43 +473,68 @@ export class PublicInvitationsController {
   constructor(
     private readonly invitations: InvitationsService,
     private readonly rewards: InviteRewardsService,
+    private readonly publicInvites: PublicInvitationService,
   ) {}
 
+  /** The invitation page (signed-in visitors get their own name prefilled). */
   @Public()
+  @UseGuards(OptionalJwtAuthGuard)
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Get('invite/:token')
   @Header('Cache-Control', 'no-store')
-  resolve(@Param('token') token: string, @Query('r') r?: string) {
-    return this.invitations.resolve(token, r);
+  page(@Param('token') token: string, @Query('r') r: string | undefined, @Req() req: Request) {
+    return this.publicInvites.page(token, r, optionalUserId(req));
   }
 
   @Public()
-  @UseGuards(OptionalJwtAuthGuard)
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Post('invite/:token/open')
   open(@Param('token') token: string, @Body() body: Body_, @Req() req: Request) {
     return this.invitations.open(token, req.ip, typeof body?.r === 'string' ? body.r : undefined);
   }
 
+  /** Accept or quick-register (same workflow). 10 per hour per network. */
+  @Public()
+  @UseGuards(OptionalJwtAuthGuard)
+  @Throttle({ default: { limit: 10, ttl: 60 * 60 * 1000 } })
+  @Post('invite/:token/respond')
+  respond(@Param('token') token: string, @Body() body: Body_, @Req() req: Request) {
+    return this.publicInvites.respond(token, body ?? {}, { ip: req.ip, userId: optionalUserId(req) });
+  }
+
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('invite/:token/decline')
-  decline(@Param('token') token: string, @Body() body: Body_) {
-    return this.invitations.decline(token, String(body?.r ?? ''));
+  decline(@Param('token') token: string, @Body() body: Body_, @Req() req: Request) {
+    return this.publicInvites.decline(token, body ?? {}, req.ip);
+  }
+
+  /** Returning visitors: email a one-time code (same answer whether or not the email is known). */
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 10 * 60_000 } })
+  @Post('invite/:token/verify')
+  verify(@Param('token') token: string, @Body() body: Body_) {
+    return this.publicInvites.verifyStart(token, body ?? {});
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 10 * 60_000 } })
+  @Post('invite/:token/verify/confirm')
+  verifyConfirm(@Param('token') token: string, @Body() body: Body_) {
+    return this.publicInvites.verifyConfirm(token, body ?? {});
   }
 
   @Public()
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Get('invite-certificates/:token')
-  verify(@Param('token') token: string) {
+  certificate(@Param('token') token: string) {
     return this.rewards.verify(token);
   }
 
   @Public()
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Get('organizations/:organizationId/members/:membershipId/distinctions')
-  distinctions(@Param('organizationId') o: string, @Param('membershipId') m: string, @Req() req: Request) {
-    void optionalUserId(req);
+  distinctions(@Param('organizationId') o: string, @Param('membershipId') m: string) {
     return this.rewards.publicDistinctions(o, m);
   }
 }

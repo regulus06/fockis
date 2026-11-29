@@ -324,6 +324,23 @@ function RecordDialog({ organizationId, id, can, onClose, onChanged }: { organiz
               <dd>
                 <StagePill stage={r.stage} /> {r.archivedAt && <span className="fmm-muted">(archived)</span>}
               </dd>
+              {r.rsvp && (
+                <>
+                  <dt>Answer on the invitation page</dt>
+                  <dd>
+                    {r.rsvp.mode === "register" ? "Quick registration" : "Accepted"} · {r.rsvp.attendance === "online" ? "online" : "in person"}
+                    {r.rsvp.guests > 0 && ` · +${r.rsvp.guests} ${r.rsvp.guests === 1 ? "person" : "people"}`}
+                    {r.rsvp.consent ? " · agreed to be contacted" : " · no contact consent"}
+                    {r.rsvp.message && <span className="fmm-muted"> — “{r.rsvp.message}”</span>}
+                  </dd>
+                </>
+              )}
+              {r.declineReason && (
+                <>
+                  <dt>Decline reason</dt>
+                  <dd>{r.declineReason}</dd>
+                </>
+              )}
             </dl>
             <ol className="fir-timeline" aria-label="Lifecycle">
               {steps

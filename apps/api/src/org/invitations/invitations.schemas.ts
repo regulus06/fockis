@@ -29,6 +29,7 @@ export const INVITE_MODELS = {
   reward: 'InviteReward',
   award: 'InviteAward',
   prefs: 'InviteMemberPrefs',
+  otp: 'InviteOtp',
 } as const;
 
 /* -------------------------------------------------------------- settings */
@@ -65,6 +66,10 @@ export const InviteSettingsSchema = new Schema(
     requireRewardApproval: { type: Boolean, default: true },
     /** Members see their guests' first name and last initial (otherwise "Guest" + a short reference). */
     showGuestNamesToInviters: { type: Boolean, default: true },
+    /** Public invitation page: "What to expect" (null = category defaults). */
+    whatToExpect: { type: [Object], default: null },
+    /** Public invitation page: quick registration field modes (email, phone, guests, attendance, message). */
+    quickFields: { type: Object, default: {} },
     updatedBy: { type: OID, default: null },
   },
   { timestamps: true, collection: 'organization_invite_settings' },
@@ -190,6 +195,9 @@ export const InviteLinkSchema = new Schema(
     lastOpenedAt: { type: Date, default: null },
     /** Shares the member started (WhatsApp, SMS, email app…). Not confirmed deliveries. */
     shares: { type: Object, default: {} },
+    /** Anonymous "no thank you" from people opening a shared link (never tied to anyone). */
+    declines: { type: Number, default: 0 },
+    declineReasons: { type: [Object], default: [] },
     lastSharedAt: { type: Date, default: null },
     expiresAt: { type: Date, default: null },
     revokedAt: { type: Date, default: null },
@@ -268,6 +276,9 @@ export const InvitationSchema = new Schema(
     inviterLabel: { type: String, default: '', maxlength: 120 },
     /** The member's personal note, shown on the guest's invitation page. */
     note: { type: String, default: '', maxlength: 500 },
+    /** What the guest told us when accepting / registering (quick registration). */
+    rsvp: { type: Object, default: null },
+    declineReason: { type: String, default: '', maxlength: 300 },
     guestEmail: { type: String, default: '', select: false },
     visitorId: { type: OID, default: null },
     guestUserId: { type: OID, default: null },
@@ -383,6 +394,22 @@ export const InviteMemberPrefsSchema = new Schema(
   { timestamps: true, collection: 'organization_invite_member_prefs' },
 );
 InviteMemberPrefsSchema.index({ organizationId: 1, membershipId: 1 }, { unique: true });
+
+/* ------------------------------------------------- returning visitor codes */
+
+export const InviteOtpSchema = new Schema(
+  {
+    organizationId: { type: OID, required: true },
+    emailHash: { type: String, required: true },
+    codeHash: { type: String, required: true },
+    attempts: { type: Number, default: 0 },
+    expiresAt: { type: Date, required: true },
+    usedAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: 'organization_invite_otps' },
+);
+InviteOtpSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+InviteOtpSchema.index({ organizationId: 1, emailHash: 1, createdAt: -1 });
 
 export type Lean = Record<string, any>;
 export const asOid = (v: unknown): Types.ObjectId | null => (v && Types.ObjectId.isValid(String(v)) ? new Types.ObjectId(String(v)) : null);

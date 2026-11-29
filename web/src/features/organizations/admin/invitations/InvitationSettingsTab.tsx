@@ -3,9 +3,9 @@
  */
 
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, Loader2, Plus, RotateCcw, Trash2 } from "lucide-react";
 
-import { invitationsApi, METRIC_LABEL, type InviteSettings, type Metric } from "../../invitations/invitationsApi";
+import { EXPECT_ICONS, QUICK_FIELD_LABEL, invitationsApi, METRIC_LABEL, type ExpectItem, type FieldMode, type InviteSettings, type Metric, type QuickField } from "../../invitations/invitationsApi";
 import { Alert, Skeleton, errorMessage } from "../../ui/orgUi";
 
 function Toggle({ label, help, checked, disabled, onChange }: { label: string; help?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
@@ -47,9 +47,11 @@ export default function InvitationSettingsTab({ organizationId }: { organization
     setError("");
     setNotice("");
     try {
-      const { canEdit: _c, ...body } = d!;
+      const { canEdit: _c, whatToExpectCustom, whatToExpect, ...rest } = d!;
       void _c;
-      const s = await invitationsApi.saveSettings(organizationId, body);
+      // Not customised: keep following the category defaults (null resets).
+      const body = { ...rest, whatToExpect: whatToExpectCustom ? whatToExpect.map((x) => ({ ...x, title: x.title.trim(), description: x.description.trim() })).filter((x) => x.title) : null };
+      const s = await invitationsApi.saveSettings(organizationId, body as unknown as Partial<InviteSettings>);
       setSaved(s);
       setD(s);
       setNotice("Settings saved.");
@@ -121,6 +123,24 @@ export default function InvitationSettingsTab({ organizationId }: { organization
         <Toggle label="Tell administrators a day before a campaign ends" checked={d.notifyAdminsCampaignEnding} disabled={ro} onChange={(v) => set("notifyAdminsCampaignEnding", v)} />
       </div>
 
+      <h2 className="fir-card__title">Invitation page</h2>
+      <p className="fmm-muted">What guests see on the public invitation page. Items follow your organization type until you change them.</p>
+      <ExpectEditor items={d.whatToExpect} custom={d.whatToExpectCustom} disabled={ro} onChange={(items) => setD({ ...d, whatToExpect: items, whatToExpectCustom: true })} onReset={() => setD({ ...d, whatToExpect: saved.whatToExpectCustom ? [] : saved.whatToExpect, whatToExpectCustom: false })} />
+      <h3 className="fir-card__title fir-expect__sub">Quick registration fields</h3>
+      <p className="fmm-muted">First and last name are always required. Events that need a ticket use their own registration.</p>
+      <div className="fmm-form__row">
+        {(Object.keys(QUICK_FIELD_LABEL) as QuickField[]).map((k) => (
+          <label key={k} className="fmm-field">
+            <span>{QUICK_FIELD_LABEL[k]}</span>
+            <select value={d.quickFields[k]} disabled={ro} onChange={(e) => set("quickFields", { ...d.quickFields, [k]: e.target.value as FieldMode })}>
+              <option value="optional">Optional</option>
+              <option value="required">Required</option>
+              <option value="hidden">Hidden</option>
+            </select>
+          </label>
+        ))}
+      </div>
+
       <h2 className="fir-card__title">Rewards &amp; certificates</h2>
       <div className="fcx-toggles">
         <Toggle label="Awards need a second approval" help="When on, awards from approved winners start as “pending review”." checked={d.requireRewardApproval} disabled={ro} onChange={(v) => set("requireRewardApproval", v)} />
@@ -157,5 +177,82 @@ export default function InvitationSettingsTab({ organizationId }: { organization
         </div>
       )}
     </section>
+  );
+}
+
+const ICON_LABEL: Record<string, string> = {
+  music: "Music",
+  book: "Book",
+  users: "People",
+  coffee: "Coffee",
+  baby: "Children",
+  car: "Parking",
+  map: "Map",
+  cap: "Education",
+  help: "Help",
+  handshake: "Handshake",
+  presentation: "Presentation",
+  chat: "Conversation",
+  monitor: "Screen",
+  heart: "Heart",
+  hands: "Helping hands",
+  dumbbell: "Fitness",
+  smile: "Smile",
+  info: "Information",
+  trophy: "Trophy",
+};
+
+/** Up to 12 items; hidden items stay saved but are not shown to guests (8 shown at most). */
+function ExpectEditor({ items, custom, disabled, onChange, onReset }: { items: ExpectItem[]; custom: boolean; disabled: boolean; onChange: (items: ExpectItem[]) => void; onReset: () => void }) {
+  const update = (i: number, patch: Partial<ExpectItem>) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const move = (i: number, dir: -1 | 1) => {
+    const next = [...items];
+    const [x] = next.splice(i, 1);
+    next.splice(i + dir, 0, x);
+    onChange(next);
+  };
+  return (
+    <div className="fir-expect">
+      {!custom && <p className="fmm-muted">{items.length ? "Using the suggested items for your organization type." : "The suggested items for your organization type will appear after you save."}</p>}
+      <ol>
+        {items.map((x, i) => (
+          <li key={i} className={x.visible ? "" : "is-hidden"}>
+            <select aria-label="Icon" value={x.icon} disabled={disabled} onChange={(e) => update(i, { icon: e.target.value })}>
+              {EXPECT_ICONS.map((ic) => (
+                <option key={ic} value={ic}>
+                  {ICON_LABEL[ic] ?? ic}
+                </option>
+              ))}
+            </select>
+            <input aria-label="Title" value={x.title} maxLength={60} placeholder="Title" disabled={disabled} onChange={(e) => update(i, { title: e.target.value })} />
+            <input aria-label="Description" value={x.description} maxLength={200} placeholder="Short description (optional)" disabled={disabled} onChange={(e) => update(i, { description: e.target.value })} />
+            <span className="fir-expect__tools">
+              <button type="button" className="fir-expect__btn" disabled={disabled} aria-label={x.visible ? "Hide from guests" : "Show to guests"} title={x.visible ? "Shown" : "Hidden"} onClick={() => update(i, { visible: !x.visible })}>
+                {x.visible ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+              </button>
+              <button type="button" className="fir-expect__btn" disabled={disabled || i === 0} aria-label="Move up" onClick={() => move(i, -1)}>
+                <ArrowUp aria-hidden="true" />
+              </button>
+              <button type="button" className="fir-expect__btn" disabled={disabled || i === items.length - 1} aria-label="Move down" onClick={() => move(i, 1)}>
+                <ArrowDown aria-hidden="true" />
+              </button>
+              <button type="button" className="fir-expect__btn" disabled={disabled} aria-label="Remove" onClick={() => onChange(items.filter((_, j) => j !== i))}>
+                <Trash2 aria-hidden="true" />
+              </button>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="fir-expect__foot">
+        <button type="button" className="fo-btn fo-btn--secondary" disabled={disabled || items.length >= 12} onClick={() => onChange([...items, { title: "", description: "", icon: "smile", visible: true }])}>
+          <Plus aria-hidden="true" /> Add item
+        </button>
+        {custom && (
+          <button type="button" className="fo-btn fo-btn--secondary" disabled={disabled} onClick={onReset}>
+            <RotateCcw aria-hidden="true" /> Use suggested items
+          </button>
+        )}
+      </div>
+    </div>
   );
 }

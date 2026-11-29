@@ -10,7 +10,7 @@ import { Types } from 'mongoose';
 
 import { buildCsv, buildXlsx } from '../../events/registrations/xlsx-lite';
 import { ChurchPermission } from '../enums/permission.enum';
-import { DEFAULT_RULES, percentChange, previousPeriod, rankInviters, type RankRules } from './invitations.logic';
+import { DEFAULT_RULES, EXPECT_ICONS, QUICK_DEFAULTS, QUICK_FIELDS, defaultExpectations, percentChange, previousPeriod, rankInviters, type RankRules } from './invitations.logic';
 import { type Lean } from './invitations.schemas';
 import { InvitationsService } from './invitations.service';
 import { InviteCampaignsService } from './invite-campaigns.service';
@@ -377,7 +377,14 @@ export class InviteReportsService {
     await this.s.require(organizationId, userId, ChurchPermission.ViewInvitations);
     const org = await this.s.organization(organizationId);
     const settings = await this.s.settings(org._id);
-    return { ...settings, currency: settings.currency || (await this.s.orgCurrency(org._id)), canEdit: await this.s.can(organizationId, userId, ChurchPermission.ManageInvitationSettings) };
+    return {
+      ...settings,
+      whatToExpect: settings.whatToExpect ?? defaultExpectations(org.organizationType),
+      whatToExpectCustom: Array.isArray(settings.whatToExpect),
+      quickFields: { ...QUICK_DEFAULTS, ...(settings.quickFields ?? {}) },
+      currency: settings.currency || (await this.s.orgCurrency(org._id)),
+      canEdit: await this.s.can(organizationId, userId, ChurchPermission.ManageInvitationSettings),
+    };
   }
 
   async updateSettings(organizationId: string, userId: string, body: Lean) {
@@ -408,6 +415,25 @@ export class InviteReportsService {
       const c = str(body.currency, 3).toUpperCase();
       if (c && !/^[A-Z]{3}$/.test(c)) throw new BadRequestException('Choose a valid currency.');
       set.currency = c;
+    }
+    if (body?.whatToExpect !== undefined) {
+      if (body.whatToExpect === null) set.whatToExpect = null;
+      else {
+        if (!Array.isArray(body.whatToExpect) || body.whatToExpect.length > 12) throw new BadRequestException('Up to 12 “What to expect” items.');
+        set.whatToExpect = body.whatToExpect.map((x: Lean) => {
+          const title = str(x?.title, 60);
+          if (!title) throw new BadRequestException('Each “What to expect” item needs a title.');
+          return { title, description: str(x?.description, 200), icon: EXPECT_ICONS.includes(String(x?.icon)) ? String(x.icon) : 'info', visible: x?.visible !== false };
+        });
+      }
+    }
+    if (body?.quickFields && typeof body.quickFields === 'object') {
+      const q: Lean = {};
+      for (const f of QUICK_FIELDS) {
+        const v = String(body.quickFields[f] ?? '');
+        if (['required', 'optional', 'hidden'].includes(v)) q[f] = v;
+      }
+      set.quickFields = q;
     }
     set.updatedBy = new Types.ObjectId(userId);
     await this.s.settingsModel.updateOne({ organizationId: org._id }, { $set: set, $setOnInsert: { organizationId: org._id } }, { upsert: true }).exec();
