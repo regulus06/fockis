@@ -169,7 +169,7 @@ export const connectApi = {
   form: (organizationId: string, query: { branch?: string; service?: string; source?: string }, signal?: AbortSignal) =>
     churchGet<ConnectForm>(`${base(organizationId)}/form`, { branch: query.branch || undefined, service: query.service || undefined, source: query.source || undefined }, signal),
 
-  submit: (organizationId: string, body: { formToken: string; source: ConnectSource; answers: Record<string, unknown>; website: string }) =>
+  submit: (organizationId: string, body: { formToken: string; source: ConnectSource; answers: Record<string, unknown>; website: string; invite?: string }) =>
     churchPost<ConnectConfirmation>(`${base(organizationId)}/visits`, body),
 
   visits: (organizationId: string, query: Record<string, string | number | undefined>, signal?: AbortSignal) =>

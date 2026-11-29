@@ -21,6 +21,7 @@ import { joinOrganization } from "../api/organizationsApi";
 import { ChurchApiError, ChurchAuthError, getAuthToken } from "../api/organizationApi";
 import { publicOrganizationApi } from "../api/visitsApi";
 import { MembershipStatus, type Organization } from "../types/organization.types";
+import { currentInvite, invitationsApi } from "../invitations/invitationsApi";
 import "../styles/OrganizationForms.scss";
 
 type Viewer = { isAuthenticated?: boolean };
@@ -75,6 +76,9 @@ export default function OrganizationJoinPage(): React.JSX.Element {
     setSending(true);
     setError(null);
     try {
+      // Came through a member's invitation? Keep the attribution (never blocks the request).
+      const invite = currentInvite(org.id);
+      if (invite) await invitationsApi.claim(org.id, { token: invite }).catch(() => undefined);
       const res = await joinOrganization(org.id, { phone: phone.trim(), message: message.trim(), source: "link" });
       setResult(res.membershipStatus === MembershipStatus.Active ? "active" : "pending");
     } catch (err) {

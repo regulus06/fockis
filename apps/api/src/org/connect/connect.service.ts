@@ -13,7 +13,8 @@
  * same 10 minutes → the same record is returned, not a second one).
  */
 
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { Connection, Model, Types } from 'mongoose';
@@ -263,6 +264,8 @@ export class ConnectService {
     @InjectConnection() private readonly connection: Connection,
     private readonly members: MembersService,
     private readonly notifications: NotificationsService,
+    /** Invitations & Recognition listens for registrations that came through an invitation. */
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
 
   /* ------------------------------------------------------------ helpers */
@@ -499,10 +502,11 @@ export class ConnectService {
     const interests = Array.isArray(clean.values.interests) ? (clean.values.interests as string[]) : [];
     const purposeAnswer = clean.responses.find((r) => r.id === 'purpose');
     let reference = '';
+    let visitId = '';
     for (let attempt = 0; attempt < 3; attempt++) {
       reference = randomBytes(5).toString('base64url').replace(/[-_]/g, 'X').toUpperCase().slice(0, 7);
       try {
-        await this.visitModel.create({
+        const createdVisit = await this.visitModel.create({
           organizationId: org._id,
           visitorId: visitor._id,
           reference,
@@ -524,6 +528,7 @@ export class ConnectService {
           guests: Number(clean.values.guests ?? clean.values.familyCount ?? 0) || 0,
           dedupeKey,
         });
+        visitId = createdVisit?._id ? String(createdVisit._id) : '';
         break;
       } catch (err: any) {
         if (err?.code !== 11000) throw err;
@@ -559,6 +564,27 @@ export class ConnectService {
       .exec();
 
     void this.notifyStaff(org, `${firstName} ${lastName}`.trim(), clean.values.firstTime === 'yes', branch?.name ?? '');
+
+    // Invitation attribution (handled by Invitations & Recognition; never blocks the registration).
+    const invite = str(body?.invite, 64);
+    const inviteCode = String(clean.values.inviteCode ?? '');
+    if ((invite || inviteCode) && this.events) {
+      this.events.emit('invitations.connect.registered', {
+        organizationId: String(org._id),
+        visitorId: String(visitor._id),
+        visitId,
+        email,
+        name: `${firstName} ${lastName}`.trim(),
+        userId: meta.userId ?? null,
+        invite: invite || null,
+        inviteCode: inviteCode || null,
+        branchId: branch?.id ?? null,
+        service: String(clean.values.service ?? ''),
+        firstTime: clean.values.firstTime === 'yes' ? true : clean.values.firstTime === 'no' ? false : null,
+        source,
+        ip: meta.ip,
+      });
+    }
 
     return this.confirmation(org, t, settings, prefs, reference, clean.values, false);
   }

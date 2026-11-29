@@ -112,6 +112,10 @@ import OrganizationEventManagement from "./features/organizations/admin/Organiza
 import CreateMemberPage from "./features/organizations/admin/members/CreateMemberPage";
 import ConnectAdminPage from "./features/organizations/admin/ConnectAdminPage";
 import VisitorRegistrationPage from "./features/organizations/connect/VisitorRegistrationPage";
+import InvitationsAdminPage from "./features/organizations/admin/invitations/InvitationsAdminPage";
+import InviteLandingPage from "./features/organizations/invitations/InviteLandingPage";
+import CertificateVerifyPage from "./features/organizations/invitations/CertificateVerifyPage";
+import MyInvitationsPage from "./features/organizations/invitations/MyInvitationsPage";
 import OrganizationMembersAdminPage from "./features/organizations/admin/OrganizationMembersAdminPage";
 import CreateOrganizationWizard from "./features/organizations/admin/CreateOrganizationWizard";
 import RequireOrgAdmin, { LegacyAdminRedirect } from "./features/organizations/ui/RequireOrgAdmin";
@@ -1283,6 +1287,24 @@ function FockisApp(): React.JSX.Element {
         element={<BadgeVerifyPage />}
       />
 
+      {/* A member's own invitations, links, campaigns and distinctions. */}
+      <Route
+        path="/organizations/:organizationId/my-invitations"
+        element={<MyInvitationsPage />}
+      />
+
+      {/* Public: an invitation link / QR code (no account needed). */}
+      <Route
+        path="/invite/:token"
+        element={<InviteLandingPage />}
+      />
+
+      {/* Public: what a distinction certificate's QR code opens. */}
+      <Route
+        path="/certificates/verify/:token"
+        element={<CertificateVerifyPage />}
+      />
+
       {/* A member's own history in this organization. */}
       <Route
         path="/organizations/:organizationId/my-history"
@@ -1456,6 +1478,20 @@ function FockisApp(): React.JSX.Element {
       <Route
         path="/organizations/:organizationId/admin/payouts"
         element={<OrgPayoutsPage />}
+      />
+
+      {/* Invitations & Recognition (tabs in step with the sidebar sub-menu). */}
+      <Route
+        path="/organizations/:organizationId/admin/invitations"
+        element={<RequireOrgAdmin><InvitationsAdminPage /></RequireOrgAdmin>}
+      />
+      <Route
+        path="/organizations/:organizationId/admin/invitations/campaigns/:campaignId"
+        element={<RequireOrgAdmin><InvitationsAdminPage /></RequireOrgAdmin>}
+      />
+      <Route
+        path="/organizations/:organizationId/admin/invitations/:tab"
+        element={<RequireOrgAdmin><InvitationsAdminPage /></RequireOrgAdmin>}
       />
 
       {/* Fockis Connect: visitor registrations, QR codes, settings. */}

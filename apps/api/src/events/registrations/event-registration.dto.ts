@@ -20,6 +20,13 @@ const trim = () => Transform(({ value }) => (typeof value === "string" ? value.t
 
 /** POST /events/:eventId/register */
 export class RegisterForEventDto {
+  /** Invitation link token (Invitations & Recognition); checked by the server. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]*$/, { message: "Invalid invitation." })
+  invite?: string;
+
   @trim()
   @IsString()
   @IsNotEmpty({ message: "Enter your full name." })

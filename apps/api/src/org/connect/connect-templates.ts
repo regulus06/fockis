@@ -291,6 +291,15 @@ function universalEnd(): ConnectField[] {
   return [
     { id: 'message', type: 'textarea', label: 'Additional message', mode: 'optional', max: 1000, placeholder: 'How can we help you?' },
     { id: 'guests', type: 'number', label: 'People visiting with you', mode: 'hidden', min: 0, max: 30, help: 'Not counting yourself.' },
+    {
+      id: 'inviteCode',
+      type: 'text',
+      label: 'Were you invited by someone?',
+      help: 'Optional: enter the invitation code they gave you. It only tells the organization who invited you.',
+      mode: 'optional',
+      max: 12,
+      placeholder: 'Invitation code',
+    },
     { id: 'contactConsent', type: 'consent', label: 'I agree to be contacted about my visit.', mode: 'optional' },
   ];
 }

@@ -10,6 +10,7 @@ import { CircleCheck, Loader2, Send, ShieldCheck, UserPlus, X } from "lucide-rea
 
 import { connectApi, type ConnectConfirmation, type ConnectForm, type ConnectSource } from "./connectApi";
 import DynamicVisitorForm, { validateClient, type Answers } from "./DynamicVisitorForm";
+import { currentInvite } from "../invitations/invitationsApi";
 
 interface Props {
   organizationId: string;
@@ -52,6 +53,8 @@ export default function VisitorRegistrationPanel({ organizationId, source, branc
       .form(organizationId, { branch, service, source }, controller.signal)
       .then((f) => {
         if (controller.signal.aborted) return;
+        // Came through an invitation link: the code question is not needed.
+        if (currentInvite(organizationId)) f = { ...f, fields: f.fields.filter((x) => x.id !== "inviteCode") };
         setForm(f);
         setAnswers({ visitDate: f.preselect.visitDate, ...(f.preselect.branchId ? { branchId: f.preselect.branchId } : {}), ...(f.preselect.service ? { service: f.preselect.service } : {}) });
         onLoadedRef.current?.(f);
@@ -101,7 +104,7 @@ export default function VisitorRegistrationPanel({ organizationId, source, branc
     setSending(true);
     setSendError("");
     try {
-      const result = await connectApi.submit(organizationId, { formToken: form.formToken, source, answers, website: honeypot });
+      const result = await connectApi.submit(organizationId, { formToken: form.formToken, source, answers, website: honeypot, invite: currentInvite(organizationId) ?? undefined });
       setDone(result);
       setAnswers({});
       topRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });

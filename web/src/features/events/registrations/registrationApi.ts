@@ -163,6 +163,8 @@ export interface RegisterInput {
   agreeToTerms: boolean;
   guestNames?: string[];
   country?: string;
+  /** Invitation the guest came through (Invitations & Recognition); checked by the server. */
+  invite?: string;
 }
 
 export interface RegisterResult {

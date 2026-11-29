@@ -1,0 +1,163 @@
+/* Public invitation & certificate pages (fiv-*). */
+
+.fiv {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px 14px;
+  background: radial-gradient(circle at 20% 0%, #1e3a8a, transparent 60%), linear-gradient(160deg, #0b1532, #12308a 60%, #f5f7fc 60.1%);
+}
+.fiv-card {
+  width: min(560px, 100%);
+  background: #fff;
+  color: #0f172a;
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgb(11 21 50 / 25%);
+  padding: 26px 24px 8px;
+  overflow: hidden;
+  h1 {
+    font-family: Georgia, serif;
+    font-size: 1.7rem;
+    margin: 10px 0 4px;
+  }
+  h2 {
+    margin: 4px 0 8px;
+    font-size: 1.15rem;
+    color: #b8901c;
+  }
+  p {
+    line-height: 1.5;
+  }
+  &--center {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: center;
+    padding: 30px;
+  }
+}
+.fiv-cover {
+  display: block;
+  width: calc(100% + 48px);
+  margin: -26px -24px 14px;
+  height: 160px;
+  object-fit: cover;
+}
+.fiv-org {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  img,
+  span {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    object-fit: cover;
+    background: #eaf1ff;
+    color: #1d4ed8;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+  }
+}
+.fiv-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #475569;
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+.fiv-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0 6px;
+  .fcn-btn {
+    flex: 1 1 auto;
+  }
+  small {
+    font-weight: 500;
+    opacity: 0.85;
+  }
+}
+.fiv-declined {
+  background: #f1f5f9;
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.fiv-code {
+  font-size: 0.85rem;
+  color: #475569;
+  strong {
+    font-family: ui-monospace, Menlo, monospace;
+    letter-spacing: 0.14em;
+  }
+}
+.fiv-verdict {
+  width: 54px;
+  height: 54px;
+  color: #16a34a;
+  &--bad {
+    color: #dc2626;
+  }
+}
+
+/* My Invitations (member) */
+.fmi {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.fmi-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  div {
+    background: #fff;
+    border: 1px solid #e3e9f2;
+    border-radius: 14px;
+    padding: 12px;
+  }
+  strong {
+    display: block;
+    font-size: 1.4rem;
+  }
+  span {
+    font-size: 0.82rem;
+    color: #475569;
+  }
+}
+.fmi-campaign {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  border: 1px solid #e3e9f2;
+  border-radius: 14px;
+  padding: 14px;
+  background: #fff;
+  h3 {
+    margin: 0 0 4px;
+  }
+  details {
+    margin-top: 6px;
+    font-size: 0.9rem;
+  }
+}
+.fmi-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+}
+@media (max-width: 760px) {
+  .fmi-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fmi-campaign {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

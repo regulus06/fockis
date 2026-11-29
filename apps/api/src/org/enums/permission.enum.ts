@@ -124,4 +124,23 @@ export enum ChurchPermission {
 
   ViewAttendance = 'view_attendance',
   ManageAttendance = 'manage_attendance',
+
+  /* --------------------------------------------------------------------------
+     INVITATIONS & RECOGNITION
+  -------------------------------------------------------------------------- */
+
+  /** See invitation records, campaigns, leaderboards, rewards and reports. */
+  ViewInvitations = 'view_invitations',
+  /** Create invitation links / QR codes, verify attendance, correct or revoke records. */
+  ManageInvitations = 'manage_invitations',
+  /** Create, edit, publish, pause, end and archive campaigns; manage leaderboards. */
+  ManageCampaigns = 'manage_campaigns',
+  /** Create and edit rewards & distinctions. */
+  ManageRewards = 'manage_rewards',
+  /** Approve winners, award and mark rewards distributed. */
+  ApproveRewards = 'approve_rewards',
+  /** Export invitation reports (CSV / Excel). */
+  ExportInvitations = 'export_invitations',
+  /** Change the Invitations & Recognition settings. */
+  ManageInvitationSettings = 'manage_invitation_settings',
 }

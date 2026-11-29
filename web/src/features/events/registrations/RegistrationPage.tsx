@@ -46,6 +46,7 @@ import {
   type RegistrationDetail,
   type RegistrationSettingsView,
 } from "./registrationApi";
+import { anyInvite } from "../../organizations/invitations/invitationsApi";
 import "./registration.scss";
 
 type Answers = Record<string, string | string[] | boolean>;
@@ -365,6 +366,7 @@ export default function RegistrationPage() {
         specialRequests: requests.trim() || undefined,
         agreeToTerms: true,
         guestNames: guestNames.map((g) => g.trim()),
+        invite: anyInvite()?.token,
       });
       if (res.accessKey) rememberGuestKey(res.registration.id, res.accessKey);
       if (res.payment) {

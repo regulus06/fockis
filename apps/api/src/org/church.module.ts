@@ -282,6 +282,25 @@ import {
 } from './connect/connect.schemas';
 import { ConnectService } from './connect/connect.service';
 import { ConnectController } from './connect/connect.controller';
+
+// Invitations & Recognition: campaigns, invitation links, attribution, leaderboards, rewards.
+import {
+  INVITE_MODELS,
+  InviteAwardSchema,
+  InviteCampaignSchema,
+  InviteLinkSchema,
+  InviteMemberPrefsSchema,
+  InviteOpenSchema,
+  InviteRewardSchema,
+  InviteSettingsSchema,
+  InvitationSchema,
+} from './invitations/invitations.schemas';
+import { InviteStore } from './invitations/invitations.store';
+import { InvitationsService } from './invitations/invitations.service';
+import { InviteCampaignsService } from './invitations/invite-campaigns.service';
+import { InviteRewardsService } from './invitations/invite-rewards.service';
+import { InviteReportsService } from './invitations/invite-reports.service';
+import { InvitationsController, MyInvitationsController, PublicInvitationsController } from './invitations/invitations.controller';
 import { MessagesModule } from '../messages/messages.module';
 import { RegistrationMailer } from '../events/registrations/registration-mailer';
 
@@ -529,6 +548,17 @@ import { PageBrandingController } from './page-branding/page-branding.controller
       { name: ConnectSettings.name, schema: ConnectSettingsSchema },
       { name: Visitor.name, schema: VisitorSchema },
       { name: VisitorVisit.name, schema: VisitorVisitSchema },
+      // ----------------------------------------------------------------------
+      // Invitations & Recognition
+      // ----------------------------------------------------------------------
+      { name: INVITE_MODELS.settings, schema: InviteSettingsSchema },
+      { name: INVITE_MODELS.campaign, schema: InviteCampaignSchema },
+      { name: INVITE_MODELS.link, schema: InviteLinkSchema },
+      { name: INVITE_MODELS.open, schema: InviteOpenSchema },
+      { name: INVITE_MODELS.invitation, schema: InvitationSchema },
+      { name: INVITE_MODELS.reward, schema: InviteRewardSchema },
+      { name: INVITE_MODELS.award, schema: InviteAwardSchema },
+      { name: INVITE_MODELS.prefs, schema: InviteMemberPrefsSchema },
     ]),
 
     // ------------------------------------------------------------------------
@@ -580,6 +610,9 @@ import { PageBrandingController } from './page-branding/page-branding.controller
     OrganizationVisitsController,
     MyVisitsController,
     ConnectController,
+    InvitationsController,
+    MyInvitationsController,
+    PublicInvitationsController,
   ],
 
   // ==========================================================================
@@ -602,6 +635,11 @@ import { PageBrandingController } from './page-branding/page-branding.controller
     MediaTranscodeService,
     OrganizationVisitsService,
     ConnectService,
+    InviteStore,
+    InvitationsService,
+    InviteCampaignsService,
+    InviteRewardsService,
+    InviteReportsService,
     MemberHistoryService,
     OrganizationDashboardService,
     OrganizationFollowService,
@@ -651,4 +689,4 @@ import { PageBrandingController } from './page-branding/page-branding.controller
     // ------------------------------------------------------------------------
   ],
 })
-export class ChurchModule {}
+export class ChurchModule {}

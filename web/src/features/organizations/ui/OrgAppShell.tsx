@@ -30,6 +30,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { ChevronDown, LogOut, PanelLeftClose, PanelLeftOpen, UserCog } from "lucide-react";
+import { Award, BarChart3, Gift, LayoutGrid, Mail, Trophy } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
   Bell,
@@ -108,6 +109,8 @@ export interface NavItem {
   end?: boolean;
   /** Page-branding key; derived from `to` when not set. */
   key?: string;
+  /** Sub-menu (shown under the item while one of its pages is open). */
+  children?: NavItem[];
 }
 
 const enc = encodeURIComponent;
@@ -134,6 +137,21 @@ function adminNav(org: ShellOrganization): { main: NavItem[]; modules: NavItem[]
     main.splice(6, 0, { to: p("/admin/visits"), label: "Visit requests", icon: CalendarCheck });
   }
   main.splice(2, 0, { to: p("/admin/connect"), label: "Visitors & Connections", icon: UserPlus });
+  const inv = (s = "") => p(`/admin/invitations${s}`);
+  main.splice(3, 0, {
+    to: inv(),
+    label: "Invitations & Recognition",
+    icon: Award,
+    children: [
+      { to: inv(), label: "Overview", icon: LayoutGrid, end: true },
+      { to: inv("/records"), label: "Invitation Records", icon: Mail },
+      { to: inv("/campaigns"), label: "Campaigns", icon: Megaphone },
+      { to: inv("/leaderboard"), label: "Leaderboard", icon: Trophy },
+      { to: inv("/rewards"), label: "Rewards & Distinctions", icon: Gift },
+      { to: inv("/reports"), label: "Annual Reports", icon: BarChart3 },
+      { to: inv("/settings"), label: "Settings", icon: Settings },
+    ],
+  });
   const existing = new Set(main.map((m) => m.to));
   const modules = modulesFor(org.organizationType)
     .filter((m) => m.available && m.path && !existing.has(p(m.path)))
@@ -157,6 +175,7 @@ function memberNav(org: ShellOrganization, viewer?: ShellViewer): NavItem[] {
     { to: p("/live"), label: "Livestreams", icon: Radio },
     { to: p("/attendance"), label: "My Attendance", icon: ClipboardCheck },
     { to: p("/my-history"), label: "My History", icon: History },
+    { to: p("/my-invitations"), label: "My Invitations", icon: Mail },
     { to: p("/media"), label: "My Documents", icon: FolderOpen },
     { to: p("/communication"), label: "My Notifications", icon: Megaphone },
     { to: `/member/settings?organizationId=${enc(org.id)}`, label: "My Settings", icon: Settings },
@@ -319,6 +338,31 @@ export default function OrgAppShell({
                     <span className="fo-nav__text">{item.label}</span>
                   </NavLink>
                 );
+                const sub =
+                  item.children && isLinkActive(item.to, pathname, search, false) ? (
+                    <div className="fo-nav__sub" key={item.to + item.label + ":sub"}>
+                      {item.children.map((c) => (
+                        <NavLink
+                          key={c.to + c.label}
+                          to={c.to}
+                          end={c.end}
+                          className={() => "fo-nav__link" + (isLinkActive(c.to, pathname, search, c.end) ? " is-active" : "")}
+                          title={collapsed ? c.label : undefined}
+                        >
+                          <c.icon aria-hidden="true" />
+                          <span className="fo-nav__text">{c.label}</span>
+                        </NavLink>
+                      ))}
+                    </div>
+                  ) : null;
+                if (sub) {
+                  return (
+                    <div key={item.to + item.label}>
+                      {link}
+                      {sub}
+                    </div>
+                  );
+                }
                 if (!canBrand) return link;
                 return (
                   <div className="pb-navrow" key={item.to + item.label}>

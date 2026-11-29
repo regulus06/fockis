@@ -30,7 +30,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { InjectConnection, InjectModel } from "@nestjs/mongoose";
-import { OnEvent } from "@nestjs/event-emitter";
+import { EventEmitter2, OnEvent } from "@nestjs/event-emitter";
 import { Connection, Model, Types } from "mongoose";
 import { createHash, randomBytes } from "crypto";
 
@@ -404,6 +404,9 @@ export class EventRegistrationsService implements OnModuleInit, OnModuleDestroy 
     private readonly mailer: RegistrationMailer,
     @Optional()
     private readonly notifications?: NotificationsService,
+    /** Invitations & Recognition listens for invited guests' registrations and check-ins. */
+    @Optional()
+    private readonly emitter?: EventEmitter2,
   ) {}
 
   /* ==========================================================================
@@ -867,6 +870,19 @@ export class EventRegistrationsService implements OnModuleInit, OnModuleDestroy 
     if (status === RegistrationStatus.CONFIRMED) await this.afterConfirmed(reg, event, false);
     else if (status === RegistrationStatus.WAITLISTED) await this.tellWaitlisted(reg, event);
     else if (status === RegistrationStatus.PENDING_APPROVAL) await this.tellPendingApproval(reg, event);
+
+    const eventOrgId = (event as { organizationId?: unknown }).organizationId;
+    if (dto.invite && eventOrgId && this.emitter) {
+      this.emitter.emit("invitations.event.registered", {
+        organizationId: String(eventOrgId),
+        eventId: String(event._id),
+        registrationId: String(reg._id),
+        invite: dto.invite,
+        email,
+        name,
+        userId: viewerId ?? null,
+      });
+    }
 
     const fresh = (await this.regModel.findById(reg._id).lean().exec()) as unknown as LeanReg;
     return {
@@ -1792,6 +1808,14 @@ export class EventRegistrationsService implements OnModuleInit, OnModuleDestroy 
     await this.regModel.updateOne({ _id: reg._id }, { $set: { attendanceStatus: attendance, checkedInAt: inCount ? (after.checkedInAt ?? firstIn) : null } }).exec();
     await this.logCheckIn(reg._id, staffId, method, outcome, identityConfirmed);
     const final = (await this.regModel.findById(reg._id).lean().exec()) as unknown as LeanReg;
+    if (inCount > 0 && outcome !== "undone" && this.emitter) {
+      this.emitter.emit("invitations.event.checked_in", {
+        registrationId: String(reg._id),
+        at: final.checkedInAt ?? now,
+        online: String(final.attendanceMode ?? "") === "online",
+        staffId,
+      });
+    }
 
     const who = index !== null ? (final.attendees?.[index]?.name ?? final.attendeeName) : final.attendeeName;
     const at = index !== null ? final.attendees?.[index]?.checkedInAt : final.checkedInAt;
