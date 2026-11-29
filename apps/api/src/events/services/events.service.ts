@@ -1318,7 +1318,13 @@ export class EventsService {
    * Readable after it ended or was cancelled (history), as long as the
    * viewer may see it.
    */
-  async findOne(id: string, viewerId: string): Promise<SerializedEvent> {
+  async findOne(id: string, viewerId?: string): Promise<SerializedEvent> {
+    if (!viewerId) {
+      // Signed-out visitor: public, published events only (same rules as getViewable).
+      const event = await this.getViewable(id);
+      const [serialized] = await this.serializeMany([event], undefined);
+      return serialized;
+    }
     const { event, relationships } = await this.loadVisible(id, viewerId);
     const [serialized] = await this.serializeMany([event], viewerId, undefined, undefined, relationships.managedOrganizationIds);
 
@@ -1326,8 +1332,10 @@ export class EventsService {
   }
 
   /** GET /events/:id/related — active events in the same category or by the same organizer. */
-  async related(id: string, viewerId: string, limit = 6): Promise<SerializedEvent[]> {
-    const { event, relationships } = await this.loadVisible(id, viewerId);
+  async related(id: string, viewerId: string | undefined, limit = 6): Promise<SerializedEvent[]> {
+    const { event, relationships } = viewerId
+      ? await this.loadVisible(id, viewerId)
+      : { event: await this.getViewable(id), relationships: { ...EMPTY_RELATIONSHIPS } };
     const now = new Date();
 
     const events = await this.eventModel

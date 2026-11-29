@@ -38,7 +38,7 @@ import { categoryMeta } from "../constants/eventCategories";
 import { publishEventPatch, useSyncedEvent } from "../hooks/eventSync";
 import { useEventClock } from "../hooks/useEventClock";
 import { useEventSave } from "../hooks/useEventSave";
-import { eventsApi, EventsApiError, isAbortError } from "../services/eventsApi";
+import { eventsApi, EventsApiError, getToken, isAbortError } from "../services/eventsApi";
 import type { FockisEvent } from "../types/event.types";
 import { downloadIcs } from "../utils/eventCalendar";
 import { absoluteEventUrl } from "../utils/eventMedia";
@@ -83,6 +83,8 @@ function Details({ initial, onChanged }: { initial: FockisEvent; onChanged: (eve
   const now = useEventClock([event]);
   const status = getEventStatus(event, now);
   const active = isEventActive(event, now);
+  // Visitors who aren't signed in can view public events and register; RSVP, save and attendee lists need an account.
+  const signedIn = Boolean(getToken());
   const category = categoryMeta(event.category);
   const visibility = VISIBILITY_LABEL[event.visibility] ?? VISIBILITY_LABEL.public;
   const [busy, setBusy] = useState(false);
@@ -263,18 +265,20 @@ function Details({ initial, onChanged }: { initial: FockisEvent; onChanged: (eve
         <div className="fke-details__main">
           <section className="fke-panel fke-details__actions-panel">
             <div className="fke-details__actions">
-              <EventRsvpActions event={event} now={now} />
+              {signedIn && <EventRsvpActions event={event} now={now} />}
               <EventShareButton event={event} />
-              <button
-                type="button"
-                className={`fke-btn fke-btn--ghost fke-save ${save.saved ? "is-active" : ""}`}
-                aria-pressed={save.saved}
-                disabled={save.pending}
-                onClick={() => void save.toggle()}
-              >
-                <Heart size={16} fill={save.saved ? "currentColor" : "none"} aria-hidden="true" />
-                {save.saved ? "Saved" : "Save"}
-              </button>
+              {signedIn && (
+                <button
+                  type="button"
+                  className={`fke-btn fke-btn--ghost fke-save ${save.saved ? "is-active" : ""}`}
+                  aria-pressed={save.saved}
+                  disabled={save.pending}
+                  onClick={() => void save.toggle()}
+                >
+                  <Heart size={16} fill={save.saved ? "currentColor" : "none"} aria-hidden="true" />
+                  {save.saved ? "Saved" : "Save"}
+                </button>
+              )}
               {active && (
                 <button
                   type="button"
@@ -284,7 +288,7 @@ function Details({ initial, onChanged }: { initial: FockisEvent; onChanged: (eve
                   <CalendarPlus size={16} aria-hidden="true" /> Add to calendar
                 </button>
               )}
-              {!event.isOwner && event.creatorId && (
+              {signedIn && !event.isOwner && event.creatorId && (
                 <Link to={`/messages/profile/${encodeURIComponent(event.creatorId)}`} className="fke-btn fke-btn--ghost">
                   <MessageCircle size={16} aria-hidden="true" /> Message organizer
                 </Link>
@@ -296,6 +300,21 @@ function Details({ initial, onChanged }: { initial: FockisEvent; onChanged: (eve
               )}
             </div>
             <EventRegistrationPanel event={event} active={active} />
+            {!signedIn && active && event.registration?.mode !== "required" && (
+              <div className="fkr-panel fke-signin-cta">
+                <p>
+                  <strong>Going to this event?</strong> Sign in or create a free Fockis account to RSVP and get reminders.
+                </p>
+                <div className="fke-signin-cta__actions">
+                  <Link to={`/login?returnTo=${encodeURIComponent(`/events/${event.id}`)}`} className="fke-btn fke-btn--primary">
+                    Sign in to RSVP
+                  </Link>
+                  <Link to={`/register?returnTo=${encodeURIComponent(`/events/${event.id}`)}`} className="fke-btn fke-btn--ghost">
+                    Create account
+                  </Link>
+                </div>
+              </div>
+            )}
             <EventSocialProof event={event} className="fke-details__proof" />
           </section>
 
@@ -488,7 +507,7 @@ function Details({ initial, onChanged }: { initial: FockisEvent; onChanged: (eve
             </section>
           )}
 
-          <EventAttendees event={event} />
+          {signedIn && <EventAttendees event={event} />}
         </aside>
       </div>
 

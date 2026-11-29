@@ -2123,3 +2123,21 @@
   justify-content: center;
   margin: 20px 0 8px;
 }
+
+/* Signed-out visitors: invitation to sign in for RSVP events */
+.fke-signin-cta {
+  p {
+    margin: 0 0 10px;
+    color: var(--fks-text-2);
+  }
+
+  strong {
+    color: var(--fks-text);
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}

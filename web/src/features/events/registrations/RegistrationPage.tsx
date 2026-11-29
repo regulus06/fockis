@@ -481,7 +481,7 @@ export default function RegistrationPage() {
                     <h2>Sign in to register</h2>
                     <p>Use your Fockis account so your ticket appears in My Events.</p>
                   </div>
-                  <Link to={`/login?redirect=${encodeURIComponent(`/events/${eventId}/register`)}`} className="fkr-btn fkr-btn--primary">
+                  <Link to={`/login?returnTo=${encodeURIComponent(`/events/${eventId}/register`)}`} className="fkr-btn fkr-btn--primary">
                     Sign in
                   </Link>
                 </section>

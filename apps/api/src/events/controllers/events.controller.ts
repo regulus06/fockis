@@ -41,6 +41,8 @@ import {
 import { EventRsvpStatus } from "../schemas/event.schema";
 
 import { JwtAuthGuard } from "../../auth/jwt-auth.guard";
+import { OptionalJwtAuthGuard } from "../../auth/optional-jwt-auth.guard";
+import { Public } from "../../auth/public.decorator";
 
 /* ============================================================================
    AUTHENTICATED REQUEST
@@ -135,6 +137,12 @@ function positiveInt(value: string | undefined, fallback: number): number {
 @UseGuards(JwtAuthGuard)
 export class EventsController {
   constructor(private readonly eventsService: EventsService) {}
+
+  /** The signed-in user, or undefined for visitors on public routes. */
+  private optionalUserId(req: AuthenticatedRequest): string | undefined {
+    const userId = req.user?.id ?? req.user?._id ?? req.user?.userId ?? req.user?.sub;
+    return userId ? String(userId) : undefined;
+  }
 
   private getUserId(req: AuthenticatedRequest): string {
     const userId = req.user?.id ?? req.user?._id ?? req.user?.userId ?? req.user?.sub;
@@ -266,6 +274,8 @@ export class EventsController {
     });
   }
 
+  @Public()
+  @UseGuards(OptionalJwtAuthGuard)
   @Get(":id/related")
   @Header("Cache-Control", "no-store")
   related(
@@ -273,13 +283,20 @@ export class EventsController {
     @Param("id") id: string,
     @Query("limit") limit?: string,
   ) {
-    return this.eventsService.related(id, this.getUserId(req), positiveInt(limit, 6));
+    return this.eventsService.related(id, this.optionalUserId(req), positiveInt(limit, 6));
   }
 
+  /**
+   * Public events open for everyone (people who aren't signed in can view the
+   * page and register). Private / organization events still need the right
+   * account: the service applies the same visibility rules.
+   */
+  @Public()
+  @UseGuards(OptionalJwtAuthGuard)
   @Get(":id")
   @Header("Cache-Control", "no-store")
   findOne(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
-    return this.eventsService.findOne(id, this.getUserId(req));
+    return this.eventsService.findOne(id, this.optionalUserId(req));
   }
 
   /* ------------------------------------------------------- owner actions */
