@@ -241,6 +241,39 @@ export class MembersController {
     return this.membersService.stats(organizationId, getAuthenticatedUserId(req));
   }
 
+  /**
+   * GET /organizations/:organizationId/members/create-options
+   * The organization's Fockis base domain for new member domains (add_member).
+   */
+  @Get("create-options")
+  async createOptions(
+    @Param("organizationId")
+    organizationId: string,
+
+    @Req()
+    req: Request,
+  ) {
+    return this.membersService.createOptions(organizationId, getAuthenticatedUserId(req));
+  }
+
+  /**
+   * GET /organizations/:organizationId/members/lookup?email=
+   * Exact-email lookup of an existing Fockis account (add_member only).
+   */
+  @Get("lookup")
+  async lookup(
+    @Param("organizationId")
+    organizationId: string,
+
+    @Query("email")
+    email: string,
+
+    @Req()
+    req: Request,
+  ) {
+    return this.membersService.lookupAccount(organizationId, email, getAuthenticatedUserId(req));
+  }
+
   /* ==========================================================================
      LIST MEMBERS
   ========================================================================== */
@@ -484,11 +517,16 @@ export class MembersController {
   ) {
     const userId = getAuthenticatedUserId(req);
 
-    return this.membersService.add(
+    const member = await this.membersService.add(
       organizationId,
       dto,
       userId,
     );
+
+    await this.audit(organizationId, userId, "membership.created", member, "Member account added by an administrator", null, { status: "active", role: (member as any)?.role });
+    await this.notifyMember(member, organizationId, "You were added as a member", "An administrator added you as a member. You can now open the member area.");
+
+    return member;
   }
 
   /* ==========================================================================

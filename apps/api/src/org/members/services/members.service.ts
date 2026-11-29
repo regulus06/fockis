@@ -2143,6 +2143,71 @@ export class MembersService {
      ADD MEMBER
   ========================================================================== */
 
+  /**
+   * What the "Create member account" page needs: the organization's Fockis
+   * base domain (members get <name>.<base>). AddMember permission.
+   */
+  async createOptions(organizationId: string, actorUserId: string) {
+    await this.requirePermission(organizationId, actorUserId, ChurchPermission.AddMember);
+    const organization = await this.getOrganization(organizationId);
+    const baseDomain = await this.getOrganizationBaseDomain(organization._id);
+    return { baseDomain };
+  }
+
+  /**
+   * Find an existing Fockis account by exact email so an administrator can
+   * add that person. Returns only what is needed to confirm the right person
+   * (name and photo) and whether they already have a membership here.
+   * AddMember permission; exact match only (no partial searching).
+   */
+  async lookupAccount(organizationId: string, email: string, actorUserId: string) {
+    await this.requirePermission(organizationId, actorUserId, ChurchPermission.AddMember);
+    const organization = await this.getOrganization(organizationId);
+    const normalized = String(email ?? '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized) || normalized.length > 254) {
+      throw new BadRequestException('Enter a valid email address.');
+    }
+    const user = await this.findUserByEmail(normalized);
+    if (!user) return { found: false as const };
+    const existing = await this.membershipModel
+      .findOne({ organizationId: organization._id, userId: user._id })
+      .select('_id status rejectedAt')
+      .lean<{ _id: Types.ObjectId; status: MembershipStatus; rejectedAt?: Date | null }>()
+      .exec();
+    return {
+      found: true as const,
+      userId: String(user._id),
+      firstName: String(user.firstName ?? ''),
+      lastName: String(user.lastName ?? ''),
+      displayName: this.userDisplayName(user),
+      avatarUrl: String(user.profilePicture ?? '') || null,
+      membership: existing ? { id: String(existing._id), status: existing.status, rejected: Boolean(existing.rejectedAt) } : null,
+    };
+  }
+
+  private async findUserByEmail(email: string): Promise<any | null> {
+    const User = this.membershipModel.db.models['User'];
+    if (!User) return null;
+    return User.findOne({ email: { $regex: `^${escapeRegex(email)}$`, $options: 'i' } })
+      .select('_id email firstName lastName username profilePicture')
+      .lean()
+      .exec();
+  }
+
+  private userDisplayName(user: any): string {
+    const name = [user?.firstName, user?.lastName].map((v) => String(v ?? '').trim()).filter(Boolean).join(' ');
+    return name || String(user?.username ?? '').trim() || 'Member';
+  }
+
+  /**
+   * Create a membership for an existing Fockis account (by userId or email).
+   *
+   * Fockis accounts are never created here and no password is ever set or
+   * shown: people without an account join through the registration link and
+   * choose their own password. Duplicates are refused (one membership per
+   * person; an archived one must be reactivated instead), and the Fockis
+   * domain must belong to this organization and not be used by anyone else.
+   */
   async add(
     organizationId: string,
     dto: AddMemberDto,
@@ -2159,25 +2224,9 @@ export class MembersService {
       ChurchPermission.AddMember,
     );
 
-    /*
-     * A member can only be provisioned inside a Fockis organization
-     * namespace.
-     */
     const baseDomain =
       await this.requireOrganizationBaseDomain(
         organization._id,
-      );
-
-    if (!dto.userId) {
-      throw new BadRequestException(
-        'userId is required.',
-      );
-    }
-
-    const userObjectId =
-      this.toObjectId(
-        dto.userId,
-        'user ID',
       );
 
     if (
@@ -2191,66 +2240,134 @@ export class MembersService {
       );
     }
 
+    // The person: an existing Fockis account.
+    let user: any = null;
+    if (dto.userId) {
+      const User = this.membershipModel.db.models['User'];
+      user = User
+        ? await User.findById(this.toObjectId(dto.userId, 'user ID'))
+            .select('_id email firstName lastName username profilePicture')
+            .lean()
+            .exec()
+        : null;
+    } else if (dto.email) {
+      user = await this.findUserByEmail(String(dto.email).trim().toLowerCase());
+    } else {
+      throw new BadRequestException('Enter the email address of the person\'s Fockis account.');
+    }
+    if (!user) {
+      throw new NotFoundException(
+        'No Fockis account uses this email. Send them your registration link: they create their own account and their request appears under Membership Requests.',
+      );
+    }
+
     const existing =
       await this.membershipModel.findOne({
         organizationId:
           organization._id,
 
         userId:
-          userObjectId,
+          user._id,
       });
 
     if (existing) {
+      const hint: Record<string, string> = {
+        [MembershipStatus.Pending]: 'They already asked to join: approve their request under Membership Requests.',
+        [MembershipStatus.Inactive]: 'Their membership is suspended: reactivate it from the Inactive tab.',
+        [MembershipStatus.Archived]: 'Their membership is archived: reactivate it from the Archived tab (their history and member ID are kept).',
+      };
       throw new ConflictException(
-        'This user is already a member of the organization.',
+        hint[existing.status] ?? 'This person is already a member of the organization.',
       );
     }
 
-    /*
-     * Validate that the organization namespace can produce a member domain.
-     *
-     * The generated member domain is currently logical and is not stored on
-     * Membership unless the Membership schema explicitly supports it.
-     */
-    this.buildMemberDomain(
-      baseDomain,
-      String(dto.userId),
-    );
+    // Fockis domain: <prefix>.<organization base domain>, unique.
+    const domain = String(dto.domain ?? '').trim().toLowerCase();
+    if (!domain.endsWith(`.${baseDomain}`) || domain.split('.').length !== baseDomain.split('.').length + 1) {
+      throw new BadRequestException(
+        `The Fockis domain must look like name.${baseDomain}.`,
+      );
+    }
+    const prefix = domain.slice(0, -(baseDomain.length + 1));
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(prefix)) {
+      throw new BadRequestException('The domain name can use letters, numbers and hyphens (not at the start or end).');
+    }
+    const [domainTakenByMember, domainTakenByIdentity] = await Promise.all([
+      this.membershipModel.exists({ organizationId: organization._id, domain }),
+      this.organizationDomainModel.exists({ domain } as any),
+    ]);
+    if (domainTakenByMember || domainTakenByIdentity) {
+      throw new ConflictException(`${domain} is already used. Choose another name.`);
+    }
 
-    const membership =
-      await this.membershipModel.create({
-        organizationId:
-          organization._id,
+    const startDate = dto.startDate ? new Date(dto.startDate) : new Date();
+    if (Number.isNaN(startDate.getTime())) {
+      throw new BadRequestException('Invalid membership start date.');
+    }
 
-        userId:
-          userObjectId,
+    const actor = Types.ObjectId.isValid(actorUserId) ? new Types.ObjectId(actorUserId) : null;
+    const membership = new this.membershipModel({
+      organizationId:
+        organization._id,
 
-        branchId:
-          this.toOptionalObjectId(
-            dto.branchId,
-            'branch ID',
-          ),
+      userId:
+        user._id,
 
-        status:
-          MembershipStatus.Active,
+      domain,
 
-        role:
-          dto.role ??
-          MemberRole.Member,
+      branchId:
+        this.toOptionalObjectId(
+          dto.branchId,
+          'branch ID',
+        ),
 
-        permissions: [],
+      status:
+        MembershipStatus.Active,
 
-        joinedAt:
-          new Date(),
-      });
+      role:
+        dto.role ??
+        MemberRole.Member,
+
+      permissions: [],
+
+      profile: {
+        displayName: String(dto.profile?.displayName ?? '').trim().slice(0, 120) || this.userDisplayName(user),
+        avatarUrl: String(dto.profile?.avatarUrl ?? '').trim() || String(user.profilePicture ?? '') || null,
+      },
+
+      privateProfile: {
+        email: String(user.email ?? '').toLowerCase(),
+        ...(dto.phone ? { phone: String(dto.phone).trim().slice(0, 40) } : {}),
+      },
+
+      joinedAt: startDate,
+
+      statusChangedAt: new Date(),
+
+      statusChangedBy: actor,
+
+      statusReason: 'Added by an administrator',
+    });
+    membership.$locals = { historyBy: actor };
+
+    try {
+      await membership.save();
+    } catch (err: any) {
+      if (err?.code === 11000) {
+        throw new ConflictException('This person is already a member of the organization.');
+      }
+      throw err;
+    }
 
     await this.syncOrganizationBadge(
       membership,
     );
 
+    const numbers = await this.memberNumbers([membership._id as Types.ObjectId]);
     return this.toResponse(
       membership,
       actorUserId,
+      { memberNumber: numbers.get(String(membership._id)) ?? null },
     );
   }
 

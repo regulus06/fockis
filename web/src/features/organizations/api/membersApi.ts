@@ -531,6 +531,56 @@ export async function listMembersStrict(
   );
 }
 
+/* ============================================================================
+ * CREATE MEMBER ACCOUNT (existing Fockis accounts)
+ * ========================================================================== */
+
+export interface MemberCreateOptions {
+  /** e.g. springfield.fockis.com — members get name.springfield.fockis.com. */
+  baseDomain: string | null;
+}
+
+export interface AccountLookup {
+  found: boolean;
+  userId?: string;
+  firstName?: string;
+  lastName?: string;
+  displayName?: string;
+  avatarUrl?: string | null;
+  membership?: { id: string; status: MembershipStatus; rejected: boolean } | null;
+}
+
+export interface CreateMemberInput {
+  email: string;
+  domain: string;
+  role: MemberRole;
+  displayName?: string;
+  phone?: string;
+  /** YYYY-MM-DD */
+  startDate?: string;
+}
+
+export function getMemberCreateOptions(organizationId: string, signal?: AbortSignal): Promise<MemberCreateOptions> {
+  return churchGet<MemberCreateOptions>(`/organizations/${encodeURIComponent(organizationId)}/members/create-options`, undefined, signal);
+}
+
+/** Exact-email lookup of an existing Fockis account (administrators who may add members). */
+export function lookupMemberAccount(organizationId: string, email: string, signal?: AbortSignal): Promise<AccountLookup> {
+  return churchGet<AccountLookup>(`/organizations/${encodeURIComponent(organizationId)}/members/lookup`, { email }, signal);
+}
+
+/** Creates the membership for an existing Fockis account. No password is ever created here. */
+export function createMemberAccount(organizationId: string, input: CreateMemberInput): Promise<Member> {
+  return churchPost<Member>(`/organizations/${encodeURIComponent(organizationId)}/members`, {
+    email: input.email.trim(),
+    domain: input.domain.trim().toLowerCase(),
+    role: input.role,
+    ...(input.displayName?.trim() ? { profile: { displayName: input.displayName.trim() } } : {}),
+    ...(input.phone?.trim() ? { phone: input.phone.trim() } : {}),
+    ...(input.startDate ? { startDate: input.startDate } : {}),
+  });
+}
+
 /** Archive a membership (kept with its history; can be reactivated). */
 export async function archiveMember(organizationId: string, memberId: string, reason?: string): Promise<Member> {
   return updateMembershipStatus(organizationId, memberId, MembershipStatus.Archived, reason);

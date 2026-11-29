@@ -109,7 +109,7 @@ import OrganizationAdminDashboard from "./features/organizations/admin/Organizat
 import OrganizationDepartmentManagement from "./features/organizations/admin/OrganizationDepartmentManagement";
 import MinistriesPage from "./features/organizations/ministries/MinistriesPage";
 import OrganizationEventManagement from "./features/organizations/admin/OrganizationEventManagement";
-import OrganizationMemberManagement from "./features/organizations/admin/OrganizationMemberManagement";
+import CreateMemberPage from "./features/organizations/admin/members/CreateMemberPage";
 import OrganizationMembersAdminPage from "./features/organizations/admin/OrganizationMembersAdminPage";
 import CreateOrganizationWizard from "./features/organizations/admin/CreateOrganizationWizard";
 import RequireOrgAdmin, { LegacyAdminRedirect } from "./features/organizations/ui/RequireOrgAdmin";
@@ -1420,10 +1420,10 @@ function FockisApp(): React.JSX.Element {
         element={<RequireOrgAdmin><OrganizationAdminMembersRoute /></RequireOrgAdmin>}
       />
 
-      {/* Join link, add a member by hand, member IDs (the previous members screen). */}
+      {/* Create member account / invite (link + QR). */}
       <Route
         path="/organizations/:organizationId/admin/members/tools"
-        element={<RequireOrgAdmin><OrganizationMemberManagement /></RequireOrgAdmin>}
+        element={<RequireOrgAdmin><CreateMemberPage /></RequireOrgAdmin>}
       />
 
       {/* Member badges: templates, every member's badge, printing. */}
@@ -1672,7 +1672,7 @@ function FockisApp(): React.JSX.Element {
 
       <Route
         path="/church/organizations/:organizationId/admin/members"
-        element={<RequireOrgAdmin><OrganizationMemberManagement /></RequireOrgAdmin>}
+        element={<RequireOrgAdmin><OrganizationAdminMembersRoute /></RequireOrgAdmin>}
       />
 
       <Route

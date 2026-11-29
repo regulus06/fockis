@@ -71,11 +71,13 @@
 import { Type } from "class-transformer";
 
 import {
+  IsDateString,
   IsEmail,
   IsEnum,
   IsOptional,
   IsString,
   Matches,
+  MaxLength,
   ValidateNested,
 } from "class-validator";
 
@@ -146,10 +148,12 @@ export const FOCKIS_MEMBER_DOMAIN_PATTERN =
  */
 class AddMemberProfileDto {
   /**
-   * Member display name.
+   * Member display name (defaults to the name on the Fockis account).
    */
+  @IsOptional()
   @IsString()
-  displayName!: string;
+  @MaxLength(120)
+  displayName?: string;
 
   /**
    * Optional avatar URL.
@@ -238,7 +242,19 @@ export class AddMemberDto {
   /**
    * Member profile information.
    */
+  @IsOptional()
   @ValidateNested()
   @Type(() => AddMemberProfileDto)
-  profile!: AddMemberProfileDto;
+  profile?: AddMemberProfileDto;
+
+  /** Private to staff allowed to see member contact details. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  phone?: string;
+
+  /** Membership start date (YYYY-MM-DD); defaults to today. */
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
 }
