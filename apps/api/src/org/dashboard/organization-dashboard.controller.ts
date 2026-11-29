@@ -88,12 +88,20 @@ export class OrganizationDashboardController {
     @Query('search') search: string | undefined,
     @Req() req: Request,
     @Res() res: Response,
+    @Query('scope') scope?: string,
+    @Query('joinedFrom') joinedFrom?: string,
+    @Query('joinedTo') joinedTo?: string,
+    @Query('ids') ids?: string,
   ) {
     const { filename, csv } = await this.dashboard.exportMembersCsv(organizationId, userIdOf(req), {
       status,
       role,
       departmentId,
       search,
+      scope,
+      joinedFrom,
+      joinedTo,
+      ids,
     });
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);

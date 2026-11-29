@@ -125,6 +125,41 @@ export interface ListMembersQuery {
   branchId?: string;
   departmentId?: string;
   groupId?: string;
+  /**
+   * Member-management tabs:
+   *   members  = active + inactive (suspended)
+   *   requests = pending applications
+   *   inactive = suspended memberships
+   *   archived = archived memberships and rejected applications
+   */
+  scope?: 'members' | 'requests' | 'inactive' | 'archived';
+  /** Joined on or after / on or before (YYYY-MM-DD). */
+  joinedFrom?: string;
+  joinedTo?: string;
+}
+
+/** Counts shown on the member-management page (one aggregation, no sampling). */
+export interface MembershipStats {
+  /** Active + inactive (everyone who is a member, suspended or not). */
+  total: number;
+  active: number;
+  pending: number;
+  inactive: number;
+  archived: number;
+  /** Of the archived: rejected applications. */
+  rejected: number;
+}
+
+/** Escape user text before using it in a MongoDB $regex. */
+function escapeRegex(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** "YYYY-MM-DD" → Date (start or end of that UTC day), or null. */
+function dayBound(value: string | undefined, end: boolean): Date | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const d = new Date(`${value}T${end ? '23:59:59.999' : '00:00:00.000'}Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
 }
 
 export interface Paginated<T> {
@@ -1639,6 +1674,7 @@ export class MembersService {
   private async toResponse(
     membership: MembershipDocument,
     viewerUserId?: string,
+    extras: { memberNumber?: string | null } = {},
   ) {
     const organizationId =
       String(
@@ -1758,7 +1794,27 @@ export class MembersService {
       isSelf,
 
       canViewPrivateProfile,
+
+      /** Fockis member domain, e.g. john.springfieldchurch.fockis.com */
+      domain: membership.domain ?? null,
+
+      /** Member ID from the organization badge, when one was issued. */
+      memberNumber: extras.memberNumber ?? null,
+
+      createdAt: (membership as any).createdAt ?? null,
+
+      statusChangedAt: (membership as any).statusChangedAt ?? null,
+
+      /** Set for rejected applications (kept, archived). */
+      rejectedAt: (membership as any).rejectedAt ?? null,
     };
+
+    // Who changed the status and why: for the member themself and staff who may see private info.
+    if (canViewPrivateProfile) {
+      response.statusReason = (membership as any).statusReason || '';
+      const by = (membership as any).statusChangedBy;
+      response.statusChangedByName = by ? await this.displayNameIn(organizationId, String(by)) : null;
+    }
 
     if (
       canViewPrivateProfile
@@ -1826,137 +1882,160 @@ export class MembersService {
         'organization ID',
       );
 
-    const page =
-      Math.max(
-        1,
-        Number(
-          query.page ?? 1,
-        ),
-      );
+    const page = Math.max(1, Number(query.page ?? 1) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(query.pageSize ?? 20) || 20));
 
-    const pageSize =
-      Math.min(
-        100,
-        Math.max(
-          1,
-          Number(
-            query.pageSize ?? 20,
-          ),
-        ),
-      );
+    const filter = await this.memberFilter(organizationObjectId, query);
 
-    const filter: Record<
-      string,
-      any
-    > = {
-      organizationId:
-        organizationObjectId,
-    };
+    const skip = (page - 1) * pageSize;
 
-    if (query.status) {
-      filter.status =
-        query.status;
-    }
+    const [memberships, total] = await Promise.all([
+      this.membershipModel
+        .find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(skip)
+        .limit(pageSize),
+      this.membershipModel.countDocuments(filter),
+    ]);
 
-    if (query.role) {
-      filter.role =
-        query.role;
-    }
+    const numbers = await this.memberNumbers(memberships.map((m) => m._id as Types.ObjectId));
 
-    if (query.branchId) {
-      filter.branchId =
-        this.toObjectId(
-          query.branchId,
-          'branch ID',
-        );
-    }
-
-    if (query.departmentId) {
-      filter.departmentIds =
-        this.toObjectId(
-          query.departmentId,
-          'department ID',
-        );
-    }
-
-    if (query.groupId) {
-      filter.groupIds =
-        this.toObjectId(
-          query.groupId,
-          'group ID',
-        );
-    }
-
-    if (
-      query.search?.trim()
-    ) {
-      const search =
-        query.search.trim();
-
-      filter.$or = [
-        {
-          'profile.displayName': {
-            $regex:
-              search,
-            $options:
-              'i',
-          },
-        },
-        {
-          'privateProfile.email': {
-            $regex:
-              search,
-            $options:
-              'i',
-          },
-        },
-      ];
-    }
-
-    const skip =
-      (page - 1) *
-      pageSize;
-
-    const [
-      memberships,
-      total,
-    ] =
-      await Promise.all([
-        this.membershipModel
-          .find(filter)
-          .sort({
-            createdAt: -1,
-            _id: -1,
-          })
-          .skip(skip)
-          .limit(pageSize),
-
-        this.membershipModel.countDocuments(
-          filter,
-        ),
-      ]);
-
-    const items =
-      await Promise.all(
-        memberships.map(
-          (membership) =>
-            this.toResponse(
-              membership,
-              viewerUserId,
-            ),
-        ),
-      );
+    const items = await Promise.all(
+      memberships.map((membership) =>
+        this.toResponse(membership, viewerUserId, { memberNumber: numbers.get(String(membership._id)) ?? null }),
+      ),
+    );
 
     return {
       items,
       total,
       page,
       pageSize,
-      hasMore:
-        skip +
-          items.length <
-        total,
+      hasMore: skip + items.length < total,
     };
+  }
+
+  /**
+   * The MongoDB filter for a member list or export (always scoped to one
+   * organization). Search covers name, email, Fockis domain and member ID.
+   */
+  async memberFilter(organizationObjectId: Types.ObjectId, query: ListMembersQuery): Promise<Record<string, any>> {
+    const filter: Record<string, any> = { organizationId: organizationObjectId };
+    const statuses = Object.values(MembershipStatus) as string[];
+
+    if (query.scope === 'members') {
+      filter.status = { $in: [MembershipStatus.Active, MembershipStatus.Inactive] };
+    } else if (query.scope === 'requests') {
+      filter.status = MembershipStatus.Pending;
+    } else if (query.scope === 'inactive') {
+      filter.status = MembershipStatus.Inactive;
+    } else if (query.scope === 'archived') {
+      filter.status = MembershipStatus.Archived;
+    }
+    // A status filter narrows the tab (it can't widen it).
+    if (query.status && statuses.includes(query.status)) {
+      const scoped = filter.status;
+      if (!scoped || (typeof scoped === 'object' && scoped.$in.includes(query.status)) || scoped === query.status) {
+        filter.status = query.status;
+      } else {
+        filter.status = { $in: [] };
+      }
+    }
+
+    if (query.role && (Object.values(MemberRole) as string[]).includes(query.role)) {
+      filter.role = query.role;
+    }
+
+    if (query.branchId) filter.branchId = this.toObjectId(query.branchId, 'branch ID');
+    if (query.departmentId) filter.departmentIds = this.toObjectId(query.departmentId, 'department ID');
+    if (query.groupId) filter.groupIds = this.toObjectId(query.groupId, 'group ID');
+
+    const from = dayBound(query.joinedFrom, false);
+    const to = dayBound(query.joinedTo, true);
+    if (from || to) {
+      filter.joinedAt = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
+    }
+
+    const search = String(query.search ?? '').trim().slice(0, 100);
+    if (search) {
+      const rx = { $regex: escapeRegex(search), $options: 'i' };
+      const or: Record<string, unknown>[] = [
+        { 'profile.displayName': rx },
+        { 'privateProfile.email': rx },
+        { domain: rx },
+      ];
+      // Member ID (badge member number) → membership IDs.
+      const Badge = this.membershipModel.db.models['OrganizationBadge'];
+      if (Badge) {
+        const ids = await Badge.find({ organizationId: organizationObjectId, memberNumber: rx })
+          .select('membershipId')
+          .limit(200)
+          .lean<{ membershipId: Types.ObjectId }[]>()
+          .exec();
+        if (ids.length) or.push({ _id: { $in: ids.map((b) => b.membershipId) } });
+      }
+      filter.$or = or;
+    }
+
+    return filter;
+  }
+
+  /** Member ID (badge member number) for each membership, when one was issued. */
+  async memberNumbers(membershipIds: Types.ObjectId[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const Badge = this.membershipModel.db.models['OrganizationBadge'];
+    if (!Badge || !membershipIds.length) return out;
+    const badges = await Badge.find({ membershipId: { $in: membershipIds } })
+      .sort({ createdAt: 1 })
+      .select('membershipId memberNumber')
+      .lean<{ membershipId: Types.ObjectId; memberNumber?: string }[]>()
+      .exec();
+    for (const b of badges) if (b.memberNumber) out.set(String(b.membershipId), b.memberNumber);
+    return out;
+  }
+
+  /** Counts for the member-management page. */
+  async stats(organizationId: string, viewerUserId?: string): Promise<MembershipStats> {
+    await this.requirePermission(organizationId, viewerUserId ?? '', ChurchPermission.ViewMembers);
+    const orgId = this.toObjectId(organizationId, 'organization ID');
+    const [byStatus, rejected] = await Promise.all([
+      this.membershipModel
+        .aggregate<{ _id: string; n: number }>([{ $match: { organizationId: orgId } }, { $group: { _id: '$status', n: { $sum: 1 } } }])
+        .exec(),
+      this.membershipModel.countDocuments({ organizationId: orgId, status: MembershipStatus.Archived, rejectedAt: { $ne: null } }),
+    ]);
+    const n = (status: MembershipStatus) => byStatus.find((r) => r._id === status)?.n ?? 0;
+    const active = n(MembershipStatus.Active);
+    const inactive = n(MembershipStatus.Inactive);
+    return {
+      total: active + inactive,
+      active,
+      pending: n(MembershipStatus.Pending),
+      inactive,
+      archived: n(MembershipStatus.Archived),
+      rejected,
+    };
+  }
+
+  /** Name of a person in this organization (their member profile), for "changed by". */
+  private async displayNameIn(organizationId: string, userId: string): Promise<string | null> {
+    if (!Types.ObjectId.isValid(userId)) return null;
+    const m = await this.membershipModel
+      .findOne({ organizationId: this.toObjectId(organizationId, 'organization ID'), userId: new Types.ObjectId(userId) })
+      .select('profile.displayName')
+      .lean<{ profile?: { displayName?: string } }>()
+      .exec();
+    return m?.profile?.displayName || null;
+  }
+
+  /** Record who changed the status, when and why (also in the history entry). */
+  private markStatusChange(target: MembershipDocument, actorUserId: string, reason?: string) {
+    const actor = Types.ObjectId.isValid(actorUserId) ? new Types.ObjectId(actorUserId) : null;
+    const why = String(reason ?? '').trim().slice(0, 500);
+    (target as any).statusChangedAt = new Date();
+    (target as any).statusChangedBy = actor;
+    (target as any).statusReason = why;
+    target.$locals = { ...(target.$locals ?? {}), historyNote: why || undefined, historyBy: actor };
   }
 
   /* ==========================================================================
@@ -2421,6 +2500,8 @@ export class MembersService {
       );
     }
 
+    this.markStatusChange(target, actorUserId, 'Membership request approved');
+
     target.status =
       MembershipStatus.Active;
 
@@ -2449,6 +2530,7 @@ export class MembersService {
     organizationId: string,
     memberId: string,
     actorUserId: string,
+    reason?: string,
   ) {
     const organization =
       await this.getOrganization(
@@ -2506,12 +2588,18 @@ export class MembersService {
       ChurchPermission.UpdateMember,
     );
 
+    // Reactivating an archived membership restores the same record (member ID,
+    // history, attendance and groups are kept). A rejected application can only
+    // be reactivated by someone who may approve applications.
     if (
       target.status ===
-      MembershipStatus.Archived
+        MembershipStatus.Archived &&
+      (target as any).rejectedAt
     ) {
-      throw new BadRequestException(
-        'Archived members cannot be enabled. Restore or create a new membership instead.',
+      await this.requirePermission(
+        organizationId,
+        actorUserId,
+        ChurchPermission.ApproveMember,
       );
     }
 
@@ -2527,6 +2615,20 @@ export class MembersService {
         target,
         actorUserId,
       );
+    }
+
+    const wasArchived =
+      target.status ===
+      MembershipStatus.Archived;
+
+    this.markStatusChange(
+      target,
+      actorUserId,
+      reason || (wasArchived ? 'Membership reactivated from the archive' : 'Membership reactivated'),
+    );
+
+    if (wasArchived) {
+      (target as any).rejectedAt = null;
     }
 
     target.status =
@@ -2557,6 +2659,7 @@ export class MembersService {
     organizationId: string,
     memberId: string,
     actorUserId: string,
+    reason?: string,
   ) {
     const organization =
       await this.getOrganization(
@@ -2640,6 +2743,8 @@ export class MembersService {
       }
     }
 
+    this.markStatusChange(target, actorUserId, reason || 'Membership suspended');
+
     target.status =
       MembershipStatus.Inactive;
 
@@ -2663,6 +2768,7 @@ export class MembersService {
     organizationId: string,
     memberId: string,
     actorUserId: string,
+    reason?: string,
   ) {
     const organization =
       await this.getOrganization(
@@ -2711,6 +2817,9 @@ export class MembersService {
       );
     }
 
+    this.markStatusChange(target, actorUserId, reason || 'Membership request rejected');
+    (target as any).rejectedAt = new Date();
+
     target.status =
       MembershipStatus.Archived;
 
@@ -2731,6 +2840,7 @@ export class MembersService {
     memberId: string,
     status: MembershipStatus,
     actorUserId: string,
+    reason?: string,
   ) {
     if (
       !Object.values(
@@ -2750,6 +2860,7 @@ export class MembersService {
         organizationId,
         memberId,
         actorUserId,
+        reason,
       );
     }
 
@@ -2761,6 +2872,7 @@ export class MembersService {
         organizationId,
         memberId,
         actorUserId,
+        reason,
       );
     }
 
@@ -2804,6 +2916,34 @@ export class MembersService {
         actorUserId,
         ChurchPermission.UpdateMember,
       );
+
+      if (
+        target.status ===
+        MembershipStatus.Archived
+      ) {
+        return this.toResponse(
+          target,
+          actorUserId,
+        );
+      }
+
+      // Archiving the last active administrator would lock the organization.
+      if (
+        target.status ===
+          MembershipStatus.Active &&
+        this.isAdminRole(
+          target.role,
+        ) &&
+        (await this.countActiveAdministrators(
+          organizationId,
+        )) <= 1
+      ) {
+        throw new ForbiddenException(
+          'The final Administrator-level member cannot be archived.',
+        );
+      }
+
+      this.markStatusChange(target, actorUserId, reason || 'Membership archived');
 
       target.status =
         MembershipStatus.Archived;

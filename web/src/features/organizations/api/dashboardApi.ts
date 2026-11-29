@@ -126,6 +126,12 @@ export interface MemberExportFilters {
   role?: string;
   departmentId?: string;
   search?: string;
+  /** Member-management tab (members, requests, inactive, archived). */
+  scope?: string;
+  joinedFrom?: string;
+  joinedTo?: string;
+  /** Export only these memberships ("export selected"). */
+  ids?: string[];
 }
 
 /** Downloads the CSV the server builds (the server decides which columns you may see). */
@@ -138,6 +144,10 @@ export async function downloadMembersCsv(organizationId: string, filters: Member
     role: filters.role || undefined,
     departmentId: filters.departmentId || undefined,
     search: filters.search || undefined,
+    scope: filters.scope || undefined,
+    joinedFrom: filters.joinedFrom || undefined,
+    joinedTo: filters.joinedTo || undefined,
+    ids: filters.ids?.length ? filters.ids.join(",") : undefined,
   })}`;
 
   const response = await fetch(url, {

@@ -56,6 +56,7 @@ import {
   Controller,
   Delete,
   Get,
+  Logger,
   Param,
   Patch,
   Post,
@@ -68,7 +69,7 @@ import {
 
 import type { Request } from "express";
 
-import { IsEnum } from "class-validator";
+import { IsEnum, IsOptional, IsString, MaxLength } from "class-validator";
 
 import {
   MembersService,
@@ -80,6 +81,8 @@ import { UpdateMemberDto } from "../dto/update-member.dto";
 import { UpdateMemberRoleDto } from "../dto/update-member-role.dto";
 
 import { MembershipStatus } from "../../enums/membership-status.enum";
+import { AdminCenterService } from "../../admin-center/admin-center.service";
+import { NotificationsService } from "../../../notifications/notifications.service";
 
 /* ============================================================================
    STATUS DTO
@@ -88,7 +91,26 @@ import { MembershipStatus } from "../../enums/membership-status.enum";
 class UpdateMembershipStatusDto {
   @IsEnum(MembershipStatus)
   status!: MembershipStatus;
+
+  /** Why (suspend / archive / reactivate). Kept on the membership and in the audit log. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
 }
+
+class MembershipDecisionDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
+const STATUS_WORD: Record<string, string> = {
+  active: "reactivated",
+  inactive: "suspended",
+  archived: "archived",
+};
 
 /* ============================================================================
    AUTHENTICATION
@@ -151,9 +173,73 @@ function getOptionalAuthenticatedUserId(
   }),
 )
 export class MembersController {
+  private readonly logger = new Logger("MembersController");
+
   constructor(
     private readonly membersService: MembersService,
+    private readonly adminCenter: AdminCenterService,
+    private readonly notifications: NotificationsService,
   ) {}
+
+  /** Organization audit log entry (never throws). */
+  private async audit(
+    organizationId: string,
+    actorUserId: string,
+    action: string,
+    member: any,
+    details = "",
+    before: Record<string, unknown> | null = null,
+    after: Record<string, unknown> | null = null,
+  ) {
+    await this.adminCenter.audit(organizationId, actorUserId, {
+      action,
+      category: "members",
+      targetType: "membership",
+      targetId: String(member?.id ?? ""),
+      targetLabel: String(member?.profile?.displayName ?? ""),
+      before,
+      after,
+      details,
+    });
+  }
+
+  /** Bell notification to the member's personal Fockis account (never throws). */
+  private async notifyMember(member: any, organizationId: string, title: string, message: string) {
+    const recipientId = String(member?.userId ?? "");
+    if (!/^[a-f0-9]{24}$/i.test(recipientId)) return;
+    try {
+      await this.notifications.create({
+        recipientId,
+        type: "SYSTEM",
+        title,
+        message: message.slice(0, 300),
+        entityId: String(member?.id ?? ""),
+        entityType: "organization_membership",
+        link: `/organizations/${encodeURIComponent(organizationId)}`,
+      } as any);
+    } catch (err) {
+      this.logger.warn(`Membership notification not sent: ${String(err)}`);
+    }
+  }
+
+  /* ==========================================================================
+     STATS
+  ========================================================================== */
+
+  /**
+   * GET /organizations/:organizationId/members/stats
+   * Counts for the member-management page (view_members permission).
+   */
+  @Get("stats")
+  async stats(
+    @Param("organizationId")
+    organizationId: string,
+
+    @Req()
+    req: Request,
+  ) {
+    return this.membersService.stats(organizationId, getAuthenticatedUserId(req));
+  }
 
   /* ==========================================================================
      LIST MEMBERS
@@ -470,6 +556,14 @@ export class MembersController {
         userId,
       );
 
+    await this.audit(organizationId, userId, "membership.approved", membership, "Membership request approved", { status: "pending" }, { status: "active" });
+    await this.notifyMember(
+      membership,
+      organizationId,
+      "Membership approved",
+      "Your membership request was approved. Welcome!",
+    );
+
     return {
       success: true,
 
@@ -497,6 +591,9 @@ export class MembersController {
     @Param("memberId")
     memberId: string,
 
+    @Body()
+    dto: MembershipDecisionDto,
+
     @Req()
     req: Request,
   ) {
@@ -507,7 +604,16 @@ export class MembersController {
         organizationId,
         memberId,
         userId,
+        dto?.reason,
       );
+
+    await this.audit(organizationId, userId, "membership.rejected", membership, dto?.reason ?? "", { status: "pending" }, { status: "archived" });
+    await this.notifyMember(
+      membership,
+      organizationId,
+      "Membership request not approved",
+      "Your membership request was not approved. You can contact the organization for more information.",
+    );
 
     return {
       success: true,
@@ -550,12 +656,25 @@ export class MembersController {
       );
     }
 
-    return this.membersService.updateStatus(
+    const member = await this.membersService.updateStatus(
       organizationId,
       memberId,
       dto.status,
       userId,
+      dto.reason,
     );
+
+    await this.audit(
+      organizationId,
+      userId,
+      `membership.${STATUS_WORD[dto.status] ?? "status_changed"}`,
+      member,
+      dto.reason ?? "",
+      null,
+      { status: dto.status },
+    );
+
+    return member;
   }
 
   /* ==========================================================================
@@ -595,12 +714,16 @@ export class MembersController {
       );
     }
 
-    return this.membersService.updateRole(
+    const member = await this.membersService.updateRole(
       organizationId,
       memberId,
       dto.role,
       userId,
     );
+
+    await this.audit(organizationId, userId, "membership.role_changed", member, "", null, { role: dto.role });
+
+    return member;
   }
 
   /* ==========================================================================
@@ -628,10 +751,25 @@ export class MembersController {
   ) {
     const userId = getAuthenticatedUserId(req);
 
+    // Look the member up first so the audit entry names who was removed.
+    const before = await this.membersService
+      .getById(organizationId, memberId, userId)
+      .catch(() => null);
+
     await this.membersService.remove(
       organizationId,
       memberId,
       userId,
+    );
+
+    // Only this organization's membership is deleted; the person's Fockis
+    // account and their other memberships are untouched.
+    await this.audit(
+      organizationId,
+      userId,
+      "membership.removed",
+      before ?? { id: memberId },
+      "Membership removed (personal Fockis account kept)",
     );
 
     return {

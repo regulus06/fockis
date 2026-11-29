@@ -545,7 +545,17 @@ export class OrganizationDashboardService {
   async exportMembersCsv(
     organizationId: string,
     userId: string,
-    filters: { status?: string; role?: string; departmentId?: string; search?: string },
+    filters: {
+      status?: string;
+      role?: string;
+      departmentId?: string;
+      search?: string;
+      scope?: string;
+      joinedFrom?: string;
+      joinedTo?: string;
+      /** Comma-separated membership IDs ("export selected"). */
+      ids?: string;
+    },
   ): Promise<{ filename: string; csv: string }> {
     const orgId = this.oid(organizationId, 'organization ID');
     await this.members.requirePermission(organizationId, userId, ChurchPermission.ViewMembers);
@@ -555,17 +565,25 @@ export class OrganizationDashboardService {
       ChurchPermission.ViewPrivateMemberInfo,
     );
 
-    const filter: Record<string, unknown> = { organizationId: orgId };
-    if (filters.status && (Object.values(MembershipStatus) as string[]).includes(filters.status)) {
-      filter.status = filters.status;
-    }
-    if (filters.role) filter.role = String(filters.role).slice(0, 60);
-    if (filters.departmentId && Types.ObjectId.isValid(filters.departmentId)) {
-      filter.departmentIds = new Types.ObjectId(filters.departmentId);
-    }
-    if (filters.search?.trim()) {
-      const escaped = filters.search.trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      filter['profile.displayName'] = { $regex: escaped, $options: 'i' };
+    // Same filter as the member list (one organization only).
+    const scopes = ['members', 'requests', 'inactive', 'archived'];
+    const filter: Record<string, unknown> = await this.members.memberFilter(orgId, {
+      status: (Object.values(MembershipStatus) as string[]).includes(String(filters.status)) ? (filters.status as MembershipStatus) : undefined,
+      role: filters.role ? (String(filters.role).slice(0, 60) as any) : undefined,
+      departmentId: filters.departmentId && Types.ObjectId.isValid(filters.departmentId) ? filters.departmentId : undefined,
+      search: filters.search,
+      scope: scopes.includes(String(filters.scope)) ? (filters.scope as any) : undefined,
+      joinedFrom: filters.joinedFrom,
+      joinedTo: filters.joinedTo,
+    });
+    if (filters.ids) {
+      const ids = String(filters.ids)
+        .split(',')
+        .map((v) => v.trim())
+        .filter((v) => Types.ObjectId.isValid(v))
+        .slice(0, 1000)
+        .map((v) => new Types.ObjectId(v));
+      filter._id = { $in: ids };
     }
 
     const [organization, rows, departments] = await Promise.all([
@@ -574,7 +592,7 @@ export class OrganizationDashboardService {
         .find(filter)
         .sort({ 'profile.displayName': 1 })
         .limit(EXPORT_LIMIT)
-        .select('profile privateProfile role status joinedAt createdAt departmentIds domain')
+        .select('_id profile privateProfile role status joinedAt createdAt departmentIds domain')
         .lean<any[]>()
         .exec(),
       this.departmentModel.find({ organizationId: orgId }).select('name').lean<any[]>().exec(),
@@ -582,8 +600,9 @@ export class OrganizationDashboardService {
     if (!organization) throw new NotFoundException('Organization not found.');
 
     const departmentName = new Map(departments.map((d) => [String(d._id), d.name ?? '']));
+    const numbers = await this.members.memberNumbers(rows.map((m) => m._id));
 
-    const header = ['Name', 'Role', 'Status', 'Joined', 'Departments', 'Fockis address'];
+    const header = ['Name', 'Member ID', 'Role', 'Status', 'Joined', 'Departments', 'Fockis address'];
     if (withPrivate) header.push('Email', 'Phone');
 
     const lines = [header.map(csvCell).join(',')];
@@ -591,6 +610,7 @@ export class OrganizationDashboardService {
       const joined = m.joinedAt ?? (m.status === MembershipStatus.Pending ? null : m.createdAt);
       const cells: unknown[] = [
         m.profile?.displayName ?? '',
+        numbers.get(String(m._id)) ?? '',
         m.role ?? '',
         m.status ?? '',
         joined ? new Date(joined).toISOString().slice(0, 10) : '',

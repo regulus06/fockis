@@ -42,6 +42,7 @@ import {
   type AddMemberInput,
   type Member,
   type MemberRole,
+  type MembershipStats,
   type MyMembership,
   type PageQuery,
   type PaginatedResult,
@@ -58,7 +59,14 @@ export interface ListMembersQuery extends PageQuery {
   branchId?: string;
   departmentId?: string;
   groupId?: string;
+  /** Member-management tab: members (active + suspended), requests, inactive, archived. */
+  scope?: MemberScope;
+  /** Joined between (YYYY-MM-DD). */
+  joinedFrom?: string;
+  joinedTo?: string;
 }
+
+export type MemberScope = "members" | "requests" | "inactive" | "archived";
 
 /* ============================================================================
  * MY MEMBERSHIP RESPONSE
@@ -228,6 +236,9 @@ export async function listMembers(
           branchId: query.branchId,
           departmentId: query.departmentId,
           groupId: query.groupId,
+          scope: query.scope,
+          joinedFrom: query.joinedFrom,
+          joinedTo: query.joinedTo,
         },
         signal,
       ),
@@ -473,6 +484,7 @@ export async function updateMembershipStatus(
   organizationId: string,
   memberId: string,
   status: MembershipStatus,
+  reason?: string,
 ): Promise<Member> {
   return churchPatch<Member>(
     `/organizations/${encodeURIComponent(
@@ -482,8 +494,46 @@ export async function updateMembershipStatus(
     )}/status`,
     {
       status,
+      ...(reason?.trim() ? { reason: reason.trim() } : {}),
     },
   );
+}
+
+/* ============================================================================
+ * MEMBER-MANAGEMENT COUNTS
+ * ========================================================================== */
+
+/** Real counts from the server (no fallback: errors are shown, not hidden). */
+export async function getMembershipStats(organizationId: string, signal?: AbortSignal): Promise<MembershipStats> {
+  return churchGet<MembershipStats>(`/organizations/${encodeURIComponent(organizationId)}/members/stats`, undefined, signal);
+}
+
+/** Members without the empty-list fallback (the management page shows real errors). */
+export async function listMembersStrict(
+  organizationId: string,
+  query: ListMembersQuery = {},
+  signal?: AbortSignal,
+): Promise<PaginatedResult<Member>> {
+  return churchGet<PaginatedResult<Member>>(
+    `/organizations/${encodeURIComponent(organizationId)}/members`,
+    {
+      page: query.page,
+      pageSize: query.pageSize,
+      search: query.search,
+      status: query.status,
+      role: query.role,
+      departmentId: query.departmentId,
+      scope: query.scope,
+      joinedFrom: query.joinedFrom,
+      joinedTo: query.joinedTo,
+    },
+    signal,
+  );
+}
+
+/** Archive a membership (kept with its history; can be reactivated). */
+export async function archiveMember(organizationId: string, memberId: string, reason?: string): Promise<Member> {
+  return updateMembershipStatus(organizationId, memberId, MembershipStatus.Archived, reason);
 }
 
 /* ============================================================================
@@ -493,11 +543,13 @@ export async function updateMembershipStatus(
 export async function enableMember(
   organizationId: string,
   memberId: string,
+  reason?: string,
 ): Promise<Member> {
   return updateMembershipStatus(
     organizationId,
     memberId,
     MembershipStatus.Active,
+    reason,
   );
 }
 
@@ -508,11 +560,13 @@ export async function enableMember(
 export async function disableMember(
   organizationId: string,
   memberId: string,
+  reason?: string,
 ): Promise<Member> {
   return updateMembershipStatus(
     organizationId,
     memberId,
     MembershipStatus.Inactive,
+    reason,
   );
 }
 
@@ -555,6 +609,7 @@ export async function approveMembershipRequest(
 export async function rejectMembershipRequest(
   organizationId: string,
   memberId: string,
+  reason?: string,
 ): Promise<Member> {
   return churchPost<Member>(
     `/organizations/${encodeURIComponent(
@@ -562,7 +617,7 @@ export async function rejectMembershipRequest(
     )}/members/${encodeURIComponent(
       memberId,
     )}/reject`,
-    {},
+    reason?.trim() ? { reason: reason.trim() } : {},
   );
 }
 

@@ -236,6 +236,8 @@ export interface MembershipHistoryEntry {
   status?: string;
   role?: string;
   note?: string;
+  /** Administrator who made the change (absent for the member's own actions). */
+  by?: Types.ObjectId | null;
 }
 
 @Schema({
@@ -461,12 +463,31 @@ export class Membership {
         status: { type: String },
         role: { type: String },
         note: { type: String },
+        by: { type: Types.ObjectId, default: null },
         _id: false,
       },
     ],
     default: [],
   })
   history!: MembershipHistoryEntry[];
+
+  /* --------------------------------------------------------------------------
+     LAST STATUS CHANGE (who, when, why) — suspend, archive, reactivate,
+     approve, reject. The full trail is in "history".
+  -------------------------------------------------------------------------- */
+
+  @Prop({ type: Date, default: null })
+  statusChangedAt?: Date | null;
+
+  @Prop({ type: Types.ObjectId, default: null })
+  statusChangedBy?: Types.ObjectId | null;
+
+  @Prop({ type: String, default: '', maxlength: 500 })
+  statusReason?: string;
+
+  /** Set when a membership request was rejected (it is then archived, not deleted). */
+  @Prop({ type: Date, default: null })
+  rejectedAt?: Date | null;
 
   /* --------------------------------------------------------------------------
      TIMESTAMPS
@@ -497,11 +518,14 @@ MembershipSchema.pre('save', function (this: any) {
   const roleChanged = !isNew && this.isModified('role');
   if (!statusChanged && !roleChanged) return;
   const list: MembershipHistoryEntry[] = Array.isArray(this.history) ? this.history : [];
+  // Services can attach who made the change and why (this.$locals).
+  const locals = (this.$locals ?? {}) as { historyNote?: string; historyBy?: unknown };
   list.push({
     at: new Date(),
     status: statusChanged ? this.status : undefined,
     role: roleChanged || isNew ? this.role : undefined,
-    note: isNew ? (this.status === 'pending' ? 'requested' : 'joined') : undefined,
+    note: isNew ? (this.status === 'pending' ? 'requested' : 'joined') : locals.historyNote ? String(locals.historyNote).slice(0, 500) : undefined,
+    by: (locals.historyBy as Types.ObjectId | undefined) ?? null,
   });
   this.history = list.slice(-200);
 });

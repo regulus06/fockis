@@ -1920,6 +1920,33 @@ export interface Member {
   createdAt: ISODateString;
 
   updatedAt: ISODateString;
+
+  /** Member ID from the organization badge (e.g. FKECB2EV), when issued. */
+  memberNumber?: string | null;
+
+  /** When the membership was requested (applications). */
+  requestedAt?: ISODateString | null;
+
+  /** Application details (staff who may see private info). */
+  joinRequest?: { message: string; phone: string; source: string; submittedAt: ISODateString | null } | null;
+
+  /** Last status change: when, by whom (name) and why. */
+  statusChangedAt?: ISODateString | null;
+  statusChangedByName?: string | null;
+  statusReason?: string;
+
+  /** Set when an application was rejected (kept in the archive). */
+  rejectedAt?: ISODateString | null;
+}
+
+/** Counts for the member-management page (from the server). */
+export interface MembershipStats {
+  total: number;
+  active: number;
+  pending: number;
+  inactive: number;
+  archived: number;
+  rejected: number;
 }
 
 export interface MyMembership
