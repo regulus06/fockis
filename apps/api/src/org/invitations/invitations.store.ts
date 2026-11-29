@@ -55,6 +55,7 @@ export function settingsDefaults(s: Lean | null): Lean {
     certificateAccent: s?.certificateAccent ?? '',
     currency: s?.currency ?? '',
     requireRewardApproval: s?.requireRewardApproval !== false,
+    showGuestNamesToInviters: s?.showGuestNamesToInviters !== false,
   };
 }
 
@@ -214,10 +215,10 @@ export class InviteStore {
   }
 
   /** Whether a member wants invitation notifications (default yes). */
-  async wantsNotifications(orgId: Types.ObjectId, membershipId: unknown): Promise<boolean> {
+  async wantsNotifications(orgId: Types.ObjectId, membershipId: unknown, kind: 'activity' | 'campaigns' = 'activity'): Promise<boolean> {
     if (!membershipId) return false;
-    const p = (await this.prefsModel.findOne({ organizationId: orgId, membershipId }).select('notify').lean().exec()) as Lean | null;
-    return p?.notify !== false;
+    const p = (await this.prefsModel.findOne({ organizationId: orgId, membershipId }).select('notify notifyCampaigns').lean().exec()) as Lean | null;
+    return kind === 'campaigns' ? p?.notifyCampaigns !== false : p?.notify !== false;
   }
 
   /** Staff to tell about invitation activity (owner + admins holding view_invitations). */

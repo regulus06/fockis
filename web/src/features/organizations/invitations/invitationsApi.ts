@@ -10,13 +10,15 @@ const org = (id: string) => `/organizations/${encodeURIComponent(id)}`;
 const base = (id: string) => `${org(id)}/invitations`;
 const mine = (id: string) => `${org(id)}/my-invitations`;
 
-export type Stage = "sent" | "accepted" | "registered" | "attended" | "membership_requested" | "membership_approved" | "declined" | "expired" | "revoked";
+export type Stage = "created" | "opened" | "sent" | "accepted" | "registered" | "attended" | "membership_requested" | "membership_approved" | "declined" | "expired" | "revoked";
 export type CampaignStatus = "draft" | "scheduled" | "active" | "paused" | "completed" | "cancelled" | "archived";
 export type TargetType = "public_page" | "event" | "service" | "program" | "membership" | "visitor_form" | "custom";
 export type Metric = "verified_guests" | "accepted" | "registrations" | "first_time" | "returning" | "invitations" | "attendances";
 export type Query = Record<string, string | number | undefined>;
 
 export const STAGE_LABEL: Record<Stage, string> = {
+  created: "Created",
+  opened: "Opened",
   sent: "Sent",
   accepted: "Accepted",
   registered: "Registered",
@@ -297,6 +299,7 @@ export interface InviteSettings {
   certificateAccent: string;
   currency: string;
   requireRewardApproval: boolean;
+  showGuestNamesToInviters: boolean;
   canEdit: boolean;
 }
 
@@ -321,6 +324,10 @@ export interface PublicInvite {
   notice: string;
   declined: boolean;
   canDecline: boolean;
+  personalNote?: string;
+  guestFirstName?: string;
+  event?: { title: string; startDate: string | null; endDate: string | null; timeZone: string | null; location: string; coverUrl: string | null; cancelled: boolean } | null;
+  service?: string | null;
 }
 
 export interface MyInvitations {
@@ -352,6 +359,157 @@ export interface MyInvitations {
   history?: { year: number; invitationsSent: number; accepted: number; registrations: number; verifiedGuests: number; becameMembers: number }[];
   awards?: Award[];
   prefs?: { hideName: boolean; notify: boolean };
+}
+
+/* ------------------------------------------------------------- member types */
+
+export interface MemberSummary {
+  enabled: boolean;
+  organization: { id: string; name: string; logoUrl: string | null; type?: string | null };
+  memberLinksEnabled?: boolean;
+  qrEnabled?: boolean;
+  campaignsEnabled?: boolean;
+  rewardsEnabled?: boolean;
+  leaderboardVisible?: boolean;
+  publicRecognition?: boolean;
+  links?: InviteLink[];
+  prefs?: { hideName: boolean; notify: boolean; notifyCampaigns: boolean };
+}
+
+export interface MemberGuest {
+  reference: string;
+  guest: string;
+  initials: string;
+  purpose: TargetType;
+  event: string | null;
+  service: string | null;
+  campaign: string | null;
+  stage: Stage;
+  invitedAt: string | null;
+  registered: boolean;
+  registeredAt: string | null;
+  attended: boolean;
+  attendedAt: string | null;
+  membership: "requested" | "approved" | null;
+  underReview: boolean;
+  lastActivityAt: string | null;
+}
+
+export interface MemberStats {
+  period: { from: string | null; to: string | null; comparedWith: { from: string; to: string; label: string } | null };
+  cards: Record<"invitationsSent" | "accepted" | "registrations" | "guestsAttended" | "membershipRequests" | "becameMembers", Card>;
+  linkActivity: { shared: number; opens: number };
+  recent: MemberGuest[];
+}
+
+export interface Purpose {
+  key: string;
+  label: string;
+  target: TargetType;
+  needs: "none" | "event" | "online_event" | "service" | "program" | "campaign";
+  message: string;
+}
+
+export interface MemberOptions {
+  organization: { id: string; name: string; logoUrl: string | null };
+  memberLinksEnabled: boolean;
+  qrEnabled: boolean;
+  emailAvailable: boolean;
+  purposes: Purpose[];
+  branches: { id: string; name: string; services: string[] }[];
+  events: { id: string; title: string; startDate: string | null; online: boolean; location: string }[];
+  programs: { id: string; name: string }[];
+  campaigns: { id: string; name: string; endAt: string | null; joined: boolean }[];
+}
+
+export interface MemberCampaign {
+  id: string;
+  name: string;
+  description: string;
+  coverUrl: string | null;
+  status: CampaignStatus;
+  startAt: string | null;
+  endAt: string | null;
+  daysRemaining: number | null;
+  participating: boolean;
+  canJoin: boolean;
+  requirements: string;
+  rules: string[];
+  metric: Metric;
+  prizes: { kind: string; position: number; milestone: number; title: string; imageUrl: string | null; tier: string }[];
+  progress: { score: number; goal: number; percent: number | null; verifiedGuests: number; accepted: number } | null;
+  ranking: { rank: number; of: number } | null;
+  final: boolean;
+}
+
+export interface MemberLeaderboard {
+  campaign: { id: string; name: string; status: CampaignStatus; metric: Metric; rules: string[] };
+  final: boolean;
+  participants: number;
+  items: { rank: number; score: number; verifiedGuests: number; me: boolean; name: string; avatarUrl: string | null; achievements: string[] }[];
+}
+
+export interface Achievement {
+  key: string;
+  awardId?: string;
+  name: string;
+  description: string;
+  imageUrl: string | null;
+  tier: string;
+  requirement: string;
+  progress: { value: number; target: number; rank?: boolean } | null;
+  campaign: string | null;
+  campaignId?: string;
+  awardedAt: string | null;
+  status: "locked" | "in_progress" | "pending" | "earned";
+  certificate: boolean;
+  showOnProfile?: boolean;
+}
+
+export interface Milestone {
+  name: string;
+  requirement: string;
+  value: number;
+  target: number;
+  remaining: number;
+  campaign: string;
+  campaignId: string;
+  metric: Metric;
+}
+
+export interface MemberReward {
+  id: string;
+  name: string;
+  kind: string;
+  imageUrl: string | null;
+  tier: string;
+  campaign: string | null;
+  awardedAt: string | null;
+  eligibility: string;
+  status: "pending_approval" | "awarded" | "available_to_claim" | "claimed" | "distributed" | "expired" | "cancelled";
+  expiresAt: string | null;
+  instructions: string;
+  value: { amountMinor: number; currency: string } | null;
+  canClaim: boolean;
+  certificate: boolean;
+  certificateNumber: string | null;
+  verifyUrl: string | null;
+  showOnProfile: boolean;
+  claimedAt: string | null;
+  distributedAt: string | null;
+}
+
+export interface MemberYear {
+  year: number;
+  invitationsSent: number;
+  accepted: number;
+  registrations: number;
+  verifiedGuests: number;
+  membershipRequests: number;
+  approvedMemberships: number;
+  campaignsParticipated: number;
+  distinctions: number;
+  rewardsReceived: number;
 }
 
 export const invitationsApi = {
@@ -405,6 +563,19 @@ export const invitationsApi = {
 
   /* member */
   my: (o: string, s?: AbortSignal) => churchGet<MyInvitations>(mine(o), undefined, s),
+  memberSummary: (o: string, s?: AbortSignal) => churchGet<MemberSummary>(mine(o), undefined, s),
+  memberStats: (o: string, q: Query, s?: AbortSignal) => churchGet<MemberStats>(`${mine(o)}/stats`, q, s),
+  memberOptions: (o: string, s?: AbortSignal) => churchGet<MemberOptions>(`${mine(o)}/options`, undefined, s),
+  memberGuests: (o: string, q: Query, s?: AbortSignal) => churchGet<{ items: MemberGuest[]; total: number; page: number; pageSize: number }>(`${mine(o)}/guests`, q, s),
+  memberCreate: (o: string, body: Record<string, unknown>) => churchPost<{ sent: boolean; link: InviteLink; url: string; personal: boolean; guest?: string | null }>(`${mine(o)}/invitations`, body),
+  memberShared: (o: string, linkId: string, channel: string) => churchPost<{ ok: boolean }>(`${mine(o)}/links/${encodeURIComponent(linkId)}/shared`, { channel }),
+  memberCampaigns: (o: string, s?: AbortSignal) => churchGet<{ items: MemberCampaign[]; leaderboardVisible: boolean }>(`${mine(o)}/campaigns`, undefined, s),
+  memberLeaderboard: (o: string, id: string, s?: AbortSignal) => churchGet<MemberLeaderboard>(`${mine(o)}/campaigns/${encodeURIComponent(id)}/leaderboard`, undefined, s),
+  memberAchievements: (o: string, s?: AbortSignal) => churchGet<{ items: Achievement[]; nextMilestone: Milestone | null; publicRecognition: boolean }>(`${mine(o)}/achievements`, undefined, s),
+  memberRewards: (o: string, s?: AbortSignal) => churchGet<{ items: MemberReward[]; enabled: boolean }>(`${mine(o)}/rewards`, undefined, s),
+  memberClaim: (o: string, id: string) => churchPost<{ claimed: boolean }>(`${mine(o)}/awards/${encodeURIComponent(id)}/claim`, {}),
+  memberHistory: (o: string, s?: AbortSignal) => churchGet<{ years: MemberYear[] }>(`${mine(o)}/history`, undefined, s),
+  memberPrefs: (o: string, body: { hideName?: boolean; notify?: boolean; notifyCampaigns?: boolean }) => churchPatch<{ hideName: boolean; notify: boolean; notifyCampaigns: boolean }>(`${mine(o)}/prefs`, body),
   myLink: (o: string, body: { campaignId?: string; target?: Record<string, unknown> }) => churchPost<InviteLink>(`${mine(o)}/links`, body),
   myRegenerate: (o: string, id: string) => churchPost<InviteLink>(`${mine(o)}/links/${encodeURIComponent(id)}/regenerate`, {}),
   mySend: (o: string, body: { email: string; name?: string; campaignId?: string; message?: string }) => churchPost<{ sent: boolean }>(`${mine(o)}/send`, body),
@@ -413,7 +584,7 @@ export const invitationsApi = {
   myPrefs: (o: string, body: { hideName?: boolean; notify?: boolean }) => churchPatch<{ hideName: boolean; notify: boolean }>(`${mine(o)}/prefs`, body),
   myAward: (o: string, id: string, body: { showOnProfile?: boolean; claim?: boolean }) => churchPatch<Award>(`${mine(o)}/awards/${encodeURIComponent(id)}`, body),
   myCertificate: (o: string, id: string, s?: AbortSignal) => churchGet<Certificate>(`${mine(o)}/awards/${encodeURIComponent(id)}/certificate`, undefined, s),
-  claim: (o: string, body: { token?: string; code?: string }) => churchPost<{ attributed: boolean }>(`${mine(o)}/claim`, body),
+  claim: (o: string, body: { token?: string; code?: string; r?: string }) => churchPost<{ attributed: boolean }>(`${mine(o)}/claim`, body),
 
   /* public */
   resolve: (token: string, r?: string, s?: AbortSignal) => churchGet<PublicInvite>(`/invite/${encodeURIComponent(token)}`, { r }, s),
@@ -423,10 +594,10 @@ export const invitationsApi = {
 };
 
 /** Download an export (CSV / Excel) with the session token. */
-export async function downloadInvitationExport(organizationId: string, q: Query): Promise<void> {
+export async function downloadInvitationExport(organizationId: string, q: Query, path?: string): Promise<void> {
   const token = getAuthToken();
   if (!token) throw new ChurchAuthError("Your Fockis session is missing. Please sign in again.");
-  const res = await fetch(`${CHURCH_API_BASE}${base(organizationId)}/export${buildQuery(q)}`, { headers: { Authorization: `Bearer ${token}` }, credentials: "include" });
+  const res = await fetch(`${CHURCH_API_BASE}${path ?? `${base(organizationId)}/export`}${buildQuery(q)}`, { headers: { Authorization: `Bearer ${token}` }, credentials: "include" });
   if (!res.ok) {
     let message = "The report could not be exported.";
     try {
@@ -449,14 +620,19 @@ export async function downloadInvitationExport(organizationId: string, q: Query)
   window.setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
+/** The member's own yearly summaries (CSV). */
+export function downloadMySummary(organizationId: string) {
+  return downloadInvitationExport(organizationId, {}, `${mine(organizationId)}/export`);
+}
+
 /* ------------------------------------------------ invitation in this browser */
 
 const KEY = "fockis.invite";
 
 /** Remember the invitation the guest opened (this tab only), so registration keeps the attribution. */
-export function rememberInvite(organizationId: string, token: string) {
+export function rememberInvite(organizationId: string, token: string, r?: string) {
   try {
-    window.sessionStorage.setItem(KEY, JSON.stringify({ organizationId, token, at: Date.now() }));
+    window.sessionStorage.setItem(KEY, JSON.stringify({ organizationId, token, r: r && /^[A-Za-z0-9_-]{16,64}$/.test(r) ? r : undefined, at: Date.now() }));
   } catch {
     /* storage unavailable */
   }
@@ -475,11 +651,11 @@ export function currentInvite(organizationId?: string | null): string | null {
 }
 
 /** Any remembered invitation (for pages that don't know the organization yet, e.g. events). */
-export function anyInvite(): { organizationId: string; token: string } | null {
+export function anyInvite(): { organizationId: string; token: string; r?: string } | null {
   try {
-    const v = JSON.parse(window.sessionStorage.getItem(KEY) ?? "null") as { organizationId: string; token: string; at: number } | null;
+    const v = JSON.parse(window.sessionStorage.getItem(KEY) ?? "null") as { organizationId: string; token: string; r?: string; at: number } | null;
     if (!v || Date.now() - v.at > 6 * 3600_000) return null;
-    return { organizationId: v.organizationId, token: v.token };
+    return { organizationId: v.organizationId, token: v.token, r: v.r };
   } catch {
     return null;
   }
@@ -491,4 +667,11 @@ export function forgetInvite() {
   } catch {
     /* storage unavailable */
   }
+}
+
+/** The personal-invitation token (?r=) remembered with the invitation, for this organization. */
+export function currentInviteRecipient(organizationId?: string | null): string | undefined {
+  const v = anyInvite();
+  if (!v || (organizationId && v.organizationId !== organizationId)) return undefined;
+  return v.r;
 }

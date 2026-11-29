@@ -63,6 +63,8 @@ export const InviteSettingsSchema = new Schema(
     certificateAccent: { type: String, default: '', maxlength: 7 },
     currency: { type: String, default: '', maxlength: 3 },
     requireRewardApproval: { type: Boolean, default: true },
+    /** Members see their guests' first name and last initial (otherwise "Guest" + a short reference). */
+    showGuestNamesToInviters: { type: Boolean, default: true },
     updatedBy: { type: OID, default: null },
   },
   { timestamps: true, collection: 'organization_invite_settings' },
@@ -151,6 +153,8 @@ export const InviteCampaignSchema = new Schema(
       corrections: { type: [Object], default: [] },
     },
     endingNotifiedAt: { type: Date, default: null },
+    /** "membershipId:milestone" already announced to the member (milestone notifications). */
+    milestoneNotices: { type: [String], default: [] },
     publishedAt: { type: Date, default: null },
     createdBy: { type: OID, default: null },
     updatedBy: { type: OID, default: null },
@@ -184,6 +188,9 @@ export const InviteLinkSchema = new Schema(
     label: { type: String, default: '', maxlength: 120 },
     opens: { type: Number, default: 0 },
     lastOpenedAt: { type: Date, default: null },
+    /** Shares the member started (WhatsApp, SMS, email app…). Not confirmed deliveries. */
+    shares: { type: Object, default: {} },
+    lastSharedAt: { type: Date, default: null },
     expiresAt: { type: Date, default: null },
     revokedAt: { type: Date, default: null },
     revokedBy: { type: OID, default: null },
@@ -257,6 +264,10 @@ export const InvitationSchema = new Schema(
     /** Same guest = same key (hashed email, visitor or account). */
     guestKey: { type: String, required: true },
     guestName: { type: String, default: '', maxlength: 160 },
+    /** What the inviting member typed for their guest (shown back to that member only). */
+    inviterLabel: { type: String, default: '', maxlength: 120 },
+    /** The member's personal note, shown on the guest's invitation page. */
+    note: { type: String, default: '', maxlength: 500 },
     guestEmail: { type: String, default: '', select: false },
     visitorId: { type: OID, default: null },
     guestUserId: { type: OID, default: null },
@@ -264,6 +275,8 @@ export const InvitationSchema = new Schema(
     visitIds: { type: [OID], default: [] },
     firstTime: { type: Boolean, default: null },
     stage: { type: String, default: 'accepted', index: true },
+    /** Invitation prepared by a member before any response (no guest identity yet). */
+    createdByMember: { type: Boolean, default: false },
     /** Personal (email) invitation: one-time token so the guest can decline. */
     recipientTokenHash: { type: String, default: null },
     sentAt: { type: Date, default: null },
@@ -362,7 +375,10 @@ export const InviteMemberPrefsSchema = new Schema(
     organizationId: { type: OID, required: true },
     membershipId: { type: OID, required: true },
     hideName: { type: Boolean, default: false },
+    /** Guest activity, milestones, distinctions and rewards. */
     notify: { type: Boolean, default: true },
+    /** New campaigns, campaigns ending, final results. */
+    notifyCampaigns: { type: Boolean, default: true },
   },
   { timestamps: true, collection: 'organization_invite_member_prefs' },
 );

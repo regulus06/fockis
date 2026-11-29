@@ -10,7 +10,7 @@ import { CircleCheck, Loader2, Send, ShieldCheck, UserPlus, X } from "lucide-rea
 
 import { connectApi, type ConnectConfirmation, type ConnectForm, type ConnectSource } from "./connectApi";
 import DynamicVisitorForm, { validateClient, type Answers } from "./DynamicVisitorForm";
-import { currentInvite } from "../invitations/invitationsApi";
+import { currentInvite, currentInviteRecipient } from "../invitations/invitationsApi";
 
 interface Props {
   organizationId: string;
@@ -104,7 +104,7 @@ export default function VisitorRegistrationPanel({ organizationId, source, branc
     setSending(true);
     setSendError("");
     try {
-      const result = await connectApi.submit(organizationId, { formToken: form.formToken, source, answers, website: honeypot, invite: currentInvite(organizationId) ?? undefined });
+      const result = await connectApi.submit(organizationId, { formToken: form.formToken, source, answers, website: honeypot, invite: currentInvite(organizationId) ?? undefined, inviteRecipient: currentInviteRecipient(organizationId) });
       setDone(result);
       setAnswers({});
       topRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });

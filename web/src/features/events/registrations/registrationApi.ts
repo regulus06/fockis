@@ -165,6 +165,7 @@ export interface RegisterInput {
   country?: string;
   /** Invitation the guest came through (Invitations & Recognition); checked by the server. */
   invite?: string;
+  inviteRecipient?: string;
 }
 
 export interface RegisterResult {

@@ -1292,6 +1292,10 @@ function FockisApp(): React.JSX.Element {
         path="/organizations/:organizationId/my-invitations"
         element={<MyInvitationsPage />}
       />
+      <Route
+        path="/organizations/:organizationId/my-invitations/:tab"
+        element={<MyInvitationsPage />}
+      />
 
       {/* Public: an invitation link / QR code (no account needed). */}
       <Route

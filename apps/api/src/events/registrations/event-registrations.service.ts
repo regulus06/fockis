@@ -878,6 +878,7 @@ export class EventRegistrationsService implements OnModuleInit, OnModuleDestroy 
         eventId: String(event._id),
         registrationId: String(reg._id),
         invite: dto.invite,
+        inviteRecipient: dto.inviteRecipient ?? null,
         email,
         name,
         userId: viewerId ?? null,

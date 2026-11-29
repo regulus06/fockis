@@ -300,6 +300,7 @@ import { InvitationsService } from './invitations/invitations.service';
 import { InviteCampaignsService } from './invitations/invite-campaigns.service';
 import { InviteRewardsService } from './invitations/invite-rewards.service';
 import { InviteReportsService } from './invitations/invite-reports.service';
+import { InviteMemberService } from './invitations/invite-member.service';
 import { InvitationsController, MyInvitationsController, PublicInvitationsController } from './invitations/invitations.controller';
 import { MessagesModule } from '../messages/messages.module';
 import { RegistrationMailer } from '../events/registrations/registration-mailer';
@@ -640,6 +641,7 @@ import { PageBrandingController } from './page-branding/page-branding.controller
     InviteCampaignsService,
     InviteRewardsService,
     InviteReportsService,
+    InviteMemberService,
     MemberHistoryService,
     OrganizationDashboardService,
     OrganizationFollowService,

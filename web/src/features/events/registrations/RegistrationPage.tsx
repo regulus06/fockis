@@ -367,6 +367,7 @@ export default function RegistrationPage() {
         agreeToTerms: true,
         guestNames: guestNames.map((g) => g.trim()),
         invite: anyInvite()?.token,
+        inviteRecipient: anyInvite()?.r,
       });
       if (res.accessKey) rememberGuestKey(res.registration.id, res.accessKey);
       if (res.payment) {

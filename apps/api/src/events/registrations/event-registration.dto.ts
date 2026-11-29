@@ -27,6 +27,13 @@ export class RegisterForEventDto {
   @Matches(/^[A-Za-z0-9_-]*$/, { message: "Invalid invitation." })
   invite?: string;
 
+  /** Personal invitation token (?r=) when a member prepared the invitation for this guest. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]*$/, { message: "Invalid invitation." })
+  inviteRecipient?: string;
+
   @trim()
   @IsString()
   @IsNotEmpty({ message: "Enter your full name." })

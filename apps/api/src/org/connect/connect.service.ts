@@ -578,6 +578,7 @@ export class ConnectService {
         userId: meta.userId ?? null,
         invite: invite || null,
         inviteCode: inviteCode || null,
+        inviteRecipient: str(body?.inviteRecipient, 64) || null,
         branchId: branch?.id ?? null,
         service: String(clean.values.service ?? ''),
         firstTime: clean.values.firstTime === 'yes' ? true : clean.values.firstTime === 'no' ? false : null,

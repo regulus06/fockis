@@ -99,6 +99,7 @@ export default function InvitationSettingsTab({ organizationId }: { organization
         <Toggle label="Members can see the leaderboard" help="Members can always hide their own name." checked={d.leaderboardVisibleToMembers} disabled={ro} onChange={(v) => set("leaderboardVisibleToMembers", v)} />
         <Toggle label="Anonymous leaderboard for members" help="Members see positions and scores, not names." checked={d.anonymousLeaderboard} disabled={ro} onChange={(v) => set("anonymousLeaderboard", v)} />
         <Toggle label="Public recognition" help="Members may choose to show their distinctions on their organization profile." checked={d.publicRecognition} disabled={ro} onChange={(v) => set("publicRecognition", v)} />
+        <Toggle label="Members see their guests' first name and initial" help="Otherwise they see “Guest” and a short number. Contact details and answers are never shown to members." checked={d.showGuestNamesToInviters} disabled={ro} onChange={(v) => set("showGuestNamesToInviters", v)} />
       </div>
       <div className="fmm-form__row">
         <label className="fmm-field">

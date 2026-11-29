@@ -26,6 +26,7 @@ import { InvitationsService } from './invitations.service';
 import { InviteCampaignsService } from './invite-campaigns.service';
 import { InviteReportsService } from './invite-reports.service';
 import { InviteRewardsService } from './invite-rewards.service';
+import { InviteMemberService } from './invite-member.service';
 import { InviteStore } from './invitations.store';
 
 type Body_ = Record<string, unknown>;
@@ -344,19 +345,45 @@ export class InvitationsController {
 export class MyInvitationsController {
   constructor(
     private readonly invitations: InvitationsService,
-    private readonly campaigns: InviteCampaignsService,
     private readonly rewards: InviteRewardsService,
-    private readonly reports: InviteReportsService,
+    private readonly member: InviteMemberService,
   ) {}
 
   @Get()
-  my(@Param('organizationId') o: string, @Req() req: Request) {
-    return this.reports.my(o, userIdOf(req));
+  summary(@Param('organizationId') o: string, @Req() req: Request) {
+    return this.member.summary(o, userIdOf(req));
+  }
+
+  @Get('stats')
+  stats(@Param('organizationId') o: string, @Query() q: Body_, @Req() req: Request) {
+    return this.member.stats(o, userIdOf(req), q);
+  }
+
+  @Get('options')
+  options(@Param('organizationId') o: string, @Req() req: Request) {
+    return this.member.options(o, userIdOf(req));
+  }
+
+  @Get('guests')
+  guests(@Param('organizationId') o: string, @Query() q: Body_, @Req() req: Request) {
+    return this.member.guests(o, userIdOf(req), q);
+  }
+
+  @Throttle({ default: { limit: 60, ttl: 60 * 60 * 1000 } })
+  @Post('invitations')
+  create(@Param('organizationId') o: string, @Body() body: Body_, @Req() req: Request) {
+    return this.member.createInvitation(o, userIdOf(req), body ?? {});
   }
 
   @Post('links')
   link(@Param('organizationId') o: string, @Body() body: Body_, @Req() req: Request) {
-    return this.reports.myLink(o, userIdOf(req), body ?? {});
+    return this.member.link(o, userIdOf(req), body ?? {});
+  }
+
+  @Throttle({ default: { limit: 120, ttl: 60 * 60 * 1000 } })
+  @Post('links/:linkId/shared')
+  shared(@Param('organizationId') o: string, @Param('linkId') id: string, @Body() body: Body_, @Req() req: Request) {
+    return this.member.shared(o, userIdOf(req), id, body ?? {});
   }
 
   @Post('links/:linkId/regenerate')
@@ -370,24 +397,59 @@ export class MyInvitationsController {
     return this.invitations.sendEmail(o, userIdOf(req), body ?? {});
   }
 
+  @Get('campaigns')
+  campaigns(@Param('organizationId') o: string, @Req() req: Request) {
+    return this.member.campaignCards(o, userIdOf(req));
+  }
+
   @Post('campaigns/:id/join')
   join(@Param('organizationId') o: string, @Param('id') id: string, @Req() req: Request) {
-    return this.campaigns.join(o, userIdOf(req), id);
+    return this.member.join(o, userIdOf(req), id);
   }
 
   @Get('campaigns/:id/leaderboard')
   leaderboard(@Param('organizationId') o: string, @Param('id') id: string, @Req() req: Request) {
-    return this.reports.myLeaderboard(o, userIdOf(req), id);
+    return this.member.leaderboard(o, userIdOf(req), id);
+  }
+
+  @Get('achievements')
+  achievements(@Param('organizationId') o: string, @Req() req: Request) {
+    return this.member.achievements(o, userIdOf(req));
+  }
+
+  @Get('rewards')
+  rewardList(@Param('organizationId') o: string, @Req() req: Request) {
+    return this.member.rewards(o, userIdOf(req));
+  }
+
+  @Post('awards/:id/claim')
+  claimReward(@Param('organizationId') o: string, @Param('id') id: string, @Req() req: Request) {
+    return this.member.claim(o, userIdOf(req), id);
+  }
+
+  @Get('history')
+  history(@Param('organizationId') o: string, @Req() req: Request) {
+    return this.member.history(o, userIdOf(req));
+  }
+
+  @Get('export')
+  async export(@Param('organizationId') o: string, @Req() req: Request, @Res() res: Response) {
+    const file = await this.member.export(o, userIdOf(req));
+    res.setHeader('Content-Type', file.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(file.body);
   }
 
   @Patch('prefs')
   prefs(@Param('organizationId') o: string, @Body() body: Body_, @Req() req: Request) {
-    return this.reports.myPrefs(o, userIdOf(req), body ?? {});
+    return this.member.prefs(o, userIdOf(req), body ?? {});
   }
 
+  /** Show / hide a distinction on the member's profile. */
   @Patch('awards/:id')
   award(@Param('organizationId') o: string, @Param('id') id: string, @Body() body: Body_, @Req() req: Request) {
-    return this.rewards.updateMyAward(o, userIdOf(req), id, body ?? {});
+    return this.rewards.updateMyAward(o, userIdOf(req), id, { showOnProfile: body?.showOnProfile });
   }
 
   @Get('awards/:id/certificate')

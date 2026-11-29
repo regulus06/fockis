@@ -97,6 +97,7 @@ export function rulesSummary(c: Lean): string[] {
 export class InviteCampaignsService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private busy = false;
+  private lastMilestoneCheck = 0;
 
   constructor(
     private readonly s: InviteStore,
@@ -537,7 +538,7 @@ export class InviteCampaignsService implements OnModuleInit, OnModuleDestroy {
     const filter: Lean = { organizationId: c.organizationId, status: MembershipStatus.Active };
     if (ids) filter._id = { $in: [...ids].map((x) => new Types.ObjectId(x)) };
     const rows = (await Membership.find(filter).select('_id userId').limit(5000).lean().exec()) as Lean[];
-    const optedOut = new Set(((await this.s.prefsModel.find({ organizationId: c.organizationId, notify: false }).select('membershipId').lean().exec()) as Lean[]).map((p) => String(p.membershipId)));
+    const optedOut = new Set(((await this.s.prefsModel.find({ organizationId: c.organizationId, notifyCampaigns: false }).select('membershipId').lean().exec()) as Lean[]).map((p) => String(p.membershipId)));
     await this.s.notify(
       rows.filter((r) => !optedOut.has(String(r._id))).map((r) => String(r.userId)),
       { title, message, link: `/organizations/${String(c.organizationId)}/my-invitations`, entityId: String(c._id), entityType: 'invite_campaign' },
@@ -646,6 +647,16 @@ export class InviteCampaignsService implements OnModuleInit, OnModuleDestroy {
         }
       }
     }
+    // Everyone who took part learns the results are final (their own result is on their page).
+    const Membership = this.s.model('Membership');
+    if (Membership && standings.length) {
+      const ms = (await Membership.find({ _id: { $in: standings.map((x) => new Types.ObjectId(x.inviterId)) } }).select('_id userId').lean().exec()) as Lean[];
+      const out = new Set(((await this.s.prefsModel.find({ organizationId: org._id, notifyCampaigns: false }).select('membershipId').lean().exec()) as Lean[]).map((p) => String(p.membershipId)));
+      await this.s.notify(
+        ms.filter((x) => !out.has(String(x._id))).map((x) => String(x.userId)),
+        { title: 'Campaign results are final', message: `The results of "${c.name}" are final.`, link: `/organizations/${String(org._id)}/my-invitations/campaigns`, entityId: String(c._id), entityType: 'invite_campaign' },
+      );
+    }
     await this.s.audit(org._id, userId, { action: 'campaign.winners_approved', targetType: 'invite_campaign', targetId: String(c._id), targetLabel: c.name, details: `${standings.length} ranked, ${created.length} award(s)` });
     return this.results(organizationId, userId, id);
   }
@@ -679,7 +690,7 @@ export class InviteCampaignsService implements OnModuleInit, OnModuleDestroy {
           await this.s.notify([String(m.userId)], {
             title: 'You received a distinction',
             message: `${org.name} awarded you "${p?.label || reward.name}"${c ? ` for ${c.name}` : ''}.`,
-            link: `/organizations/${String(org._id)}/my-invitations`,
+            link: `/organizations/${String(org._id)}/my-invitations/achievements`,
             entityId: String(doc._id),
             entityType: 'invite_award',
           });
@@ -735,6 +746,7 @@ export class InviteCampaignsService implements OnModuleInit, OnModuleDestroy {
         const settings = await this.s.settings(c.organizationId);
         if (!settings.notifyAdminsCampaignEnding) continue;
         const org = await this.s.organization(String(c.organizationId));
+        await this.tellParticipants({ ...c, ...((await this.s.campaignModel.findById(c._id).select('participants').lean().exec()) as Lean) }, 'Campaign ending soon', `"${c.name}" ends within 24 hours.`);
         await this.s.notify(await this.s.staffUserIds(org), {
           title: 'Campaign ending soon',
           message: `"${c.name}" ends within 24 hours.`,
@@ -743,9 +755,52 @@ export class InviteCampaignsService implements OnModuleInit, OnModuleDestroy {
           entityType: 'invite_campaign',
         });
       }
+      if (now.getTime() - this.lastMilestoneCheck > 10 * 60_000) {
+        this.lastMilestoneCheck = now.getTime();
+        await this.milestones(now);
+      }
     } finally {
       this.busy = false;
     }
+  }
+
+  /** Tell members once when they reach a milestone or their personal goal (actual qualifying activity). */
+  async milestones(now = new Date()): Promise<number> {
+    const rows = (await this.s.campaignModel
+      .find({ status: 'active', $or: [{ 'prizes.kind': 'milestone' }, { 'goal.individualGoal': { $gt: 0 } }] })
+      .limit(200)
+      .lean()
+      .exec()) as Lean[];
+    let sent = 0;
+    for (const c of rows) {
+      if (this.statusOf(c, now) !== 'active') continue;
+      const marks = [...new Set([...(c.prizes ?? []).filter((p: Lean) => p.kind === 'milestone').map((p: Lean) => Number(p.milestone)), Number(c.goal?.individualGoal ?? 0)].filter((n) => n > 0))];
+      if (!marks.length) continue;
+      const done = new Set<string>(c.milestoneNotices ?? []);
+      const fresh: string[] = [];
+      const standings = await this.standings(c);
+      const Membership = this.s.model('Membership');
+      for (const st of standings) {
+        for (const mk of marks) {
+          const key = `${st.inviterId}:${mk}`;
+          if (st.score < mk || done.has(key)) continue;
+          fresh.push(key);
+          const m = Membership ? ((await Membership.findById(st.inviterId).select('userId').lean().exec()) as Lean | null) : null;
+          if (m?.userId && (await this.s.wantsNotifications(c.organizationId, st.inviterId))) {
+            await this.s.notify([String(m.userId)], {
+              title: 'Milestone reached',
+              message: `You reached ${mk} in "${c.name}". Thank you for inviting people!`,
+              link: `/organizations/${String(c.organizationId)}/my-invitations/achievements`,
+              entityId: String(c._id),
+              entityType: 'invite_campaign',
+            });
+            sent++;
+          }
+        }
+      }
+      if (fresh.length) await this.s.campaignModel.updateOne({ _id: c._id }, { $addToSet: { milestoneNotices: { $each: fresh } } }).exec();
+    }
+    return sent;
   }
 
   private async onCompleted(c: Lean, now: Date) {

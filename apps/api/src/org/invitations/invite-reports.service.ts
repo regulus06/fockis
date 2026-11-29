@@ -5,16 +5,15 @@
  * organization's time zone; nothing is estimated.
  */
 
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { buildCsv, buildXlsx } from '../../events/registrations/xlsx-lite';
 import { ChurchPermission } from '../enums/permission.enum';
-import { DEFAULT_RULES, percentChange, previousPeriod, rankInviters, scheduledStatus, type RankRules } from './invitations.logic';
+import { DEFAULT_RULES, percentChange, previousPeriod, rankInviters, type RankRules } from './invitations.logic';
 import { type Lean } from './invitations.schemas';
 import { InvitationsService } from './invitations.service';
-import { InviteCampaignsService, rulesOf, rulesSummary } from './invite-campaigns.service';
-import { InviteRewardsService } from './invite-rewards.service';
+import { InviteCampaignsService } from './invite-campaigns.service';
 import { InviteStore, iso, str } from './invitations.store';
 
 const DAY = 86_400_000;
@@ -34,7 +33,6 @@ export class InviteReportsService {
     private readonly s: InviteStore,
     private readonly invitations: InvitationsService,
     private readonly campaigns: InviteCampaignsService,
-    private readonly rewards: InviteRewardsService,
   ) {}
 
   /* ================================================================ filters */
@@ -373,130 +371,6 @@ export class InviteReportsService {
       : { filename, contentType: 'text/csv; charset=utf-8', body: buildCsv(header, rows as any) };
   }
 
-  /* ================================================================= member */
-
-  async my(organizationId: string, userId: string) {
-    const org = await this.s.organization(organizationId);
-    const settings = await this.s.settings(org._id);
-    if (!settings.enabled) return { enabled: false };
-    const m = await this.s.activeMembership(org._id, userId);
-    const now = new Date();
-    const campaigns = (await this.s.campaignModel.find({ organizationId: org._id, status: { $in: ['scheduled', 'active', 'paused', 'completed'] }, visibility: { $ne: 'private' } }).sort({ endAt: -1 }).limit(50).lean().exec()) as Lean[];
-    const mine: Lean[] = [];
-    for (const c of campaigns) {
-      const status = this.campaigns.statusOf(c, now);
-      const participant = await this.campaigns.isParticipant(c, String(m._id));
-      const joined = (c.participants?.joinedIds ?? []).some((x: unknown) => String(x) === String(m._id));
-      if (status === 'completed' && !participant && !joined) continue;
-      const canJoin = !participant && !joined && c.participants?.voluntary !== false && ['scheduled', 'active'].includes(status);
-      const standings = participant || joined ? await this.campaigns.standings(c) : [];
-      const me = standings.find((s) => s.inviterId === String(m._id)) ?? null;
-      mine.push({
-        id: String(c._id),
-        name: c.name,
-        description: c.description || '',
-        coverUrl: c.coverUrl || null,
-        status,
-        startAt: iso(c.startAt),
-        endAt: iso(c.endAt),
-        participating: participant || joined,
-        canJoin,
-        rules: rulesSummary(c),
-        individualGoal: Number(c.goal?.individualGoal ?? 0),
-        metric: rulesOf(c).metric,
-        me: me ? { rank: me.rank, score: me.score, verifiedGuests: me.verifiedGuests, accepted: me.accepted, registrations: me.registrations } : null,
-        participants: standings.length,
-        leaderboardVisible: settings.leaderboardEnabled && settings.leaderboardVisibleToMembers,
-      });
-    }
-    const links = (await this.s.linkModel.find({ organizationId: org._id, kind: 'member', membershipId: m._id, revokedAt: null }).sort({ createdAt: -1 }).limit(50).lean().exec()) as Lean[];
-    const records = (await this.s.invitationModel.find({ organizationId: org._id, inviterMembershipId: m._id, revokedAt: null }).select('stage sentAt acceptedAt registeredAt attendedAt membershipApprovedAt campaignId createdAt').lean().exec()) as Lean[];
-    const prefs = (await this.s.prefsModel.findOne({ organizationId: org._id, membershipId: m._id }).lean().exec()) as Lean | null;
-    const years = new Map<number, Lean>();
-    for (const r of records) {
-      const y = new Date(r.createdAt).getUTCFullYear();
-      const t = years.get(y) ?? { year: y, invitationsSent: 0, accepted: 0, registrations: 0, verifiedGuests: 0, becameMembers: 0 };
-      if (r.sentAt) t.invitationsSent++;
-      if (r.acceptedAt) t.accepted++;
-      if (r.registeredAt) t.registrations++;
-      if (r.attendedAt) t.verifiedGuests++;
-      if (r.membershipApprovedAt) t.becameMembers++;
-      years.set(y, t);
-    }
-    return {
-      enabled: true,
-      organization: { id: String(org._id), name: org.name },
-      memberLinksEnabled: settings.memberLinksEnabled,
-      qrEnabled: settings.qrEnabled,
-      campaignsEnabled: settings.campaignsEnabled,
-      rewardsEnabled: settings.rewardsEnabled,
-      links: await this.invitations.linksOut(org._id, links),
-      campaigns: mine,
-      totals: {
-        invitationsSent: records.filter((r) => r.sentAt).length,
-        accepted: records.filter((r) => r.acceptedAt).length,
-        registrations: records.filter((r) => r.registeredAt).length,
-        verifiedGuests: records.filter((r) => r.attendedAt).length,
-        becameMembers: records.filter((r) => r.membershipApprovedAt).length,
-      },
-      history: [...years.values()].sort((a, b) => b.year - a.year),
-      awards: settings.rewardsEnabled ? (await this.rewards.myAwards(organizationId, userId)).items : [],
-      prefs: { hideName: Boolean(prefs?.hideName), notify: prefs?.notify !== false },
-    };
-  }
-
-  async myLink(organizationId: string, userId: string, body: Lean) {
-    const org = await this.s.organization(organizationId);
-    await this.s.requireEnabled(org._id, 'memberLinksEnabled');
-    const m = await this.s.activeMembership(org._id, userId);
-    let campaign: Lean | null = null;
-    if (body?.campaignId) {
-      campaign = (await this.s.campaignModel.findOne({ _id: this.s.oid(body.campaignId, 'campaign'), organizationId: org._id }).lean().exec()) as Lean | null;
-      if (!campaign || campaign.visibility === 'private') throw new BadRequestException('Campaign not found.');
-      const status = scheduledStatus(campaign.status, campaign.startAt, campaign.endAt, new Date());
-      if (!['scheduled', 'active'].includes(status)) throw new BadRequestException('This campaign is not open.');
-      const joined = (campaign.participants?.joinedIds ?? []).some((x: unknown) => String(x) === String(m._id));
-      if (!joined && !(await this.campaigns.isParticipant(campaign, String(m._id)))) {
-        if (campaign.participants?.voluntary === false) throw new ForbiddenException('This campaign is for selected members.');
-        await this.s.campaignModel.updateOne({ _id: campaign._id }, { $addToSet: { 'participants.joinedIds': m._id } }).exec();
-      }
-    }
-    const target = !campaign && body?.target ? await this.invitations.cleanTarget(org._id, body.target, 'visitor_form') : null;
-    const link = await this.invitations.memberLinkFor(org._id, m, campaign, target, userId);
-    return (await this.invitations.linksOut(org._id, [link]))[0];
-  }
-
-  async myPrefs(organizationId: string, userId: string, body: Lean) {
-    const org = await this.s.organization(organizationId);
-    const m = await this.s.activeMembership(org._id, userId);
-    const set: Lean = {};
-    if (typeof body?.hideName === 'boolean') set.hideName = body.hideName;
-    if (typeof body?.notify === 'boolean') set.notify = body.notify;
-    await this.s.prefsModel.updateOne({ organizationId: org._id, membershipId: m._id }, { $set: set, $setOnInsert: { organizationId: org._id, membershipId: m._id } }, { upsert: true }).exec();
-    const p = (await this.s.prefsModel.findOne({ organizationId: org._id, membershipId: m._id }).lean().exec()) as Lean;
-    return { hideName: Boolean(p.hideName), notify: p.notify !== false };
-  }
-
-  /** Member-visible leaderboard (only when the organization allows it). Names respect each member's choice. */
-  async myLeaderboard(organizationId: string, userId: string, campaignId: string) {
-    const org = await this.s.organization(organizationId);
-    const settings = await this.s.settings(org._id);
-    if (!settings.enabled || !settings.leaderboardEnabled || !settings.leaderboardVisibleToMembers) throw new ForbiddenException('The leaderboard is not shared with members.');
-    const m = await this.s.activeMembership(org._id, userId);
-    const c = (await this.s.campaignModel.findOne({ _id: this.s.oid(campaignId, 'campaign'), organizationId: org._id, visibility: { $ne: 'private' } }).lean().exec()) as Lean | null;
-    if (!c) throw new BadRequestException('Campaign not found.');
-    const standings = (await this.campaigns.standings(c)).slice(0, settings.leaderboardSize);
-    const names = await this.s.memberCards(org._id, standings.map((s) => s.inviterId));
-    return {
-      items: standings.map((s) => {
-        const card = names.get(s.inviterId);
-        const me = s.inviterId === String(m._id);
-        const hidden = !me && (settings.anonymousLeaderboard || card?.hideName);
-        return { rank: s.rank, score: s.score, me, name: hidden ? 'Member' : (card?.name ?? 'Member'), avatarUrl: hidden ? null : (card?.avatarUrl ?? null) };
-      }),
-    };
-  }
-
   /* =============================================================== settings */
 
   async getSettings(organizationId: string, userId: string) {
@@ -511,7 +385,7 @@ export class InviteReportsService {
     const org = await this.s.organization(organizationId);
     const before = await this.s.settings(org._id);
     const set: Lean = {};
-    const bools = ['enabled', 'campaignsEnabled', 'memberLinksEnabled', 'qrEnabled', 'leaderboardEnabled', 'leaderboardVisibleToMembers', 'anonymousLeaderboard', 'rewardsEnabled', 'publicRecognition', 'acceptStaffConfirmation', 'notifyInviterOnRegistration', 'notifyInviterOnAttendance', 'notifyMembersOnPublish', 'notifyAdminsCampaignEnding', 'requireRewardApproval'];
+    const bools = ['enabled', 'campaignsEnabled', 'memberLinksEnabled', 'qrEnabled', 'leaderboardEnabled', 'leaderboardVisibleToMembers', 'anonymousLeaderboard', 'rewardsEnabled', 'publicRecognition', 'acceptStaffConfirmation', 'notifyInviterOnRegistration', 'notifyInviterOnAttendance', 'notifyMembersOnPublish', 'notifyAdminsCampaignEnding', 'requireRewardApproval', 'showGuestNamesToInviters'];
     for (const k of bools) if (typeof body?.[k] === 'boolean') set[k] = body[k];
     const num = (k: string, min: number, max: number) => {
       if (body?.[k] === undefined) return;

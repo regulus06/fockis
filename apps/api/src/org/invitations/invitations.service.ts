@@ -32,6 +32,8 @@ export interface AttributionInput {
   organizationId: string;
   token?: string | null;
   code?: string | null;
+  /** One-time token of a personal invitation a member prepared (?r= on the link). */
+  recipient?: string | null;
   purpose: TargetType;
   source?: 'link' | 'qr' | 'code' | 'email' | 'staff';
   guest: { email?: string | null; name?: string | null; userId?: string | null; visitorId?: string | null };
@@ -55,7 +57,9 @@ export function stageOf(r: Lean): string {
   if (r.acceptedAt) return 'accepted';
   if (r.declinedAt) return 'declined';
   if (r.expiredAt) return 'expired';
-  return 'sent';
+  if (r.openedAt) return 'opened';
+  if (r.sentAt) return 'sent';
+  return 'created';
 }
 
 @Injectable()
@@ -326,9 +330,19 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
       }
     }
     let declined = false;
+    let personalNote = '';
+    let guestFirstName = '';
     if (recipientToken && TOKEN_RE.test(recipientToken)) {
-      const r = (await this.s.invitationModel.findOne({ recipientTokenHash: sha(recipientToken), linkId: link._id }).select('declinedAt').lean().exec()) as Lean | null;
+      const r = (await this.s.invitationModel.findOne({ recipientTokenHash: sha(recipientToken), linkId: link._id }).select('declinedAt note inviterLabel').lean().exec()) as Lean | null;
       declined = Boolean(r?.declinedAt);
+      personalNote = r?.note ?? '';
+      guestFirstName = this.s.firstName(r?.inviterLabel ?? '') === 'A member' ? '' : this.s.firstName(r?.inviterLabel ?? '');
+    }
+    let event: Lean | null = null;
+    if (link.target?.type === 'event' && link.target?.eventId) {
+      const Event = this.s.model('Event');
+      const e = Event ? ((await Event.findById(link.target.eventId).select('title startDate endDate timeZone locationName isOnline coverImageUrl isCancelled visibility').lean().exec()) as Lean | null) : null;
+      if (e && e.visibility !== 'private') event = { title: e.title, startDate: iso(e.startDate), endDate: iso(e.endDate), timeZone: e.timeZone || null, location: e.isOnline ? 'Online' : e.locationName || '', coverUrl: e.coverImageUrl || null, cancelled: Boolean(e.isCancelled) };
     }
     return {
       organization: { id: String(org._id), name: org.name, logoUrl: org.logoUrl ?? null },
@@ -338,8 +352,12 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
       purpose: link.target?.type ?? 'visitor_form',
       destination: this.destination(String(org._id), link.target ?? {}),
       notice: inviter
-        ? `If you register, ${org.name} will know that ${inviter} invited you. ${inviter} only sees that a guest responded — not your contact details or answers.`
+        ? `If you register, ${org.name} will know that ${inviter} invited you. ${inviter} sees ${settings.showGuestNamesToInviters ? 'your first name, ' : ''}whether you registered and attended — never your contact details or answers.`
         : `If you register, ${org.name} will know you came through this invitation.`,
+      personalNote,
+      guestFirstName,
+      event,
+      service: link.target?.service || null,
       declined,
       canDecline: Boolean(recipientToken),
     };
@@ -462,7 +480,27 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
     const source = input.source ?? (found.via === 'code' ? 'code' : 'link');
     const network = input.network ?? '';
 
+    // A personal invitation the member prepared for this guest becomes the guest's record.
+    if (input.recipient && TOKEN_RE.test(input.recipient)) {
+      const ph = (await this.s.invitationModel
+        .findOne({ organizationId: orgId, linkId: link._id, recipientTokenHash: sha(input.recipient), acceptedAt: null, campaignKey })
+        .lean()
+        .exec()) as Lean | null;
+      if (ph && ph.guestKey !== guestKey) {
+        const real = await this.s.invitationModel.exists({ organizationId: orgId, campaignKey, guestKey });
+        if (!real) {
+          await this.s.invitationModel.updateOne({ _id: ph._id, acceptedAt: null }, { $set: { guestKey } }).exec().catch(() => undefined);
+        } else {
+          await this.s.invitationModel
+            .updateOne({ _id: ph._id }, { $set: { archivedAt: now }, $push: { history: { at: now, action: 'merged', note: 'The guest already had an invitation record; activity is kept there.' } } })
+            .exec();
+        }
+      }
+    }
+
     let record = (await this.s.invitationModel.findOne({ organizationId: orgId, campaignKey, guestKey }).lean().exec()) as Lean | null;
+    // Something new to tell the inviter (first response, or first registration).
+    let news = !record || !record.acceptedAt || (input.registered && !record.registeredAt);
     if (!record) {
       const flags = await this.flagsFor(org, link, input.guest, network, now);
       try {
@@ -498,6 +536,7 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
         if (e?.code !== 11000) throw e;
         record = (await this.s.invitationModel.findOne({ organizationId: orgId, campaignKey, guestKey }).lean().exec()) as Lean | null;
         if (!record) return null;
+        news = false;
       }
     } else {
       // Existing record (sent by email, or a returning guest): fill what's new. First attribution wins.
@@ -533,11 +572,11 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
     await this.restage(record._id);
 
     // Tell the inviter (no guest details).
-    if (record.inviterMembershipId && settings.notifyInviterOnRegistration && input.registered && (await this.s.wantsNotifications(orgId, record.inviterMembershipId)) && record.inviterUserId) {
+    if (news && record.inviterMembershipId && settings.notifyInviterOnRegistration && (await this.s.wantsNotifications(orgId, record.inviterMembershipId)) && record.inviterUserId) {
       await this.s.notify([String(record.inviterUserId)], {
-        title: 'A guest you invited responded',
-        message: `Someone you invited registered${campaign ? ` (${campaign.name})` : ''} with ${org.name}.`,
-        link: `/organizations/${String(orgId)}/my-invitations`,
+        title: input.registered ? 'A guest you invited registered' : 'Your invitation was accepted',
+        message: `Someone you invited ${input.registered ? 'registered' : 'accepted your invitation'}${campaign ? ` (${campaign.name})` : ''} with ${org.name}.`,
+        link: `/organizations/${String(orgId)}/my-invitations/guests`,
         entityId: String(orgId),
         entityType: 'organization_invitation',
       });
@@ -580,6 +619,7 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
       organizationId: String(p.organizationId),
       token: p.invite,
       code: p.inviteCode,
+      recipient: p.inviteRecipient,
       purpose: p.service ? 'service' : 'visitor_form',
       source: p.source === 'qr' ? 'qr' : undefined,
       guest: { email: p.email, name: p.name, userId: p.userId, visitorId: p.visitorId },
@@ -598,6 +638,7 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
     await this.attribute({
       organizationId: String(p.organizationId),
       token: p.invite,
+      recipient: p.inviteRecipient,
       purpose: 'event',
       guest: { email: p.email, name: p.name, userId: p.userId },
       registrationId: p.registrationId,
@@ -623,7 +664,7 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
     await this.s.notify([String(r.inviterUserId)], {
       title: 'Your guest attended',
       message: 'A guest you invited was confirmed as attending. Thank you for inviting them!',
-      link: `/organizations/${String(r.organizationId)}/my-invitations`,
+      link: `/organizations/${String(r.organizationId)}/my-invitations/guests`,
       entityId: String(r.organizationId),
       entityType: 'organization_invitation',
     });
@@ -638,6 +679,7 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
       organizationId,
       token: str(body?.token, 64),
       code: str(body?.code, 12),
+      recipient: str(body?.r, 64),
       purpose: 'membership',
       guest: { email: u.email, name: [u.firstName, u.lastName].filter(Boolean).join(' '), userId },
       registered: false,
@@ -686,7 +728,7 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
   /* ========================================================= email invitation */
 
   /** Send one personal invitation email from a member (or a staff member as themselves). */
-  async sendEmail(organizationId: string, userId: string, body: Lean) {
+  async sendEmail(organizationId: string, userId: string, body: Lean, opts: { target?: Lean | null } = {}) {
     const org = await this.s.organization(organizationId);
     const settings = await this.s.requireEnabled(org._id, 'memberLinksEnabled');
     const membership = await this.s.activeMembership(org._id, userId);
@@ -711,7 +753,7 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
     if (existing?.acceptedAt) throw new ConflictException('This person has already responded to an invitation.');
     if (existing?.sentAt && now.getTime() - new Date(existing.sentAt).getTime() < 7 * DAY) throw new ConflictException('This person was invited less than a week ago.');
 
-    const link = await this.memberLinkFor(org._id, membership, campaign, null, userId);
+    const link = await this.memberLinkFor(org._id, membership, campaign, opts.target ?? null, userId);
     const recipient = newToken();
     const names = await this.s.memberCards(org._id, [membership._id]);
     const inviter = names.get(String(membership._id))?.name ?? 'A member';
@@ -736,16 +778,16 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
 
     const expiresAt = settings.invitationExpiryDays > 0 ? new Date(now.getTime() + settings.invitationExpiryDays * DAY) : null;
     const update = {
-      $set: { sentAt: now, recipientTokenHash: sha(recipient), expiresAt, expiredAt: null, declinedAt: null, lastActivityAt: now, stage: 'sent' },
+      $set: { sentAt: now, recipientTokenHash: sha(recipient), expiresAt, expiredAt: null, declinedAt: null, lastActivityAt: now, stage: 'sent', linkId: link._id, ...(name ? { inviterLabel: name } : {}), ...(note ? { note } : {}) },
       $setOnInsert: {
         organizationId: org._id,
         reference: await this.newReference(org._id),
         campaignKey,
         campaignId: campaignKey === 'none' ? null : campaign!._id,
-        linkId: link._id,
         inviterMembershipId: membership._id,
         inviterUserId: membership.userId ?? null,
         purpose: link.target?.type ?? 'visitor_form',
+        createdByMember: true,
         eventId: link.target?.eventId ?? null,
         source: 'email',
         guestKey,
@@ -773,7 +815,7 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
     if (id('branchId')) f.branchId = id('branchId');
     if (id('eventId')) f.eventId = id('eventId');
     if (typeof q.service === 'string' && q.service.trim()) f.service = q.service.trim().slice(0, 120);
-    const stages = ['sent', 'accepted', 'registered', 'attended', 'membership_requested', 'membership_approved', 'declined', 'expired', 'revoked'];
+    const stages = ['created', 'opened', 'sent', 'accepted', 'registered', 'attended', 'membership_requested', 'membership_approved', 'declined', 'expired', 'revoked'];
     if (stages.includes(String(q.status))) f.stage = q.status;
     if (q.status === 'flagged') f.flags = { $elemMatch: { resolved: false } };
     if (q.archived === 'yes') f.archivedAt = { $ne: null };

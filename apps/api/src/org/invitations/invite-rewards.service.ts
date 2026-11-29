@@ -222,7 +222,13 @@ export class InviteRewardsService {
     if (!res.modifiedCount) throw new BadRequestException('This award changed meanwhile. Reload and try again.');
     await this.s.audit(org._id, userId, { action: `award.${to}`, targetType: 'invite_award', targetId: String(a._id), targetLabel: a.title, before: { status: a.status }, after: { status: to }, details: note });
     if (to === 'awarded' && a.userId && (await this.s.wantsNotifications(org._id, a.membershipId))) {
-      await this.s.notify([String(a.userId)], { title: 'You received a distinction', message: `${org.name} awarded you "${a.title}".`, link: `/organizations/${String(org._id)}/my-invitations`, entityId: String(a._id), entityType: 'invite_award' });
+      await this.s.notify([String(a.userId)], {
+        title: 'Your reward was approved',
+        message: `${org.name} awarded you "${a.title}". Your certificate is available in My Invitations.`,
+        link: `/organizations/${String(org._id)}/my-invitations/rewards`,
+        entityId: String(a._id),
+        entityType: 'invite_award',
+      });
     }
     const doc = (await this.s.awardModel.findById(a._id).lean().exec()) as Lean;
     return (await this.awardsOut(org._id, [doc]))[0];

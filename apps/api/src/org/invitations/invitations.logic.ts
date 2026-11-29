@@ -46,7 +46,7 @@ export type AwardStatus = (typeof AWARD_STATUSES)[number];
 
 /** Lifecycle of one invited guest, in order. Declined / expired / revoked end it. */
 export const STAGES = ['sent', 'accepted', 'registered', 'attended', 'membership_requested', 'membership_approved'] as const;
-export type Stage = (typeof STAGES)[number] | 'declined' | 'expired' | 'revoked';
+export type Stage = (typeof STAGES)[number] | 'created' | 'opened' | 'declined' | 'expired' | 'revoked';
 
 export const ATTENDANCE_METHODS = ['event_checkin', 'staff', 'visitor_checkin'] as const;
 export type AttendanceMethod = (typeof ATTENDANCE_METHODS)[number];
@@ -436,3 +436,63 @@ export const DEFAULT_DISTINCTIONS = [
   { name: 'Outstanding Inviter', description: 'Significant impact in inviting guests', kind: 'digital_distinction' as RewardKind, position: 2 },
   { name: 'Community Builder', description: 'Consistent effort in bringing new people', kind: 'digital_distinction' as RewardKind, position: 3 },
 ];
+
+/* ------------------------------------------------- member invitation purposes */
+
+export interface Purpose {
+  key: string;
+  label: string;
+  target: TargetType;
+  /** Destination the member must choose (if any). */
+  needs: 'none' | 'event' | 'online_event' | 'service' | 'program' | 'campaign';
+  message: string;
+}
+
+const P = (key: string, label: string, target: TargetType, needs: Purpose['needs'], message: string): Purpose => ({ key, label, target, needs, message });
+
+/** Invitation purposes a member can choose, worded for the organization's category. */
+export function purposesFor(organizationType: string | null | undefined, orgName: string): Purpose[] {
+  const cat = categoryOf(organizationType);
+  const n = orgName || 'our organization';
+  const common = {
+    online: P('online', 'Invite to an online meeting', 'event', 'online_event', `Hello! I'd love for you to join an online meeting with ${n}. You can take part from anywhere.`),
+    membership: P('membership', 'Invite to become a member', 'membership', 'none', `Hello! I've really valued being part of ${n}, and I think you would too. You're welcome to request membership whenever you're ready.`),
+    campaign: P('campaign', 'Invite through a campaign', 'visitor_form', 'campaign', `Hello! ${n} is running a special invitation campaign and I'd love for you to come.`),
+  };
+  const byCat: Partial<Record<ConnectCategory, Purpose[]>> = {
+    faith: [
+      P('visit', 'Invite to visit our church', 'visitor_form', 'none', `Hello! I would love to invite you to visit ${n}. You are welcome to come and discover our community.`),
+      P('service', 'Invite to a worship service', 'service', 'service', `Hello! I would love to invite you to join us for worship at ${n}. You are welcome to come and discover our community.`),
+      P('study', 'Invite to Bible study', 'program', 'program', `Hello! Would you like to join our Bible study at ${n}? It's a friendly group and everyone is welcome.`),
+      P('youth', 'Invite to a youth service', 'program', 'program', `Hello! Our youth gathering at ${n} is a great place to meet people. I'd love for you to come.`),
+      P('event', 'Invite to a church event', 'event', 'event', `Hello! I'd love to invite you to an upcoming event at ${n}.`),
+    ],
+    education: [
+      P('visit', 'Invite to a campus tour', 'visitor_form', 'none', `Hello! I'd love to show you around ${n}. Come and visit the campus.`),
+      P('event', 'Invite to an open house or school event', 'event', 'event', `Hello! ${n} has an upcoming event and I think you'd enjoy it.`),
+      P('seminar', 'Invite to an academic seminar', 'event', 'event', `Hello! You're invited to an academic seminar at ${n}.`),
+      P('program', 'Invite to discover a program', 'program', 'program', `Hello! I think you'd be interested in a program at ${n}.`),
+    ],
+    business: [
+      P('visit', 'Invite to visit us', 'visitor_form', 'none', `Hello! I'd like to invite you to visit ${n} and meet the team.`),
+      P('event', 'Invite to a networking event or workshop', 'event', 'event', `Hello! ${n} is hosting an event I think you'd find valuable.`),
+      P('program', 'Invite to a program', 'program', 'program', `Hello! I'd like to invite you to a program at ${n}.`),
+    ],
+    nonprofit: [
+      P('visit', 'Invite to discover our work', 'visitor_form', 'none', `Hello! I'd love for you to discover the work of ${n}.`),
+      P('event', 'Invite to a community or fundraising event', 'event', 'event', `Hello! ${n} has an upcoming community event and I'd love for you to join.`),
+      P('volunteer', 'Invite to a volunteer program', 'program', 'program', `Hello! ${n} is looking for volunteers and I thought of you.`),
+    ],
+    sports: [
+      P('training', 'Invite to a training session', 'program', 'program', `Hello! Come and try a training session with ${n}!`),
+      P('event', 'Invite to a tournament or club event', 'event', 'event', `Hello! ${n} has an upcoming event — come and join us.`),
+      P('visit', 'Invite to visit the club', 'visitor_form', 'none', `Hello! Come and visit ${n} — everyone is welcome.`),
+    ],
+  };
+  const general = [
+    P('visit', `Invite to visit ${n}`.slice(0, 80), 'visitor_form', 'none', `Hello! I'd love to invite you to visit ${n}. You're welcome to come and see what we do.`),
+    P('event', 'Invite to an event', 'event', 'event', `Hello! ${n} has an upcoming event and I'd love for you to come.`),
+    P('program', 'Invite to a program or activity', 'program', 'program', `Hello! I think you'd enjoy a program at ${n}.`),
+  ];
+  return [...(byCat[cat] ?? general), common.online, common.membership, common.campaign];
+}

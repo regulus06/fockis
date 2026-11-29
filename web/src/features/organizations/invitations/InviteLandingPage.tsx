@@ -33,7 +33,7 @@ export default function InviteLandingPage(): React.JSX.Element {
         if (c.signal.aborted) return;
         setData(d);
         setDeclined(d.declined);
-        rememberInvite(d.organization.id, token);
+        rememberInvite(d.organization.id, token, r);
         void invitationsApi.open(token, r).catch(() => undefined);
         document.title = `${d.inviter ? `${d.inviter} invited you` : "You're invited"} · ${d.organization.name}`;
       })
@@ -95,7 +95,34 @@ export default function InviteLandingPage(): React.JSX.Element {
           {data.organization.logoUrl ? <img src={data.organization.logoUrl} alt="" /> : <span aria-hidden="true">{data.organization.name.charAt(0)}</span>}
           <strong>{data.organization.name}</strong>
         </header>
-        <h1>{data.inviter ? `${data.inviter} invited you` : "You're invited"}</h1>
+        <h1>
+          {data.guestFirstName ? `${data.guestFirstName}, ` : ""}
+          {data.inviter ? `${data.inviter} invited you` : "You're invited"}
+        </h1>
+        {data.personalNote && (
+          <blockquote className="fiv-note">
+            “{data.personalNote}”{data.inviter && <cite>— {data.inviter}</cite>}
+          </blockquote>
+        )}
+        {data.event && (
+          <div className="fiv-event">
+            <strong>{data.event.title}</strong>
+            {data.event.cancelled ? (
+              <span className="fiv-warn">This event was cancelled.</span>
+            ) : (
+              <span>
+                <CalendarDays aria-hidden="true" />{" "}
+                {data.event.startDate ? new Date(data.event.startDate).toLocaleString(undefined, { weekday: "short", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: data.event.timeZone ?? undefined }) : ""}
+                {data.event.location ? ` · ${data.event.location}` : ""}
+              </span>
+            )}
+          </div>
+        )}
+        {!data.event && data.service && (
+          <p className="fiv-meta">
+            <CalendarDays aria-hidden="true" /> {data.service}
+          </p>
+        )}
         {data.campaign ? (
           <>
             <h2>{data.campaign.name}</h2>
