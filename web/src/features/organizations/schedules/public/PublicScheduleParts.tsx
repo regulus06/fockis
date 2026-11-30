@@ -313,6 +313,11 @@ export function PublicTodayAtAGlance() {
                 </span>
               </li>
             ))}
+            {d.todayItems.every((o) => o.state === "completed" || o.state === "cancelled") && (
+              <li className="fss-today__after">
+                <PublicNextService />
+              </li>
+            )}
           </ul>
         ) : (
           <div className="fss-today__none">

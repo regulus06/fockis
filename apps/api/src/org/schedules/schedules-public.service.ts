@@ -239,7 +239,20 @@ export class PublicScheduleService {
         };
       });
     const visibleOcc = occ.filter((o) => svcById.get(o.serviceId)?.publication?.showOnSchedule !== false);
-    const todays = visibleOcc.filter((o) => o.date === today);
+    // Today at a glance also lists today's services that already ended (shown as "Completed"),
+    // so a finished morning service doesn't read as "No services scheduled for today".
+    const endedToday = services.length
+      ? ((await this.s.occurrenceModel
+          .find({ serviceId: { $in: services.map((x) => x._id) }, endsAt: { $lte: now }, startsAt: { $gte: zonedLocalToUtc(today, '00:00', tz), $lt: zonedLocalToUtc(addDays(today, 1), '00:00', tz) } })
+          .sort({ startsAt: 1 })
+          .limit(20)
+          .lean()
+          .exec()) as Lean[])
+      : [];
+    const endedOcc = endedToday
+      .map((o) => this.occPublic(o, svcById.get(String(o.serviceId))!, settings, now))
+      .filter((o) => svcById.get(o.serviceId)?.publication?.showOnSchedule !== false && o.date === today);
+    const todays = [...endedOcc, ...visibleOcc.filter((o) => o.date === today)];
     const nextService = visibleOcc.find((o) => !['cancelled', 'postponed', 'completed'].includes(o.state)) ?? null;
     return {
       enabled: true,
