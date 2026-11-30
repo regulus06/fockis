@@ -4,6 +4,8 @@
 .fss-section,
 .fss-page,
 .fss-herocard,
+.fss-nextcard,
+.fss-homecard,
 .fss-today,
 .fss-hours,
 .fss-schedule,
@@ -1130,5 +1132,175 @@
   }
   .fss-status {
     background: rgb(255 255 255 / 92%);
+  }
+}
+
+
+/* ---------------------------------------------- church homepage cards */
+
+/* Hero: the next service, dark floating card. */
+.fss-nextcard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  background: rgba(6, 29, 73, 0.9);
+  color: #fff;
+  box-shadow: 0 18px 40px rgba(6, 29, 73, 0.35);
+  backdrop-filter: blur(4px);
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    color: #fff !important;
+    font-size: 1.2rem;
+    svg {
+      width: 22px;
+      height: 22px;
+    }
+  }
+  &__label {
+    align-self: stretch;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: #fff;
+    color: var(--cw-dark, #061d49);
+    font-weight: 800;
+    font-size: 0.9rem;
+  }
+  &__when {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    color: #fff !important;
+    text-decoration: none;
+    > svg {
+      width: 30px;
+      height: 30px;
+      margin-top: 2px;
+      opacity: 0.9;
+    }
+    > span {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    strong {
+      font-size: 1rem;
+    }
+    small {
+      opacity: 0.8;
+    }
+    &:hover strong {
+      text-decoration: underline;
+    }
+  }
+  &__none {
+    margin: 0;
+    opacity: 0.9;
+  }
+}
+
+/* Homepage "Our Service Schedule" card. */
+.fss-homecard {
+  overflow: hidden;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: var(--cw-shadow, 0 6px 20px rgba(15, 27, 61, 0.08));
+  &__head {
+    padding: 14px 18px;
+    background: linear-gradient(90deg, var(--cw-dark, #061d49), color-mix(in srgb, var(--cw-dark, #061d49) 55%, var(--fss-p)));
+    h2 {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0;
+      color: #fff !important;
+      font-size: 1.35rem;
+      svg {
+        width: 24px;
+        height: 24px;
+      }
+    }
+  }
+  &__body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 18px 18px;
+  }
+  &__status {
+    align-self: stretch;
+    justify-content: flex-start;
+  }
+  &__list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    li {
+      display: grid;
+      grid-template-columns: 110px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 6px 14px;
+      > .fss-status {
+        grid-column: 2 / -1;
+        justify-self: start;
+      }
+    }
+  }
+  &__day {
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--cw-dark, #061d49);
+    color: #fff;
+    font-weight: 700;
+    text-align: center;
+  }
+  &__name {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    color: var(--fss-text) !important;
+    text-decoration: none;
+    strong {
+      font-size: 1.05rem;
+    }
+    small {
+      color: var(--fss-muted);
+    }
+    &:hover strong {
+      color: var(--fss-p);
+    }
+  }
+  &__time {
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--fss-text);
+  }
+  &__more {
+    margin: 0;
+    color: var(--fss-muted);
+    font-size: 0.9rem;
+  }
+  &__btn {
+    margin-top: 4px;
+    min-height: 44px;
+    font-size: 1rem;
+  }
+}
+@media (max-width: 560px) {
+  .fss-homecard__list li {
+    grid-template-columns: 1fr auto;
+    .fss-homecard__day {
+      grid-column: 1 / -1;
+      justify-self: start;
+    }
   }
 }

@@ -29,11 +29,24 @@ export interface ChurchHeaderMinistry {
   name: string;
 }
 
-/** Splits "Fockis Community Church" into "Fockis" / "Community Church". */
+/**
+ * Splits a name into two balanced lines: "Fockis Community Church" →
+ * "Fockis" / "Community Church", "Église Méthodiste de Ouanaminthe" →
+ * "Église Méthodiste" / "de Ouanaminthe".
+ */
 export function brandLines(name: string): [string, string] {
   const words = name.trim().split(/\s+/);
   if (words.length < 2) return [name, ""];
-  return [words[0], words.slice(1).join(" ")];
+  let best = 1;
+  let bestLen = Infinity;
+  for (let k = 1; k < words.length; k++) {
+    const len = Math.max(words.slice(0, k).join(" ").length, words.slice(k).join(" ").length);
+    if (len < bestLen) {
+      best = k;
+      bestLen = len;
+    }
+  }
+  return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
 }
 
 /** Default logo: a navy cross rising out of two blue waves. */
@@ -156,9 +169,10 @@ export default function ChurchSiteHeader({ org, signedIn, active, onHomePage, mi
       label: "About Us",
       href: to("#about"),
       children: [
-        { label: "About Us", href: to("#about") },
+        { label: "Our Church", href: to("#about") },
         { label: "Mission & Vision", href: to("#mission") },
-        { label: "Visit Us", href: to("#visit") },
+        { label: "Leadership", href: to("#about") },
+        { label: "Locations", href: to("#visit") },
         { label: "Contact", href: to("#contact") },
       ],
     },
@@ -175,7 +189,8 @@ export default function ChurchSiteHeader({ org, signedIn, active, onHomePage, mi
     },
     { key: "sermons", label: labels.content, href: to("#sermons") },
     ...(labels.events === false ? [] : [{ key: "events" as const, label: "Events", href: to("#events") }]),
-    ...(labels.give ? [{ key: "give" as const, label: labels.give, href: to("#give") }] : []),
+    // Opens the giving form (the home page handles ?give=1, including sign-in when needed).
+    ...(labels.give ? [{ key: "give" as const, label: labels.give, href: `${home}?give=1`, route: true }] : []),
     {
       key: "media",
       label: "Media",
@@ -183,8 +198,9 @@ export default function ChurchSiteHeader({ org, signedIn, active, onHomePage, mi
       route: signedIn,
       children: [
         { label: labels.content, href: to("#sermons") },
-        ...(signedIn ? [{ label: "Media & Documents", href: `${home}/media`, route: true }] : []),
-        { label: "Live", href: `${home}/live`, route: true },
+        ...(signedIn ? [{ label: "Photos & Videos", href: `${home}/media`, route: true }] : []),
+        { label: "Livestreams", href: `${home}/live`, route: true },
+        ...(signedIn ? [{ label: "Announcements", href: `${home}/communication`, route: true }] : []),
       ],
     },
     { key: "contact", label: "Contact", href: to("#contact") },

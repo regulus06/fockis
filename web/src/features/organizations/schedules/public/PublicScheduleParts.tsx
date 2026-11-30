@@ -446,4 +446,103 @@ export function HeroScheduleCard({ title, fallback, wrapperClassName }: { title?
   );
 }
 
+/**
+ * Hero "Our Service Schedule" card of the church homepage: the next
+ * scheduled service (computed by the server in the church's time zone),
+ * its day, date, times and where it happens. Shows a friendly line — never
+ * invented data — when nothing is scheduled.
+ */
+export function HeroNextServiceCard({ title, fallback, className = "" }: { title?: string; fallback?: ReactNode; className?: string }) {
+  const c = useCtx();
+  const d = c?.data;
+  if (!d?.enabled || !d.settings.publicSchedule) return <>{fallback ?? null}</>;
+  const fmt = d.settings.timeFormat;
+  const o = d.inProgress[0] ?? d.nextService;
+  const Icon = o ? iconFor(o.icon) : CalendarDays;
+  return (
+    <aside className={`fss-nextcard ${className}`} id="schedule" aria-labelledby="fss-nextcard-title">
+      <h2 id="fss-nextcard-title">
+        <CalendarDays aria-hidden="true" /> {title || d.wording.sectionTitle}
+      </h2>
+      {o ? (
+        <>
+          <span className="fss-nextcard__label">{d.inProgress[0] ? "Happening Now" : "Next Service"}</span>
+          <Link to={`${d.paths.service}${o.serviceId}?date=${o.date}`} className="fss-nextcard__when">
+            <Icon aria-hidden="true" />
+            <span>
+              <strong>{o.name}</strong>
+              <span>
+                {DAY_NAMES[o.weekday]}, {ymdLabel(o.date, { month: "short", day: "numeric" })}
+              </span>
+              <span>{range(o.localStart, o.localEnd, fmt)}</span>
+              <small>{o.participation === "online" ? "Online service" : o.participation === "hybrid" ? `${o.location || "In person"} · also online` : o.location || ""}</small>
+            </span>
+          </Link>
+        </>
+      ) : (
+        <p className="fss-nextcard__none">No upcoming service is scheduled right now. Please check back soon.</p>
+      )}
+      <Link to={d.paths.schedule} className="fss-btn fss-btn--primary fss-btn--block">
+        View Full Service Calendar <ArrowRight aria-hidden="true" />
+      </Link>
+    </aside>
+  );
+}
+
+/**
+ * "Our Service Schedule" homepage card: navy header, the opening status, the
+ * published weekly services (featured ones when chosen), and the calendar
+ * button. Follows the page settings (show/hide, title, featured services).
+ */
+export function HomeScheduleCard({ id = "services-schedule", limit = 6 }: { id?: string; limit?: number }) {
+  const c = useCtx();
+  const d = c?.data;
+  if (!d?.enabled || !d.settings.publicSchedule) return null;
+  const sec = d.settings.section;
+  if (!sec.show) return null;
+  const fmt = d.settings.timeFormat;
+  const order = d.settings.weekStart === 1 ? [1, 2, 3, 4, 5, 6, 0] : [0, 1, 2, 3, 4, 5, 6];
+  const featured = new Set(sec.featuredServiceIds);
+  const services = featured.size ? d.services.filter((s) => featured.has(s.id)) : d.services;
+  const rows = order.flatMap((dow) => services.filter((s) => s.days.includes(dow)).map((s) => ({ dow, s })));
+  if (!rows.length && !(d.opening && d.opening.week.length)) return null;
+  return (
+    <section className="fss-homecard" id={id} aria-labelledby={`${id}-title`}>
+      <header className="fss-homecard__head">
+        <h2 id={`${id}-title`}>
+          <CalendarDays aria-hidden="true" /> {sec.title || d.wording.sectionTitle}
+        </h2>
+      </header>
+      <div className="fss-homecard__body">
+        {sec.showStatus !== false && <PublicOrganizationOpeningStatus className="fss-homecard__status" />}
+        <PublicTemporaryClosureNotice />
+        {rows.length ? (
+          <ul className="fss-homecard__list">
+            {rows.slice(0, limit).map(({ dow, s }) => {
+              const nextToday = s.next && s.next.weekday === dow ? s.next : null;
+              return (
+                <li key={`${dow}-${s.id}`}>
+                  <span className="fss-homecard__day">{DAY_NAMES[dow]}</span>
+                  <Link to={`${d.paths.service}${s.id}`} className="fss-homecard__name">
+                    <strong>{s.name}</strong>
+                    {(s.location || s.participation !== "in_person") && <small>{[s.location, s.participation !== "in_person" ? PARTICIPATION_LABEL[s.participation] : ""].filter(Boolean).join(" · ")}</small>}
+                  </Link>
+                  <span className="fss-homecard__time">{range(s.startTime, s.endTime, fmt)}</span>
+                  {nextToday && ["in_progress", "ending_soon", "starting_soon", "cancelled"].includes(nextToday.state) && <PublicServiceStatus occ={nextToday} now={c!.now} format={fmt} countdowns={d.settings.countdowns} />}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="fss-empty">No services are published yet.</p>
+        )}
+        {rows.length > limit && <p className="fss-homecard__more">+ {rows.length - limit} more in the full calendar</p>}
+        <Link to={d.paths.schedule} className="fss-btn fss-btn--accent fss-btn--block fss-homecard__btn">
+          View Full Service Calendar <ArrowRight aria-hidden="true" />
+        </Link>
+      </div>
+    </section>
+  );
+}
+
 export { clock };

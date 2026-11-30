@@ -1,0 +1,779 @@
+/* ChurchHome.scss — layout of the redesigned church homepage (reference:
+ * Église Méthodiste de Ouanaminthe). Builds on ChurchWebsite.scss (.cw-*),
+ * theme colours arrive as CSS custom properties from churchThemes.ts. */
+
+.cw {
+  --cw-gold: #ffc400;
+  --cw-wrap: 1240px;
+}
+
+/* --------------------------------------------------------------- header */
+
+.cw .cw-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+.cw .cw-nav__link {
+  position: relative;
+  &.is-active {
+    background: transparent !important;
+    color: var(--cw-ink) !important;
+    &::after {
+      content: "";
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: -6px;
+      height: 3px;
+      border-radius: 3px;
+      background: var(--cw-gold);
+    }
+  }
+}
+
+/* ----------------------------------------------------------------- hero */
+
+.cwh-hero {
+  position: relative;
+  display: block;
+  min-height: 390px;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  overflow: hidden;
+  color: #fff;
+
+  &::after {
+    /* navy → transparent for readable text, plus the blue/gold wave */
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(90deg, rgba(var(--cw-dark-rgb), 0.92) 0%, rgba(var(--cw-dark-rgb), 0.72) 38%, rgba(var(--cw-dark-rgb), 0.1) 70%, rgba(var(--cw-dark-rgb), 0.35) 100%);
+    pointer-events: none;
+  }
+  &::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 70px;
+    z-index: 1;
+    background:
+      radial-gradient(120% 90px at 30% 100%, var(--cw-page) 60%, transparent 61%),
+      linear-gradient(transparent 55%, color-mix(in srgb, var(--cw-gold) 85%, transparent) 55%, transparent 75%);
+    opacity: 0.9;
+    pointer-events: none;
+  }
+
+  .cw-hero__editbg {
+    z-index: 3;
+  }
+}
+.cwh-hero__inner {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  align-items: center;
+  gap: 32px;
+  max-width: var(--cw-wrap);
+  margin: 0 auto;
+  padding: 38px 24px 86px;
+}
+.cwh-hero__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 620px;
+  padding-left: 18px;
+  border-left: 4px solid var(--cw-gold);
+
+  h1 {
+    color: #fff !important;
+    font-size: clamp(30px, 4.2vw, 46px);
+    line-height: 1.08;
+    font-weight: 800;
+  }
+}
+.cwh-hero__eyebrow {
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  opacity: 0.95;
+}
+.cwh-hero__tagline {
+  font-size: 19px;
+  opacity: 0.95;
+}
+.cwh-hero__status {
+  background: #fff !important;
+}
+.cwh-hero__quote {
+  max-width: 540px;
+  font-size: 15px;
+  opacity: 0.92;
+}
+.cwh-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+  .cw-btn {
+    height: 42px;
+  }
+}
+.cwh-hero__card {
+  align-self: center;
+}
+.cwh-hero__times {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  li {
+    display: flex;
+    flex-direction: column;
+  }
+  small {
+    opacity: 0.85;
+  }
+}
+
+/* --------------------------------------------------------- quick access */
+
+.cwh-quick {
+  position: relative;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  grid-auto-flow: column;
+  max-width: var(--cw-wrap);
+  margin: -48px auto 0;
+  padding: 10px 6px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(15, 27, 61, 0.12);
+}
+.cwh-quick__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--cw-ink);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  border-radius: 12px;
+  transition: background 0.15s;
+  &:not(:last-child) {
+    border-right: 1px solid var(--cw-border);
+    border-radius: 0;
+  }
+  svg {
+    width: 30px;
+    height: 30px;
+    margin-bottom: 4px;
+    color: var(--cw-primary);
+    stroke-width: 1.7;
+  }
+  strong {
+    font-size: 15px;
+  }
+  span {
+    font-size: 13px;
+    color: var(--cw-muted);
+  }
+  &:hover {
+    background: var(--cw-soft);
+  }
+  &:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--cw-primary) 40%, transparent);
+    outline-offset: -3px;
+  }
+}
+
+/* ----------------------------------------------------------- main grid */
+
+.cwh-main {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: var(--cw-wrap);
+  margin: 0 auto;
+  padding: 22px 24px 30px;
+
+  /* the existing live services section keeps its own look but fits the column */
+  > section:not(.cw-card) {
+    margin: 0;
+  }
+}
+.cwh-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+  &--single {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  &--media {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+}
+.cwh-row3 {
+  display: grid;
+  grid-template-columns: 1.25fr 1.1fr 0.9fr;
+  gap: 20px;
+  align-items: stretch;
+  &--two {
+    grid-template-columns: 1.4fr 1fr;
+  }
+}
+.cwh-card {
+  margin: 0 !important;
+  height: 100%;
+  .cw-head h2 {
+    font-size: 20px;
+  }
+}
+
+/* -------------------------------------------------------------- events */
+
+.cwh-events {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cwh-event {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 12px 8px 8px;
+  border: 1px solid var(--cw-border);
+  border-radius: 12px;
+  text-decoration: none;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+  &:hover {
+    border-color: var(--cw-primary);
+    box-shadow: 0 4px 14px rgba(15, 27, 61, 0.08);
+  }
+  &__date {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 62px;
+    height: 56px;
+    border-radius: 10px;
+    background: var(--cw-soft);
+    color: var(--cw-primary);
+    line-height: 1;
+    b {
+      font: 800 22px/1 var(--cw-display);
+    }
+    small {
+      margin-top: 2px;
+      font-weight: 800;
+      font-size: 12px;
+    }
+  }
+  &__body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    strong {
+      color: var(--cw-ink);
+      font-size: 16px;
+    }
+    small {
+      color: var(--cw-muted);
+    }
+  }
+  &__go {
+    color: var(--cw-ink);
+  }
+}
+
+/* ------------------------------------------------------------- sermons */
+
+.cwh-sermon {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  > strong {
+    margin-top: 8px;
+    color: var(--cw-ink);
+  }
+  > small {
+    color: var(--cw-muted);
+  }
+  &__thumb {
+    position: relative;
+    display: block;
+    aspect-ratio: 16 / 7;
+    overflow: hidden;
+    border-radius: 12px;
+    background: var(--cw-dark);
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 0.3s;
+    }
+    &:hover img {
+      transform: scale(1.03);
+    }
+  }
+  &__ph {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    color: rgba(255, 255, 255, 0.25);
+    svg {
+      width: 70px;
+      height: 70px;
+    }
+  }
+  &__play {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    svg {
+      width: 58px;
+      height: 58px;
+      color: #fff;
+      fill: rgba(0, 0, 0, 0.45);
+      filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));
+    }
+  }
+  &__dur {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.72);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  &__more {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 8px 0 0;
+    padding: 8px 0 0;
+    border-top: 1px solid var(--cw-border);
+    list-style: none;
+    a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      color: var(--cw-ink);
+      svg {
+        width: 18px;
+        height: 18px;
+        color: var(--cw-primary);
+      }
+      span {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      small {
+        color: var(--cw-muted);
+      }
+      &:hover span {
+        color: var(--cw-primary);
+      }
+    }
+  }
+}
+
+/* loading skeleton */
+.cwh-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  span,
+  i {
+    display: block;
+    border-radius: 10px;
+    background: linear-gradient(90deg, #eef2f8 25%, #f7f9fc 50%, #eef2f8 75%);
+    background-size: 200% 100%;
+    animation: cwh-shimmer 1.3s infinite;
+  }
+  span {
+    aspect-ratio: 16 / 7;
+  }
+  i {
+    height: 14px;
+    width: 70%;
+    &:last-child {
+      width: 40%;
+    }
+  }
+}
+@keyframes cwh-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* ---------------------------------------------------------- ministries */
+
+.cwh-ministries {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cwh-ministry {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--cw-soft);
+  text-decoration: none;
+  transition: transform 0.15s, box-shadow 0.15s;
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 18px rgba(15, 27, 61, 0.12);
+  }
+  &__img {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 4 / 3;
+    background: color-mix(in srgb, var(--cw-primary) 14%, #fff);
+    color: var(--cw-primary);
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    svg {
+      width: 40px;
+      height: 40px;
+    }
+  }
+  strong {
+    padding: 10px 8px 12px;
+    color: var(--cw-ink);
+    font: 700 15px/1.25 var(--cw-display);
+    text-align: center;
+  }
+}
+
+/* ------------------------------------------- about · mission · prayer */
+
+.cwh-about__body {
+  display: grid;
+  grid-template-columns: 42% minmax(0, 1fr);
+  gap: 14px;
+  &--noimg {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.cwh-about__img {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 12px;
+  min-height: 150px;
+  img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+.cwh-about__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  p {
+    font-size: 14px;
+    color: var(--cw-text);
+  }
+}
+.cwh-mv__item {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+  > svg {
+    width: 26px;
+    height: 26px;
+    color: var(--cw-primary);
+    margin-top: 2px;
+  }
+  h3 {
+    font-size: 15px;
+  }
+  p {
+    font-size: 14px;
+  }
+}
+.cwh-prayer {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  > p {
+    color: var(--cw-muted);
+  }
+  .cw-btn {
+    position: relative;
+    z-index: 1;
+  }
+  &__art {
+    position: absolute;
+    right: -8px;
+    bottom: -10px;
+    width: 120px;
+    height: 120px;
+    color: color-mix(in srgb, var(--cw-primary) 30%, transparent);
+    pointer-events: none;
+  }
+}
+
+/* -------------------------------------------------------------- visit */
+
+.cwh-visit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 22px;
+  margin: 0 !important;
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 20px;
+    svg {
+      width: 24px;
+      height: 24px;
+      color: var(--cw-primary);
+    }
+  }
+  &__sep {
+    width: 1px;
+    height: 34px;
+    background: var(--cw-border);
+  }
+  &__loc {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 220px;
+    > svg {
+      width: 24px;
+      height: 24px;
+      color: var(--cw-primary);
+    }
+    > span {
+      display: flex;
+      flex-direction: column;
+    }
+    strong {
+      color: var(--cw-ink);
+    }
+    small {
+      color: var(--cw-muted);
+    }
+  }
+  &__select {
+    max-width: 260px;
+    padding: 4px 8px;
+    border: 1px solid var(--cw-border);
+    border-radius: 8px;
+    font: 700 14px var(--cw-font);
+    color: var(--cw-ink);
+    background: #fff;
+  }
+  &__dir {
+    margin-left: auto;
+  }
+}
+
+/* ----------------------------------------------------------- contact */
+
+.cwh-main > section[id^="contact"],
+.cwh-main .ccs,
+.cwh-main > .cw-contact {
+  margin: 0 !important;
+}
+
+/* ------------------------------------------------------------ footer */
+
+.cwh-footer {
+  margin-top: 10px;
+}
+.cwh-footer__inner {
+  grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr)) 1.4fr !important;
+}
+.cwh-footer__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  &:hover {
+    text-decoration: underline;
+  }
+}
+.cw .fss-homecard {
+  --fss-a: var(--cw-gold, #ffc400);
+}
+.cwh-footer__social {
+  margin-top: 6px;
+}
+
+/* -------------------------------------------------------- responsive */
+
+@media (max-width: 1100px) {
+  .cwh-row3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    > :last-child {
+      grid-column: 1 / -1;
+    }
+    &--two > :last-child {
+      grid-column: auto;
+    }
+  }
+  .cwh-footer__inner {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+@media (max-width: 900px) {
+  .cwh-hero__inner {
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: 80px;
+  }
+  .cwh-hero__card {
+    max-width: 420px;
+  }
+  .cwh-hero::after {
+    background: linear-gradient(180deg, rgba(var(--cw-dark-rgb), 0.88), rgba(var(--cw-dark-rgb), 0.7));
+  }
+  .cwh-row,
+  .cwh-row--media {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cwh-quick {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+  .cwh-quick__item {
+    &:not(:last-child) {
+      border-right: 0;
+    }
+    border-radius: 12px !important;
+  }
+}
+@media (max-width: 640px) {
+  .cwh-hero__inner {
+    padding: 26px 16px 72px;
+  }
+  .cwh-hero__text {
+    padding-left: 12px;
+  }
+  .cwh-hero__actions .cw-btn {
+    flex: 1 1 calc(50% - 10px);
+    min-height: 44px;
+  }
+  .cwh-main {
+    padding: 16px 14px 24px;
+  }
+  .cwh-row3,
+  .cwh-row3--two {
+    grid-template-columns: minmax(0, 1fr);
+    > :last-child {
+      grid-column: auto;
+    }
+  }
+  .cwh-about__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cwh-ministries {
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    grid-auto-columns: 72%;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    padding-bottom: 6px;
+    li {
+      scroll-snap-align: start;
+    }
+  }
+  .cwh-visit__sep {
+    display: none;
+  }
+  .cwh-visit__dir {
+    margin-left: 0;
+    width: 100%;
+  }
+  .cwh-footer__inner {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    > :first-child,
+    > .cw-footer__contact {
+      grid-column: 1 / -1;
+    }
+  }
+}
+@media (max-width: 420px) {
+  .cwh-quick {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cwh-event,
+  .cwh-ministry,
+  .cwh-sermon__thumb img,
+  .cwh-skeleton span,
+  .cwh-skeleton i {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* Two balanced, equally weighted lines for the church name (header). */
+.cw .cw-header .cw-brand__text {
+  b,
+  span {
+    font: 800 19px/1.08 var(--cw-display);
+    color: var(--cw-ink);
+    letter-spacing: -0.01em;
+  }
+}

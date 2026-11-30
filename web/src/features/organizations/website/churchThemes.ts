@@ -30,7 +30,7 @@ export interface ChurchTheme {
 }
 
 export const CHURCH_THEMES: ChurchTheme[] = [
-  { id: "ocean-blue", name: "Ocean Blue", primary: "#1463d9", primaryHover: "#0f52b8", accent: "#1463d9", darkRgb: "11, 43, 94", page: "#f2f6fc", soft: "#e8f0fd", onPrimary: "#ffffff" },
+  { id: "ocean-blue", name: "Ocean Blue", primary: "#0055ff", primaryHover: "#0044cc", accent: "#0055ff", darkRgb: "6, 29, 73", page: "#f3f7fc", soft: "#e8f0ff", onPrimary: "#ffffff" },
   { id: "royal-gold", name: "Royal Gold", primary: "#15294d", primaryHover: "#0e1d38", accent: "#c79a1e", darkRgb: "14, 29, 56", page: "#fbf7ee", soft: "#f5ecd5", onPrimary: "#ffffff" },
   { id: "royal-purple", name: "Royal Purple", primary: "#6a3fc6", primaryHover: "#5630a8", accent: "#8b5cf6", darkRgb: "45, 22, 96", page: "#f7f4fd", soft: "#ede6fb", onPrimary: "#ffffff" },
   { id: "forest-green", name: "Forest Green", primary: "#2d6a3a", primaryHover: "#22552d", accent: "#7aa344", darkRgb: "23, 61, 33", page: "#f8f6ef", soft: "#e6efe0", onPrimary: "#ffffff" },

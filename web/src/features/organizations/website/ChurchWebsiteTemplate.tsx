@@ -5,10 +5,12 @@
  * /organizations/:organizationId. Layout follows the Fockis Community Church
  * reference design:
  *
- *   white header · cover hero with welcome, verse/mission line and service
- *   schedule card · church profile + Member Portal sidebar · quick navigation ·
- *   Upcoming Events · Latest Sermons · Our Ministries · Give · Prayer ·
- *   Visit Us strip · About · Mission & Vision · Contact (form) · footer
+ *   sticky white header · full-width cover hero (welcome, slogan, opening
+ *   status, mission line, I'm Visiting / Plan a Visit / Contact Us) with the
+ *   floating "Next Service" card · floating quick-access bar · Service
+ *   Schedule + Upcoming Events · Latest Sermons + Our Ministries · About +
+ *   Mission & Vision + Prayer Request · Visit Us strip · Contact (info +
+ *   form) · five-column navy footer
  *
  * The same layout serves every kind of organization: siteProfile.ts gives the
  * words and features (a church gets sermons, prayer requests and service
@@ -35,34 +37,28 @@ import {
   ChevronRight,
   Church,
   Eye,
-  Clock,
   HandHeart,
   HeartHandshake,
   IdCard,
   ImageIcon,
   LayoutDashboard,
   Loader2,
-  Lock,
   QrCode,
   Mail,
   Map as MapIcon,
   MapPin,
-  Megaphone,
   Music,
   Eye as EyeIcon,
   Target,
   HandCoins,
   Pencil,
   MessageSquareText,
-  Network,
   Phone,
   PlayCircle,
-  ScrollText,
   Settings,
   Trash2,
   Upload,
   UserPlus,
-  UserRound,
   UsersRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -83,7 +79,7 @@ import PageBrandingEditor from "../branding/PageBrandingEditor";
 import { membersApi } from "../api/membersApi";
 import MediaPlayerDialog, { type PlayableMedia } from "./MediaPlayerDialog";
 import ContactChurchSection from "./ContactChurchSection";
-import { HeroScheduleCard, PublicOrganizationOpeningStatus, PublicTemporaryClosureNotice, ScheduleContextProvider, ScheduleSection, usePublicSchedule } from "../schedules/public/PublicScheduleParts";
+import { HeroNextServiceCard, HomeScheduleCard, PublicOrganizationOpeningStatus, PublicTemporaryClosureNotice, ScheduleContextProvider, usePublicSchedule } from "../schedules/public/PublicScheduleParts";
 import LiveServicesSection from "../live-center/LiveServicesSection";
 import GiveDialog from "../giving/GiveDialog";
 import GivingQrDialog from "../giving/GivingQrDialog";
@@ -93,6 +89,7 @@ import { givingApi, type GivingInfo } from "../giving/givingApi";
 import { adminCenterApi } from "../settings-center/adminCenterApi";
 import PublicVisitorButton, { useConnectButton } from "../connect/PublicVisitorButton";
 import "../styles/ChurchWebsite.scss";
+import "../styles/ChurchHome.scss";
 
 /* ============================================================================
  * Types
@@ -187,15 +184,6 @@ function splitServiceTime(raw: string): { title: string; when: string } {
   return { title: text, when: "" };
 }
 
-function serviceIcon(title: string): LucideIcon {
-  const t = title.toLowerCase();
-  if (/bible|study|class|school/.test(t)) return BookOpen;
-  if (/pray/.test(t)) return HeartHandshake;
-  if (/youth|young|teen|kids|child/.test(t)) return UsersRound;
-  if (/music|choir|worship night/.test(t)) return Music;
-  return Clock;
-}
-
 function ministryIcon(name: string): LucideIcon {
   const t = name.toLowerCase();
   if (/music|worship|choir|praise/.test(t)) return Music;
@@ -205,6 +193,18 @@ function ministryIcon(name: string): LucideIcon {
   return UsersRound;
 }
 
+
+/** Light line drawing of praying hands (decoration of the prayer card). */
+function PrayingHands({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 120 120" className={className} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M58 22c-3-6-10-5-11 2l-6 40c-1 7-6 12-12 16l-9 6 16 24 14-10c8-6 12-14 12-24V34" />
+      <path d="M62 22c3-6 10-5 11 2l6 40c1 7 6 12 12 16l9 6-16 24-14-10c-8-6-12-14-12-24V34" />
+      <path d="M60 34v52" />
+      <path d="M14 112c14-4 30-4 46 0s32 4 46 0" opacity=".5" />
+    </svg>
+  );
+}
 
 function SectionHead({ icon: Icon, title, id, action }: { icon: LucideIcon; title: string; id: string; action?: ReactNode }) {
   return (
@@ -241,7 +241,6 @@ export default function ChurchWebsiteTemplate({
   const profile = useMemo(() => siteProfile(org.organizationType), [org.organizationType]);
   const themeVars = useMemo(() => churchThemeVars(theme), [theme]);
 
-  const [photoBroken, setPhotoBroken] = useState(false);
   const [publicMinistries, setPublicMinistries] = useState<PublicMinistry[]>([]);
   const [sermons, setSermons] = useState<MediaItem[]>([]);
   const [sermonsLoading, setSermonsLoading] = useState(true);
@@ -289,7 +288,6 @@ export default function ChurchWebsiteTemplate({
   const insider = access.isMember || access.isAdmin;
   const showEvents = insider || visibility?.publicEvents !== false;
   const showLocations = insider || visibility?.showLocationsPublicly !== false;
-  const showDirectory = access.isAdmin || visibility?.memberDirectory !== false;
   const joinOpen = visibility?.allowMembershipRequests !== false;
 
   const [giving, setGiving] = useState<GivingInfo | null>(null);
@@ -369,7 +367,6 @@ export default function ChurchWebsiteTemplate({
   const p = (s = "") => `/organizations/${encodeURIComponent(org.id)}${s}`;
   // Fockis Connect visitor button (server says whether it is on and where it goes).
   const connect = useConnectButton(org.id);
-  const connectInHero = Boolean(connect?.enabled && connect.showButton && connect.position === "hero");
   const portal = `/organization/me?organizationId=${encodeURIComponent(org.id)}`;
   const signIn = "/login?returnTo=" + encodeURIComponent(p());
   const [brand1, brand2] = brandLines(org.name);
@@ -382,12 +379,16 @@ export default function ChurchWebsiteTemplate({
   const email = main?.contact?.email || org.contact?.email || "";
   const website = safeUrl(org.website || org.contact?.website);
   const directions = address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : null;
+  // Visit Us: churches with several public locations let visitors pick one.
+  const visitBranches = main ? [main, ...branches.filter((b) => b !== main)] : branches;
+  const [branchIdx, setBranchIdx] = useState(0);
+  const visitBranch = visitBranches[branchIdx] ?? main;
+  const visitAddress = visitBranch?.address ? [visitBranch.address.line1, visitBranch.address.line2, visitBranch.address.city, visitBranch.address.state, visitBranch.address.country].filter(Boolean).join(", ") : "";
+  const visitDirections = visitAddress ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(visitAddress)}` : null;
   const socials = Object.entries(org.contact?.socialLinks ?? {})
     .map(([k, v]) => [k, safeUrl(v)] as const)
     .filter((e): e is readonly [string, string] => Boolean(e[1]));
 
-  const memberCount = org.counts?.members ?? org.memberCount;
-  const followers = follow?.followers;
   const banner = mediaUrl(org.bannerUrl);
   const savedBg = heroFromBranding(branding.publishedFor(HERO_KEY));
   const coverBg = heroFromCover(banner, org.bannerMediaType === "video");
@@ -447,29 +448,19 @@ export default function ChurchWebsiteTemplate({
 
 
   const givingOn = Boolean(giving?.enabled);
-  const quick: { icon: LucideIcon; title: string; text: string; href: string; route?: boolean }[] = [
+  /** Opens the giving form (signed-out visitors sign in first unless the church accepts guest gifts). */
+  const openGive = () =>
+    signedIn || giving?.allowGuests ? (setGiveHistory(false), setGiveOpen(true)) : navigate("/login?returnTo=" + encodeURIComponent(p("?give=1")));
+
+  const quick: { icon: LucideIcon; title: string; text: string; href: string; route?: boolean; onClick?: () => void }[] = [
     { icon: PlayCircle, title: profile.contentQuick.title, text: profile.contentQuick.text, href: "#sermons" },
     ...(showEvents ? [{ icon: CalendarDays, title: "Events", text: "Upcoming Events", href: "#events" }] : []),
     { icon: UsersRound, title: profile.departments, text: "Get Involved", href: "#ministries" },
-    ...(givingOn ? [{ icon: HandHeart, title: profile.give.nav, text: profile.give.quickText, href: "#give" }] : []),
+    ...(givingOn ? [{ icon: HandHeart, title: profile.give.nav, text: profile.give.quickText, href: "#give", onClick: openGive }] : []),
     { icon: profile.isFaith ? HeartHandshake : MessageSquareText, title: profile.request.quickTitle, text: profile.request.quickText, href: `#contact-${profile.request.type}` },
-    access.isMember
-      ? { icon: IdCard, title: profile.isChurch ? "My Church" : "My Portal", text: "Member Portal", href: portal, route: true }
+    access.isMember || !signedIn
+      ? { icon: IdCard, title: profile.isChurch ? "My Church" : "My Portal", text: "Member Portal", href: signedIn ? portal : signIn, route: true }
       : { icon: UserPlus, title: profile.joinTitle, text: access.isPending ? "Request sent" : joinOpen ? "Become a Member" : "Not accepting requests", href: p("/join"), route: true },
-  ];
-
-  // Only pages that exist for this organization; private pages check membership themselves.
-  const portalLinks: { icon: LucideIcon; label: string; to?: string; onClick?: () => void; badge?: number }[] = [
-    { icon: UserRound, label: "My Profile", to: viewer?.profileHref ?? "/member/settings" },
-    { icon: IdCard, label: "My Membership", to: p("/my-badge") },
-    { icon: CalendarDays, label: "My Attendance", to: p("/my-history") },
-    ...(givingOn ? [{ icon: HandCoins, label: profile.isFaith ? "My Giving & Donations" : "My Donations", onClick: () => (setGiveHistory(true), setGiveOpen(true)) }] : []),
-    { icon: UsersRound, label: "My Groups", to: p("/groups") },
-    { icon: Network, label: `My ${profile.departments}`, to: profile.isFaith ? p("/ministries") : p("/departments") },
-    { icon: CalendarDays, label: "My Events & Registrations", to: p("/events") },
-    ...(profile.isFaith ? [{ icon: HeartHandshake, label: "Prayer Requests", to: "#contact-prayer" }] : [{ icon: Mail, label: "My Requests", to: "#contact" }]),
-    { icon: Megaphone, label: "Announcements", to: p("/communication"), badge: announcements.length || undefined },
-    ...(showDirectory ? [{ icon: ScrollText, label: "Member Directory", to: p("/members") }] : []),
   ];
 
   const adminHint = (text: string) => (access.isAdmin ? <small className="cw-hint">{text}</small> : null);
@@ -518,7 +509,6 @@ export default function ChurchWebsiteTemplate({
 
   /* Services & Schedules: published services, opening status and hours (one request, refreshed every minute). */
   const scheduleState = usePublicSchedule(org.id);
-  const sectionOrder = scheduleState.data?.settings?.section.order ?? 0;
 
   /* ------------------------------------------------------------- render */
 
@@ -565,6 +555,16 @@ export default function ChurchWebsiteTemplate({
               </>
             )}
             {adminTools}
+            {givingOn && (
+              <button type="button" className="cw-btn cw-btn--light cw-btn--sm" onClick={() => setQrOpen(true)}>
+                <QrCode aria-hidden="true" /> Giving QR
+              </button>
+            )}
+            {(giving?.canManage || access.isAdmin) && (
+              <Link to={p("/admin/giving")} className="cw-btn cw-btn--light cw-btn--sm">
+                <HandCoins aria-hidden="true" /> {givingOn ? "Manage giving" : "Turn on giving"}
+              </Link>
+            )}
             <Link to={p("/admin")} className="cw-btn cw-btn--light cw-btn--sm">
               <LayoutDashboard aria-hidden="true" /> Admin
             </Link>
@@ -607,140 +607,116 @@ export default function ChurchWebsiteTemplate({
         </div>
       )}
 
-      {/* ------------------------------------------- hero + sidebar */}
-      <div className="cw-top">
-        <div className="cw-top__main">
-          <section className={"cw-hero" + (heroBg ? "" : " cw-hero--plain")} aria-label="Welcome">
-            <HeroBackdrop bg={heroBg} />
-            {branding.canEdit && (
-              <button type="button" className="cw-hero__editbg" onClick={() => setBgDialog({ picker: false })} disabled={bgBusy}>
-                <ImageIcon aria-hidden="true" /> Change Background
-              </button>
-            )}
-
-            <div className="cw-hero__inner">
-              <div className="cw-hero__text">
-                <span className="cw-hero__eyebrow">Welcome to</span>
-                <h1>{org.name}</h1>
-                {tagline && <p className="cw-hero__tagline">{tagline}</p>}
-                <PublicOrganizationOpeningStatus className="cw-hero__status" />
-                {heroQuote && <p className="cw-hero__quote">“{heroQuote}”</p>}
-                {connectInHero ? (
-                  /* Fockis Connect: I'm Visiting · Plan a Visit · Become a Member · Contact Us */
-                  <div className="cw-hero__actions">
-                    <PublicVisitorButton organizationId={org.id} button={connect} placement="hero" className="cw-btn cw-btn--primary cw-btn--lg" />
-                    {live && (
-                      <Link to={p("/live")} className="cw-btn cw-btn--white cw-btn--lg">
-                        <PlayCircle aria-hidden="true" /> {profile.liveButton}
-                      </Link>
-                    )}
-                    {profile.visitButton && (
-                      <Link to={p("/visit")} className="cw-btn cw-btn--white cw-btn--lg">
-                        <MapPin aria-hidden="true" /> {profile.visitButton}
-                      </Link>
-                    )}
-                    {!access.isMember && !access.isPending && joinOpen && connect?.membershipOpen && (
-                      <Link to={p("/join")} className="cw-btn cw-btn--white cw-btn--lg">
-                        <UserPlus aria-hidden="true" /> {connect.membershipLabel}
-                      </Link>
-                    )}
-                    <a href="#contact" className="cw-btn cw-btn--white cw-btn--lg">
-                      <Mail aria-hidden="true" /> Contact Us
-                    </a>
-                  </div>
-                ) : (
-                <div className="cw-hero__actions">
-                  {live ? (
-                    <Link to={p("/live")} className="cw-btn cw-btn--primary cw-btn--lg">
-                      <PlayCircle aria-hidden="true" /> {profile.liveButton}
-                    </Link>
-                  ) : profile.visitButton ? (
-                    <Link to={p("/visit")} className="cw-btn cw-btn--primary cw-btn--lg">
-                      <MapPin aria-hidden="true" /> {profile.visitButton}
-                    </Link>
-                  ) : (
-                    <a href="#contact" className="cw-btn cw-btn--primary cw-btn--lg">
-                      <Mail aria-hidden="true" /> Contact Us
-                    </a>
-                  )}
-                  <a href="#schedule" className="cw-btn cw-btn--white cw-btn--lg">
-                    <CalendarDays aria-hidden="true" /> {profile.scheduleButton}
-                  </a>
-                </div>
-                )}
-              </div>
-
-              <HeroScheduleCard
-                title={profile.scheduleTitle}
-                wrapperClassName="cw-schedule cw-schedule--live"
-                fallback={
-              <aside className="cw-schedule" id="schedule" aria-labelledby="cw-schedule-title">
-                <h2 id="cw-schedule-title">
-                  <CalendarDays aria-hidden="true" /> {profile.scheduleTitle}
-                </h2>
-                {schedule.length === 0 ? (
-                  <p className="cw-schedule__empty">
-                    {profile.scheduleEmpty}
-                    {access.isAdmin && <small>Add them to your main location in Edit details → Locations.</small>}
-                  </p>
-                ) : (
-                  <ul>
-                    {schedule.map((s, i) => {
-                      const Icon = serviceIcon(s.title);
-                      return (
-                        <li key={i}>
-                          <span className="cw-schedule__icon">
-                            <Icon aria-hidden="true" />
-                          </span>
-                          <span>
-                            <strong>{s.title}</strong>
-                            {s.when && <small>{s.when}</small>}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </aside>
-                }
-              />
-            </div>
-          </section>
-
-          <nav className="cw-quick" aria-label="Quick links">
-            {quick.map((q) => {
-              const body = (
-                <>
-                  <q.icon aria-hidden="true" />
-                  <strong>{q.title}</strong>
-                  <span>{q.text}</span>
-                </>
-              );
-              return q.route ? (
-                <Link key={q.title} to={q.href} className="cw-quick__item">
-                  {body}
+      {/* -------------------------------------------------- hero */}
+      <section className={"cw-hero cwh-hero" + (heroBg ? "" : " cw-hero--plain")} aria-label="Welcome">
+        <HeroBackdrop bg={heroBg} />
+        {branding.canEdit && (
+          <button type="button" className="cw-hero__editbg" onClick={() => setBgDialog({ picker: false })} disabled={bgBusy}>
+            <ImageIcon aria-hidden="true" /> Change Background
+          </button>
+        )}
+        <div className="cwh-hero__inner">
+          <div className="cwh-hero__text">
+            <span className="cwh-hero__eyebrow">Welcome to</span>
+            <h1>{org.name}</h1>
+            {tagline && <p className="cwh-hero__tagline">{tagline}</p>}
+            <PublicOrganizationOpeningStatus className="cwh-hero__status" compact />
+            {heroQuote && <p className="cwh-hero__quote">“{heroQuote}”</p>}
+            <div className="cwh-hero__actions">
+              {connect?.enabled && connect.showButton && (
+                <PublicVisitorButton organizationId={org.id} button={{ ...connect, position: "hero" }} placement="hero" className="cw-btn cw-btn--primary" />
+              )}
+              {live && (
+                <Link to={p("/live")} className="cw-btn cw-btn--white">
+                  <PlayCircle aria-hidden="true" /> {profile.liveButton}
                 </Link>
-              ) : (
-                <a key={q.title} href={q.href} className="cw-quick__item">
-                  {body}
-                </a>
-              );
-            })}
-          </nav>
+              )}
+              {profile.visitButton && (
+                <Link to={p("/visit")} className="cw-btn cw-btn--white">
+                  <CalendarDays aria-hidden="true" /> {profile.visitButton}
+                </Link>
+              )}
+              <a href="#contact" className="cw-btn cw-btn--white">
+                <Mail aria-hidden="true" /> Contact Us
+              </a>
+              {signedIn && !access.isMember && (
+                <button type="button" className={"cw-btn cw-btn--white" + (follow?.following ? " is-on" : "")} onClick={onToggleFollow} disabled={followBusy} aria-pressed={Boolean(follow?.following)}>
+                  {followBusy ? <Loader2 className="cw-spin" aria-hidden="true" /> : follow?.following ? <BellRing aria-hidden="true" /> : <Bell aria-hidden="true" />}
+                  {follow?.following ? "Following" : "Follow"}
+                </button>
+              )}
+            </div>
+          </div>
+          <HeroNextServiceCard
+            title={profile.scheduleTitle}
+            className="cwh-hero__card"
+            fallback={
+              schedule.length > 0 ? (
+                <aside className="fss-nextcard cwh-hero__card" id="schedule" aria-labelledby="cw-schedule-title">
+                  <h2 id="cw-schedule-title">
+                    <CalendarDays aria-hidden="true" /> {profile.scheduleTitle}
+                  </h2>
+                  <ul className="cwh-hero__times">
+                    {schedule.slice(0, 3).map((s, i) => (
+                      <li key={i}>
+                        <strong>{s.title}</strong>
+                        {s.when && <small>{s.when}</small>}
+                      </li>
+                    ))}
+                  </ul>
+                </aside>
+              ) : access.isAdmin ? (
+                <aside className="fss-nextcard cwh-hero__card" id="schedule">
+                  <h2>
+                    <CalendarDays aria-hidden="true" /> {profile.scheduleTitle}
+                  </h2>
+                  <p className="fss-nextcard__none">Only you see this: publish your services in Admin → Services &amp; Schedules.</p>
+                </aside>
+              ) : null
+            }
+          />
+        </div>
+      </section>
 
-          {sectionOrder <= 0 && <ScheduleSection id="services-schedule" />}
+      {/* ------------------------------------------- quick access */}
+      <nav className="cwh-quick" aria-label="Quick links">
+        {quick.map((q) => {
+          const body = (
+            <>
+              <q.icon aria-hidden="true" />
+              <strong>{q.title}</strong>
+              <span>{q.text}</span>
+            </>
+          );
+          return q.onClick ? (
+            <button key={q.title} type="button" className="cwh-quick__item" onClick={q.onClick}>
+              {body}
+            </button>
+          ) : q.route ? (
+            <Link key={q.title} to={q.href} className="cwh-quick__item">
+              {body}
+            </Link>
+          ) : (
+            <a key={q.title} href={q.href} className="cwh-quick__item">
+              {body}
+            </a>
+          );
+        })}
+      </nav>
 
-          <div className="cw-row2">
-            {/* ------------------------------------------------- events */}
-            {showEvents && (
-            <section className="cw-card" id="events" aria-labelledby="cw-events">
+      <main className="cwh-main">
+        {/* ------------------------------- schedule · upcoming events */}
+        <div className={"cwh-row" + (showEvents ? "" : " cwh-row--single")}>
+          <HomeScheduleCard id="services-schedule" />
+          {showEvents && (
+            <section className="cw-card cwh-card" id="events" aria-labelledby="cw-events">
               <SectionHead
                 icon={CalendarDays}
                 title="Upcoming Events"
                 id="cw-events"
                 action={
                   <Link to={signedIn ? p("/events") : "/events"} className="cw-more">
-                    View All <ArrowRight aria-hidden="true" />
+                    View All Events <ArrowRight aria-hidden="true" />
                   </Link>
                 }
               />
@@ -750,28 +726,24 @@ export default function ChurchWebsiteTemplate({
                   {adminHint("Create one in Admin → Events.")}
                 </p>
               ) : (
-                <ul className="cw-events">
+                <ul className="cwh-events">
                   {upcoming.map((e) => {
                     const d = eventDate(e.startDate);
-                    const img = mediaUrl(e.coverImageUrl);
                     return (
                       <li key={e.id}>
-                        <Link to={`/events/${encodeURIComponent(e.id)}`} className="cw-event">
-                          <span className="cw-event__date">
-                            <small>{d.month}</small>
+                        <Link to={`/events/${encodeURIComponent(e.id)}`} className="cwh-event">
+                          <span className="cwh-event__date">
                             <b>{d.day}</b>
+                            <small>{d.month}</small>
                           </span>
-                          <span className="cw-event__img" style={img ? { backgroundImage: `url("${img}")` } : undefined}>
-                            {!img && <CalendarDays aria-hidden="true" />}
-                          </span>
-                          <span className="cw-event__body">
+                          <span className="cwh-event__body">
                             <strong>{e.title}</strong>
                             <small>
                               {d.line}
-                              {e.isOnline ? " • Online" : e.locationName ? ` • ${e.locationName}` : ""}
+                              {e.isOnline ? " · Online" : ""}
                             </small>
                           </span>
-                          <ChevronRight className="cw-event__go" aria-hidden="true" />
+                          <ChevronRight className="cwh-event__go" aria-hidden="true" />
                         </Link>
                       </li>
                     );
@@ -779,388 +751,218 @@ export default function ChurchWebsiteTemplate({
                 </ul>
               )}
             </section>
-            )}
-
-            {/* ------------------------------------------------ sermons */}
-            <section className="cw-card" id="sermons" aria-labelledby="cw-sermons">
-              <SectionHead
-                icon={PlayCircle}
-                title={profile.contentTitle}
-                id="cw-sermons"
-                action={
-                  signedIn ? (
-                    <Link to={p("/media")} className="cw-more">
-                      View All {profile.contentNav} <ArrowRight aria-hidden="true" />
-                    </Link>
-                  ) : undefined
-                }
-              />
-              {sermonsLoading ? (
-                <div className="cw-loading">
-                  <Loader2 className="cw-spin" aria-hidden="true" /> Loading {profile.contentNav.toLowerCase()}…
-                </div>
-              ) : !featured ? (
-                <p className="cw-empty">
-                  {profile.contentNav} will appear here once they're published.
-                  {adminHint(profile.mediaKind === "sermons" ? "Upload a video or audio in Admin → Media with the category “Sermon”." : "Upload a video or audio in Admin → Media and publish it.")}
-                </p>
-              ) : (
-                <div className="cw-sermons">
-                  <a href={mediaUrl(featured.fileUrl) ?? "#"} onClick={(e) => (e.preventDefault(), play(featured))} className="cw-sermon cw-sermon--featured">
-                    <span className="cw-sermon__thumb" style={featured.thumbnailUrl ? { backgroundImage: `url("${mediaUrl(featured.thumbnailUrl)}")` } : undefined}>
-                      <span className="cw-play" aria-hidden="true">
-                        <PlayCircle />
-                      </span>
-                      {duration(featured.durationSeconds) && <span className="cw-sermon__dur">{duration(featured.durationSeconds)}</span>}
-                    </span>
-                    <strong>{featured.title}</strong>
-                    <small>{[featured.speaker, shortDate(featured.publishedAt ?? featured.createdAt)].filter(Boolean).join(" • ")}</small>
-                  </a>
-                  {moreSermons.length > 0 && (
-                    <ul className="cw-sermons__list">
-                      {moreSermons.map((s) => (
-                        <li key={s.id}>
-                          <a href={mediaUrl(s.fileUrl) ?? "#"} onClick={(e) => (e.preventDefault(), play(s))} className="cw-sermon cw-sermon--row">
-                            <span className="cw-sermon__thumb" style={s.thumbnailUrl ? { backgroundImage: `url("${mediaUrl(s.thumbnailUrl)}")` } : undefined}>
-                              <span className="cw-play cw-play--sm" aria-hidden="true">
-                                <PlayCircle />
-                              </span>
-                            </span>
-                            <span>
-                              <strong>{s.title}</strong>
-                              <small>{[shortDate(s.publishedAt ?? s.createdAt), duration(s.durationSeconds)].filter(Boolean).join(" • ")}</small>
-                            </span>
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </section>
-          </div>
+          )}
         </div>
 
-        {/* ----------------------------------------------------- sidebar */}
-        <aside className="cw-side" aria-label="Profile and member portal">
-          <div className="cw-card cw-profile">
-            <div className="cw-profile__head">
-              <span className="cw-profile__photo">
-                {banner && org.bannerMediaType !== "video" && !photoBroken ? (
-                  <img src={banner} alt="" onError={() => setPhotoBroken(true)} />
-                ) : (
-                  <ChurchLogo logoUrl={org.logoUrl} className="cw-profile__logo" />
-                )}
-              </span>
-              <span>
-                <strong>{org.name}</strong>
-                {cityLine && (
-                  <small>
-                    <MapPin aria-hidden="true" /> {cityLine}
-                  </small>
-                )}
-                {(typeof memberCount === "number" || typeof followers === "number") && (
-                  <small>
-                    <UsersRound aria-hidden="true" />
-                    {[
-                      typeof memberCount === "number" ? `${memberCount.toLocaleString()} Member${memberCount === 1 ? "" : "s"}` : null,
-                      typeof followers === "number" ? `${followers.toLocaleString()} Follower${followers === 1 ? "" : "s"}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" • ")}
-                  </small>
-                )}
-              </span>
-            </div>
+        {/* ------------------------------------------- live services */}
+        <LiveServicesSection organizationId={org.id} title={isChurchType(org.organizationType ? String(org.organizationType) : "") ? "Live Services" : "Livestreams"} />
 
-            <Link to={signedIn ? portal : signIn} className="cw-btn cw-btn--primary cw-btn--block">
-              <UserRound aria-hidden="true" /> Member Portal
-            </Link>
+        {/* ------------------------------------ sermons · ministries */}
+        <div className="cwh-row cwh-row--media">
+          <section className="cw-card cwh-card" id="sermons" aria-labelledby="cw-sermons">
+            <SectionHead
+              icon={PlayCircle}
+              title={profile.contentTitle}
+              id="cw-sermons"
+              action={
+                signedIn ? (
+                  <Link to={p("/media")} className="cw-more">
+                    View All {profile.contentNav} <ArrowRight aria-hidden="true" />
+                  </Link>
+                ) : undefined
+              }
+            />
+            {sermonsLoading ? (
+              <div className="cwh-skeleton" aria-busy="true" aria-label={`Loading ${profile.contentNav.toLowerCase()}`}>
+                <span />
+                <i />
+                <i />
+              </div>
+            ) : !featured ? (
+              <p className="cw-empty">
+                {profile.contentNav} will appear here once they're published.
+                {adminHint(profile.mediaKind === "sermons" ? "Upload a video or audio in Admin → Media with the category “Sermon”." : "Upload a video or audio in Admin → Media and publish it.")}
+              </p>
+            ) : (
+              <div className="cwh-sermon">
+                <a href={mediaUrl(featured.fileUrl) ?? "#"} onClick={(e) => (e.preventDefault(), play(featured))} className="cwh-sermon__thumb" aria-label={`Play ${featured.title}`}>
+                  {featured.thumbnailUrl ? <img src={mediaUrl(featured.thumbnailUrl) ?? ""} alt="" loading="lazy" /> : <span className="cwh-sermon__ph" aria-hidden="true"><PlayCircle /></span>}
+                  <span className="cwh-sermon__play" aria-hidden="true">
+                    <PlayCircle />
+                  </span>
+                  {duration(featured.durationSeconds) && <span className="cwh-sermon__dur">{duration(featured.durationSeconds)}</span>}
+                </a>
+                <strong>{featured.title}</strong>
+                <small>{[featured.speaker, shortDate(featured.publishedAt ?? featured.createdAt)].filter(Boolean).join(" · ")}</small>
+                {moreSermons.length > 0 && (
+                  <ul className="cwh-sermon__more">
+                    {moreSermons.slice(0, 2).map((s) => (
+                      <li key={s.id}>
+                        <a href={mediaUrl(s.fileUrl) ?? "#"} onClick={(e) => (e.preventDefault(), play(s))}>
+                          <PlayCircle aria-hidden="true" /> <span>{s.title}</span>
+                          <small>{shortDate(s.publishedAt ?? s.createdAt)}</small>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </section>
 
-            {access.isMember ? (
-              <ul className="cw-portal">
-                {portalLinks.map((l) => {
-                  const inner = (
-                    <>
-                      <l.icon aria-hidden="true" />
-                      <span>{l.label}</span>
-                      {l.badge ? <span className="cw-portal__badge">{l.badge}</span> : null}
-                      <ChevronRight className="cw-portal__go" aria-hidden="true" />
-                    </>
-                  );
+          <section className="cw-card cwh-card" id="ministries" aria-labelledby="cw-min">
+            <SectionHead
+              icon={UsersRound}
+              title={`Our ${profile.departments}`}
+              id="cw-min"
+              action={
+                <Link to={profile.isFaith ? p("/ministries") : p("/departments")} className="cw-more">
+                  View All {profile.departments} <ArrowRight aria-hidden="true" />
+                </Link>
+              }
+            />
+            {ministries.length === 0 ? (
+              <p className="cw-empty">
+                {profile.departments} will be listed here soon.
+                {adminHint(`Add them in Admin → ${profile.departments}.`)}
+              </p>
+            ) : (
+              <ul className="cwh-ministries">
+                {ministries.slice(0, 3).map((m) => {
+                  const img = mediaUrl(m.photoUrl);
+                  const Icon = ministryIcon(m.name);
                   return (
-                    <li key={l.label}>
-                      {l.onClick ? (
-                        <button type="button" onClick={l.onClick}>
-                          {inner}
-                        </button>
-                      ) : l.to?.startsWith("#") ? (
-                        <a href={l.to}>{inner}</a>
-                      ) : (
-                        <Link to={l.to ?? p()}>{inner}</Link>
-                      )}
+                    <li key={m.id}>
+                      <Link to={p(`/ministries/${encodeURIComponent(m.id)}`)} className="cwh-ministry">
+                        <span className="cwh-ministry__img">{img ? <img src={img} alt="" loading="lazy" /> : <Icon aria-hidden="true" />}</span>
+                        <strong>{m.name}</strong>
+                      </Link>
                     </li>
                   );
                 })}
               </ul>
-            ) : (
-              <div className="cw-guest">
-                <p>{signedIn ? "Members can see their membership, groups, ministries, events and announcements here." : "Members sign in to see their profile, groups, ministries and announcements."}</p>
-                <div className="cw-guest__actions">
-                  {!signedIn && (
-                    <Link to={signIn} className="cw-btn cw-btn--outline cw-btn--sm">
-                      Sign in
-                    </Link>
-                  )}
-                  {access.isPending ? (
-                    <span className="cw-pill">Request sent</span>
-                  ) : (
-                    <Link to={p("/join")} className="cw-btn cw-btn--outline cw-btn--sm">
-                      <UserPlus aria-hidden="true" /> Join
-                    </Link>
-                  )}
-                  {signedIn && (
-                    <button type="button" className={"cw-btn cw-btn--outline cw-btn--sm" + (follow?.following ? " is-on" : "")} onClick={onToggleFollow} disabled={followBusy} aria-pressed={Boolean(follow?.following)}>
-                      {followBusy ? <Loader2 className="cw-spin" aria-hidden="true" /> : follow?.following ? <BellRing aria-hidden="true" /> : <Bell aria-hidden="true" />}
-                      {follow?.following ? "Following" : "Follow"}
+            )}
+          </section>
+        </div>
+
+        {/* --------------------------- about · mission & vision · prayer */}
+        <div className={"cwh-row3" + (org.mission || org.vision || access.isAdmin ? "" : " cwh-row3--two")}>
+          <section className="cw-card cwh-card cwh-about" id="about" aria-labelledby="cw-about">
+            <SectionHead icon={Church} title={`About ${org.name}`} id="cw-about" />
+            <div className={"cwh-about__body" + (aboutImage ? "" : " cwh-about__body--noimg")}>
+              {aboutImage && (
+                <span className="cwh-about__img">
+                  <img src={aboutImage} alt="" loading="lazy" />
+                  {branding.canEdit && (
+                    <button type="button" className="cw-about__edit" onClick={() => setAboutEditor(true)} aria-label="Change the About image" title="Change the About image">
+                      <Pencil aria-hidden="true" />
                     </button>
                   )}
-                </div>
-              </div>
-            )}
-          </div>
-        </aside>
-      </div>
-
-      {/* ---------------------------------------------- live services */}
-      <LiveServicesSection organizationId={org.id} title={isChurchType(org.organizationType ? String(org.organizationType) : "") ? "Live Services" : "Livestreams"} />
-
-      {/* ---------------------------------- ministries · give · prayer */}
-      <div className={"cw-row3" + (givingOn || giving?.canManage || access.isAdmin ? "" : " cw-row3--nogive")}>
-        <section className="cw-card" id="ministries" aria-labelledby="cw-min">
-          <SectionHead
-            icon={UsersRound}
-            title={`Our ${profile.departments}`}
-            id="cw-min"
-            action={
-              access.isMember ? (
-                <Link to={profile.isFaith ? p("/ministries") : p("/departments")} className="cw-more">
-                  View All {profile.departments} <ArrowRight aria-hidden="true" />
-                </Link>
-              ) : undefined
-            }
-          />
-          {ministries.length === 0 ? (
-            <p className="cw-empty">
-              {profile.departments} will be listed here soon.
-              {adminHint(`Add them in Admin → ${profile.departments}.`)}
-            </p>
-          ) : (
-            <ul className="cw-ministries">
-              {ministries.map((m) => {
-                const img = mediaUrl(m.photoUrl);
-                const Icon = ministryIcon(m.name);
-                const inner = (
-                  <>
-                    <span className="cw-ministry__img" style={img ? { backgroundImage: `url("${img}")` } : undefined}>
-                      {!img && <Icon aria-hidden="true" />}
-                    </span>
-                    <strong>{m.name}</strong>
-                  </>
-                );
-                return (
-                  <li key={m.id}>
-                    <Link to={p(`/ministries/${encodeURIComponent(m.id)}`)} className="cw-ministry">
-                      {inner}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-
-        {givingOn ? (
-          <section className="cw-give" id="give" aria-labelledby="cw-give">
-            <HandHeart className="cw-give__icon" aria-hidden="true" />
-            <div>
-              <h2 id="cw-give">{profile.give.title}</h2>
-              <p>{profile.give.text}</p>
-              <button
-                type="button"
-                className="cw-btn cw-btn--white"
-                onClick={() => (signedIn || giving?.allowGuests ? (setGiveHistory(false), setGiveOpen(true)) : navigate("/login?returnTo=" + encodeURIComponent(p("?give=1#give"))))}
-              >
-                {signedIn || giving?.allowGuests ? profile.give.button : "Sign in to Give"} <ArrowRight aria-hidden="true" />
-              </button>
-              <small className="cw-give__secure">
-                <Lock aria-hidden="true" /> Secure card payment
-              </small>
-              <button type="button" className="cw-give__qr" onClick={() => setQrOpen(true)}>
-                <QrCode aria-hidden="true" /> Show QR code to share
-              </button>
-              {giving?.canManage && (
-                <Link to={p("/admin/giving")} className="cw-give__admin">
-                  Manage giving (turn off, funds, gifts received)
-                </Link>
+                </span>
               )}
+              <div className="cwh-about__text">
+                <p>{aboutOpen ? description : aboutShort || `${org.name} hasn't added a description yet.`}</p>
+                {aboutOpen && leaders.length > 0 && (
+                  <ul className="cw-leaders" id="leadership" aria-label="Leadership">
+                    {leaders.slice(0, 6).map((l) => {
+                      const src = mediaUrl(l.user?.avatarUrl);
+                      return (
+                        <li key={l.id}>
+                          <span className="cw-leaders__avatar">{src ? <img src={src} alt="" /> : (l.user?.displayName ?? "?").slice(0, 1)}</span>
+                          <span>
+                            <strong>{l.user?.displayName}</strong>
+                            <small>{l.title || String(l.role).replace(/_/g, " ")}</small>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {hasMore && (
+                  <button type="button" className="cw-btn cw-btn--outline cw-btn--sm" onClick={() => setAboutOpen((v) => !v)} aria-expanded={aboutOpen}>
+                    {aboutOpen ? "Show less" : "Learn More"} <ArrowRight aria-hidden="true" />
+                  </button>
+                )}
+                {!aboutImage && branding.canEdit && (
+                  <button type="button" className="cw-btn cw-btn--outline cw-btn--sm" onClick={() => setAboutEditor(true)}>
+                    <ImageIcon aria-hidden="true" /> Add an About image
+                  </button>
+                )}
+                {!description && adminHint("Add your description in Admin → Profile & Locations → About.")}
+              </div>
             </div>
           </section>
-        ) : giving?.canManage || access.isAdmin ? (
-          // Online giving is off: only administrators see this card, to turn it on.
-          <section className="cw-give cw-give--off" id="give" aria-labelledby="cw-give">
-            <HandHeart className="cw-give__icon" aria-hidden="true" />
-            <div>
-              <h2 id="cw-give">{profile.give.title}</h2>
-              <p>Online giving is turned off, so visitors don't see this card.</p>
-              <Link to={p("/admin/giving")} className="cw-btn cw-btn--white">
-                Turn on in Admin → Giving <ArrowRight aria-hidden="true" />
-              </Link>
-            </div>
-          </section>
-        ) : null}
 
-        <section className="cw-card cw-prayer" id="prayer" aria-labelledby="cw-prayer">
-          {profile.isFaith ? <HeartHandshake className="cw-prayer__icon" aria-hidden="true" /> : <MessageSquareText className="cw-prayer__icon" aria-hidden="true" />}
-          <div>
-            <h2 id="cw-prayer">{profile.request.title}</h2>
+          {(org.mission || org.vision || access.isAdmin) && (
+            <section className="cw-card cwh-card cwh-mv" id="mission" aria-labelledby="cw-mv">
+              <SectionHead icon={Target} title="Our Mission & Vision" id="cw-mv" />
+              {org.mission && (
+                <div className="cwh-mv__item">
+                  <UsersRound aria-hidden="true" />
+                  <div>
+                    <h3>Our Mission</h3>
+                    <p>{org.mission}</p>
+                  </div>
+                </div>
+              )}
+              {org.vision && (
+                <div className="cwh-mv__item">
+                  <EyeIcon aria-hidden="true" />
+                  <div>
+                    <h3>Our Vision</h3>
+                    <p>{org.vision}</p>
+                  </div>
+                </div>
+              )}
+              {!org.mission && !org.vision && adminHint("Only you see this card: add your mission and vision in Admin → Profile & Locations → About.")}
+            </section>
+          )}
+
+          <section className="cw-card cwh-card cwh-prayer" id="prayer" aria-labelledby="cw-prayer">
+            <SectionHead icon={profile.isFaith ? HeartHandshake : MessageSquareText} title={profile.request.title} id="cw-prayer" />
             <p>{profile.request.text}</p>
             <a href={prayerHref} className="cw-btn cw-btn--outline">
               {profile.request.button} <ArrowRight aria-hidden="true" />
             </a>
-          </div>
-        </section>
-      </div>
-
-      {sectionOrder > 0 && <ScheduleSection id="services-schedule" />}
-
-      {/* ------------------------------------------------- visit us */}
-      {showLocations && (
-      <section className="cw-visit" id="visit" aria-labelledby="cw-visit">
-        <h2 id="cw-visit">
-          <MapPin aria-hidden="true" /> Visit Us
-        </h2>
-        <PublicOrganizationOpeningStatus compact />
-        <PublicTemporaryClosureNotice />
-        <div className="cw-visit__item">
-          <MapPin aria-hidden="true" />
-          <span>
-            <strong>{main?.name && branches.length > 1 ? main.name : "Main Location"}</strong>
-            <small>{address || "Address coming soon"}</small>
-          </span>
+            {profile.isFaith && <PrayingHands className="cwh-prayer__art" />}
+          </section>
         </div>
-        {schedule[0] && (
-          <div className="cw-visit__item">
-            <Clock aria-hidden="true" />
-            <span>
-              <strong>{schedule[0].title}</strong>
-              <small>{schedule[0].when || "See schedule"}</small>
-            </span>
-          </div>
-        )}
-        {phone && (
-          <div className="cw-visit__item">
-            <Phone aria-hidden="true" />
-            <span>
-              <strong>Contact Us</strong>
-              <a href={`tel:${phone}`}>{phone}</a>
-            </span>
-          </div>
-        )}
-        {email && (
-          <div className="cw-visit__item">
-            <Mail aria-hidden="true" />
-            <span>
-              <strong>Email</strong>
-              <a href={`mailto:${email}`}>{email}</a>
-            </span>
-          </div>
-        )}
-        {directions && (
-          <a href={directions} target="_blank" rel="noreferrer" className="cw-btn cw-btn--outline cw-visit__dir">
-            <MapIcon aria-hidden="true" /> Get Directions
-          </a>
-        )}
-      </section>
-      )}
 
-      {/* ------------------------- about · mission & vision · contact */}
-      <div className={"cw-info" + (org.mission || org.vision || access.isAdmin ? "" : " cw-info--nomv")}>
-        <section className="cw-card cw-about" id="about" aria-labelledby="cw-about">
-          <h2 id="cw-about" className="cw-about__title">
-            <Church aria-hidden="true" /> About {org.name}
-          </h2>
-          <div className={"cw-about__body" + (aboutImage ? "" : " cw-about__body--noimg")}>
-            {aboutImage && (
-              <span className="cw-about__img">
-                <img src={aboutImage} alt="" loading="lazy" />
-                {branding.canEdit && (
-                  <button type="button" className="cw-about__edit" onClick={() => setAboutEditor(true)} aria-label="Change the About image" title="Change the About image">
-                    <Pencil aria-hidden="true" />
-                  </button>
-                )}
-              </span>
-            )}
-            <div className="cw-about__text">
-              <p>{aboutOpen ? description : aboutShort || `${org.name} hasn't added a description yet.`}</p>
-              {aboutOpen && leaders.length > 0 && (
-                <ul className="cw-leaders" aria-label="Leadership">
-                  {leaders.slice(0, 6).map((l) => {
-                    const src = mediaUrl(l.user?.avatarUrl);
-                    return (
-                      <li key={l.id}>
-                        <span className="cw-leaders__avatar">{src ? <img src={src} alt="" /> : (l.user?.displayName ?? "?").slice(0, 1)}</span>
-                        <span>
-                          <strong>{l.user?.displayName}</strong>
-                          <small>{l.title || String(l.role).replace(/_/g, " ")}</small>
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {hasMore && (
-                <button type="button" className="cw-btn cw-btn--outline cw-btn--sm" onClick={() => setAboutOpen((v) => !v)} aria-expanded={aboutOpen}>
-                  {aboutOpen ? "Show less" : "Learn More"} <ArrowRight aria-hidden="true" />
-                </button>
-              )}
-              {!aboutImage && branding.canEdit && (
-                <button type="button" className="cw-btn cw-btn--outline cw-btn--sm" onClick={() => setAboutEditor(true)}>
-                  <ImageIcon aria-hidden="true" /> Add an About image
-                </button>
-              )}
-              {!description && adminHint("Add your description in Admin → Profile & Locations → About.")}
-            </div>
-          </div>
-        </section>
-
-        {(org.mission || org.vision || access.isAdmin) && (
-          <section className="cw-card cw-mv" id="mission" aria-labelledby="cw-mv">
-            <h2 id="cw-mv" className="cw-about__title">
-              <Target aria-hidden="true" /> Our Mission &amp; Vision
+        {/* ------------------------------------------------- visit us */}
+        {showLocations && (
+          <section className="cw-card cwh-visit" id="visit" aria-labelledby="cw-visit">
+            <h2 id="cw-visit">
+              <MapPin aria-hidden="true" /> Visit Us
             </h2>
-            {org.mission && (
-              <div className="cw-mv__item">
-                <UsersRound aria-hidden="true" />
-                <div>
-                  <h3>Our Mission</h3>
-                  <p>{org.mission}</p>
-                </div>
-              </div>
+            <PublicOrganizationOpeningStatus compact showLocation={false} />
+            <span className="cwh-visit__sep" aria-hidden="true" />
+            <div className="cwh-visit__loc">
+              <MapPin aria-hidden="true" />
+              <span>
+                {branches.length > 1 ? (
+                  <select className="cwh-visit__select" aria-label="Location" value={branchIdx} onChange={(e) => setBranchIdx(Number(e.target.value))}>
+                    {visitBranches.map((b, i) => (
+                      <option key={b.id ?? i} value={i}>
+                        {b.isMainLocation ? `${b.name || "Main Location"} (main)` : b.name || `Location ${i + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <strong>{main?.name && branches.length > 1 ? main.name : "Main Location"}</strong>
+                )}
+                <small>{visitAddress || "Address coming soon"}</small>
+              </span>
+            </div>
+            <PublicTemporaryClosureNotice />
+            {visitDirections && (
+              <a href={visitDirections} target="_blank" rel="noreferrer" className="cw-btn cw-btn--outline cwh-visit__dir">
+                <MapIcon aria-hidden="true" /> Get Directions
+              </a>
             )}
-            {org.vision && (
-              <div className="cw-mv__item">
-                <EyeIcon aria-hidden="true" />
-                <div>
-                  <h3>Our Vision</h3>
-                  <p>{org.vision}</p>
-                </div>
-              </div>
-            )}
-            {!org.mission && !org.vision && adminHint("Only you see this card: add your mission and vision in Admin → Profile & Locations → About.")}
           </section>
         )}
 
+        {/* ------------------------------------------------- contact */}
         <ContactChurchSection
           organizationId={org.id}
           organizationName={org.name}
@@ -1175,11 +977,11 @@ export default function ChurchWebsiteTemplate({
           imageUrl={contactImage}
           planVisitHref={profile.visitButton ? p("/visit") : null}
         />
-      </div>
+      </main>
 
       {/* --------------------------------------------------- footer */}
-      <footer className="cw-footer">
-        <div className="cw-footer__inner">
+      <footer className="cw-footer cwh-footer">
+        <div className="cw-footer__inner cwh-footer__inner">
           <div className="cw-footer__brand">
             <span className="cw-brand cw-brand--footer">
               <ChurchLogo logoUrl={org.logoUrl} className="cw-brand__logo" />
@@ -1196,7 +998,11 @@ export default function ChurchWebsiteTemplate({
             <a href="#top">Home</a>
             <a href="#about">About Us</a>
             {showEvents && <a href="#events">Events</a>}
-            {givingOn && <a href="#give">{profile.give.nav}</a>}
+            {givingOn && (
+              <button type="button" className="cwh-footer__link" onClick={openGive}>
+                {profile.give.nav}
+              </button>
+            )}
             <a href="#contact">Contact</a>
           </div>
 
@@ -1221,10 +1027,10 @@ export default function ChurchWebsiteTemplate({
 
           <div className="cw-footer__contact">
             <h3>Contact</h3>
-            {address && (
-              <span>
+            {showLocations && address && (
+              <a href={directions ?? "#visit"} target="_blank" rel="noreferrer">
                 <MapPin aria-hidden="true" /> {address}
-              </span>
+              </a>
             )}
             {phone && (
               <a href={`tel:${phone}`}>
@@ -1241,14 +1047,8 @@ export default function ChurchWebsiteTemplate({
                 <Church aria-hidden="true" /> {website.replace(/^https?:\/\//, "").replace(/\/$/, "")}
               </a>
             )}
+            {socials.length > 0 && <SocialIcons links={socials} className="cw-socials cwh-footer__social" />}
           </div>
-
-          {socials.length > 0 && (
-            <div className="cw-footer__social">
-              <h3>Connect With Us</h3>
-              <SocialIcons links={socials} />
-            </div>
-          )}
         </div>
 
         <div className="cw-footer__bottom">
@@ -1295,7 +1095,6 @@ export default function ChurchWebsiteTemplate({
       {qrOpen && givingOn && <GivingQrDialog organizationId={org.id} organizationName={org.name} onClose={() => setQrOpen(false)} />}
       {giveOpen && giving?.enabled && <GiveDialog organizationId={org.id} info={giving} initialHistory={giveHistory} initialFund={giveFund} signedIn={signedIn} signInHref={"/login?returnTo=" + encodeURIComponent(p("?give=1" + (giveFund ? "&fund=" + encodeURIComponent(giveFund) : "") + "#give"))} onClose={() => (setGiveOpen(false), setGiveFund(undefined))} />}
       {aboutEditor && <PageBrandingEditor organizationId={org.id} pageKey={ABOUT_KEY} pageLabel="About section image" icon={Church} initialTab="banner" onClose={() => setAboutEditor(false)} />}
-      <PublicVisitorButton organizationId={org.id} button={connect} placement="floating" />
     </div>
     </ScheduleContextProvider>
   );
