@@ -230,4 +230,19 @@ export const SS = {
   ACCOUNT_INSPECT: "services_support.accounts.inspect",
   ACCESS_GRANT: "services_support.access.grant",
   ACCESS_REVOKE: "services_support.access.revoke",
+  AVAILABILITY: "services_support.availability.manage",
+  APPOINTMENTS: "services_support.appointments.manage",
 } as const;
+
+/* ----------------------------------------------------------------- consent */
+
+/** Changing any wording below requires a new version (stored with each record). */
+export const CONSENT_VERSION = "2026-11-30";
+export const CONSENT_KEYS = ["accuracy", "processing", "contact", "terms"] as const;
+export const CONSENT_TEXT: Record<(typeof CONSENT_KEYS)[number] | "marketing", string> = {
+  accuracy: "I confirm that the information provided is accurate to the best of my knowledge.",
+  processing: "I authorize Fockis LLC to process the information provided for the purpose of evaluating and fulfilling my service request.",
+  contact: "I authorize Fockis LLC to contact me regarding this request.",
+  terms: "I acknowledge the Fockis Privacy Policy and applicable Service Terms.",
+  marketing: "I agree to receive updates, tips and offers from Fockis.",
+};

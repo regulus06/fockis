@@ -164,6 +164,7 @@ export const RolePermissions: Record<Role, Permission[]> = {
     Permission.SERVICES_SUPPORT_ACCOUNTS_SEARCH,
     Permission.SERVICES_SUPPORT_ASSIGN,
     Permission.SERVICES_SUPPORT_ESCALATE,
+    Permission.SERVICES_SUPPORT_APPOINTMENTS,
     // Inspecting accounts and granting / revoking specialist access stay
     // with Super Admins (or a custom role given them explicitly).
 

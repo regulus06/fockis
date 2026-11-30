@@ -28,7 +28,9 @@ import {
 } from "./ss.constants";
 import { ICONS, cleanPage, defaultPage } from "./ss.page";
 import { SsCasesService, fileOut, str } from "./ss-cases.service";
-import { oid, type Lean } from "./ss.schemas";
+import { SS_MODELS, oid, type Lean } from "./ss.schemas";
+import { METHOD_LABEL, localYmd } from "./ss-availability";
+import { whenText } from "./ss-booking.service";
 import { SsStore, fullName } from "./ss.store";
 
 const rx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -118,9 +120,23 @@ export class SsAdminService {
       C.find({ kind: "consultation", status: { $in: ["confirmed", "rescheduled", "requested"] } }).sort({ "consultation.startsAt": 1, createdAt: 1 }).limit(8).lean().exec(),
       C.find({ staffUnread: true, "messages.0": { $exists: true } }).sort({ lastActivityAt: -1 }).limit(8).lean().exec(),
     ]);
+    // Appointments (fockis_service_bookings), counted in the team's time zone.
+    const Bk = this.s.model(SS_MODELS.booking);
+    const tz = ((await this.s.model(SS_MODELS.availability)?.findOne({ _id: "main" }).select("timeZone").lean().exec()) as Lean | null)?.timeZone || "America/New_York";
+    const today = localYmd(new Date(), tz);
+    const [apptToday, apptUpcoming, apptPending] = Bk
+      ? await Promise.all([
+          Bk.countDocuments({ date: today, status: { $in: ["pending", "confirmed"] } }).then(Number),
+          Bk.countDocuments({ startsAt: { $gte: new Date() }, status: { $in: ["pending", "confirmed"] } }).then(Number),
+          Bk.countDocuments({ status: "pending" }).then(Number),
+        ])
+      : [0, 0, 0];
     return {
       range: { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) },
       stats: {
+        todaysAppointments: apptToday,
+        upcomingAppointments: apptUpcoming,
+        pendingAppointments: apptPending,
         serviceRequests: srTotal,
         newServiceRequests: srNew,
         openTickets: ticketsOpen,
@@ -241,7 +257,11 @@ export class SsAdminService {
     const linked = c.linkedCaseIds?.length ? ((await this.s.cases.find({ _id: { $in: c.linkedCaseIds } }).select("reference kind status title").lean().exec()) as Lean[]) : [];
     const requester = c.requesterUserId ? await this.s.userBrief(c.requesterUserId) : null;
     const emails = (await this.s.emails.find({ caseId: c._id }).select("template to status attempts lastError sentAt createdAt").sort({ createdAt: -1 }).limit(20).lean().exec()) as Lean[];
+    const bk = c.bookingId ? ((await this.s.model(SS_MODELS.booking)?.findOne({ _id: c.bookingId }).lean().exec()) as Lean | null) : null;
     return {
+      appointment: bk
+        ? { id: String(bk._id), date: bk.date, time: bk.time, endTime: bk.endTime, timeZone: bk.timeZone, when: whenText(bk.startsAt, bk.timeZone), method: bk.method, methodLabel: METHOD_LABEL[bk.method] ?? bk.method, status: bk.status, location: bk.location ?? "", needsReschedule: Boolean(bk.needsReschedule), cancelReason: bk.cancelReason ?? "" }
+        : null,
       ...this.row(c, names),
       statuses: STATUSES[c.kind as CaseKind].map((s) => ({ id: s, label: STATUS_LABEL[s] ?? s })),
       contact: c.contact,
@@ -387,6 +407,9 @@ export class SsAdminService {
       push.linkedCaseIds = other._id;
     }
     if (b?.consultation && c.kind === "consultation") {
+      // One booking system: with online booking on, times are set through Availability & Schedule.
+      const booking = ((await this.s.model(SS_MODELS.availability)?.findOne({ _id: "main" }).select("enabled").lean().exec()) as Lean | null)?.enabled === true;
+      if (booking && b.consultation.startsAt) throw new BadRequestException("Online booking is on: schedule this appointment from the Appointment panel so availability and double-booking rules apply.");
       const start = b.consultation.startsAt ? new Date(b.consultation.startsAt) : null;
       if (start && Number.isNaN(start.getTime())) throw new BadRequestException("Enter a valid appointment time.");
       const duration = Math.max(15, Math.min(240, Number(b.consultation.durationMinutes) || c.consultation?.durationMinutes || 30));

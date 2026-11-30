@@ -13,6 +13,9 @@ import { SupportAttachmentsService, type UploadedSupportFile } from "../support/
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_TYPES } from "../support/support.constants";
 import { CloudStorageService } from "../uploads/cloud-storage.service";
 import {
+  CONSENT_KEYS,
+  CONSENT_TEXT,
+  CONSENT_VERSION,
   AWAITING_CUSTOMER,
   CASE_KINDS,
   CONSULTATION_METHODS,
@@ -101,6 +104,35 @@ export function sanitizeUrl(v: unknown): string {
   } catch {
     return "";
   }
+}
+
+/**
+ * The consent record: the exact wording of every box, whether it was checked,
+ * the version and how it was given. Customers must check the four required
+ * boxes themselves (never pre-checked); marketing stays optional and separate.
+ */
+export function consentRecord(b: Lean, who: { staff?: boolean; userId?: string | null }) {
+  const raw = b?.consents && typeof b.consents === "object" ? (b.consents as Lean) : null;
+  const yes = (v: unknown) => v === true || v === "true";
+  if (!raw) {
+    // Staff registrations record the customer's contact permission only (their own authorization flow comes later).
+    if (!who.staff) throw new BadRequestException("Please check each required consent box.");
+    const contact = yes(b?.consent);
+    return { contact, at: contact ? new Date() : null, version: "", items: [], marketing: false, method: contact ? "staff_recorded" : "", recordedById: oid(who.userId), verifiedContact: "" };
+  }
+  const items = CONSENT_KEYS.map((key) => ({ key, text: CONSENT_TEXT[key], accepted: yes(raw[key]) }));
+  if (!who.staff && items.some((i) => !i.accepted)) throw new BadRequestException("Please check each required consent box.");
+  const any = items.some((i) => i.accepted);
+  return {
+    contact: yes(raw.contact),
+    at: any ? new Date() : null,
+    version: CONSENT_VERSION,
+    items,
+    marketing: yes(raw.marketing),
+    method: who.staff ? "staff_recorded" : "online_form",
+    recordedById: who.staff ? oid(who.userId) : null,
+    verifiedContact: "",
+  };
 }
 
 export interface Who {
@@ -237,9 +269,7 @@ export class SsCasesService {
       if (doc.title.length < 2) throw new BadRequestException("Enter a subject.");
       if (doc.description.length < 5) throw new BadRequestException("Write your message.");
     }
-    const consent = b?.consent === true || b?.consent === "true";
-    if (!who.staff && !consent) throw new BadRequestException("Please agree to be contacted about your request.");
-    doc.consent = { contact: consent, at: consent ? new Date() : null };
+    doc.consent = consentRecord(b, who);
     return doc;
   }
 

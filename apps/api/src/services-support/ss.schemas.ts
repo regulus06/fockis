@@ -224,7 +224,19 @@ export const SsCaseSchema = new Schema(
     assignedAt: { type: Date, default: null },
     followUpAt: { type: Date, default: null, index: true },
     followUpNotifiedAt: { type: Date, default: null },
-    consent: { contact: { type: Boolean, default: false }, at: { type: Date, default: null } },
+    consent: {
+      contact: { type: Boolean, default: false },
+      at: { type: Date, default: null },
+      /** The exact wording accepted, its version and how it was given. */
+      version: { type: String, default: "" },
+      items: { type: [new Schema({ key: String, text: String, accepted: Boolean }, { _id: false })], default: [] },
+      marketing: { type: Boolean, default: false },
+      method: { type: String, default: "" },
+      recordedById: { type: OID, default: null },
+      verifiedContact: { type: String, default: "" },
+    },
+    /** The current appointment (fockis_service_bookings). */
+    bookingId: { type: OID, default: null },
     visit: { date: { type: String, default: "" }, location: { type: String, default: "" } },
     linkedCaseIds: { type: [OID], default: [] },
     resolution: { type: String, default: "" },
@@ -256,7 +268,19 @@ export const SsCustomerSchema = new Schema(
     source: { type: String, default: "admin_registration" },
     representativeId: { type: OID, default: null, index: true },
     followUpAt: { type: Date, default: null, index: true },
-    consent: { contact: { type: Boolean, default: false }, at: { type: Date, default: null } },
+    consent: {
+      contact: { type: Boolean, default: false },
+      at: { type: Date, default: null },
+      /** The exact wording accepted, its version and how it was given. */
+      version: { type: String, default: "" },
+      items: { type: [new Schema({ key: String, text: String, accepted: Boolean }, { _id: false })], default: [] },
+      marketing: { type: Boolean, default: false },
+      method: { type: String, default: "" },
+      recordedById: { type: OID, default: null },
+      verifiedContact: { type: String, default: "" },
+    },
+    /** The current appointment (fockis_service_bookings). */
+    bookingId: { type: OID, default: null },
     needs: { type: String, default: "" },
     serviceIds: { type: [OID], default: [] },
     visits: {
@@ -393,6 +417,106 @@ export const SsAccessGrantSchema = new Schema(
   { timestamps: true, collection: "fockis_service_access_grants" },
 );
 
+/* ------------------------------------------------ appointments & availability */
+
+const PeriodS = new Schema({ open: { type: String, required: true }, close: { type: String, required: true } }, { _id: false });
+
+/** One document ("main"): the team's booking rules, set by administrators. */
+export const SsAvailabilitySchema = new Schema(
+  {
+    _id: { type: String },
+    enabled: { type: Boolean, default: false },
+    mode: { type: String, enum: ["weekly", "manual"], default: "weekly" },
+    timeZone: { type: String, default: "America/New_York" },
+    weekly: { type: [new Schema({ day: { type: Number, min: 0, max: 6 }, periods: { type: [PeriodS], default: [] } }, { _id: false })], default: [] },
+    defaultHours: { type: [PeriodS], default: [] },
+    slotMinutes: { type: Number, default: 60 },
+    bufferMinutes: { type: Number, default: 0 },
+    capacity: { type: Number, default: 1 },
+    maxPerDay: { type: Number, default: 0 },
+    minNoticeMinutes: { type: Number, default: 120 },
+    maxAdvanceDays: { type: Number, default: 60 },
+    holdMinutes: { type: Number, default: 10 },
+    autoConfirm: { type: Boolean, default: false },
+    methods: { type: [String], default: [] },
+    cancelHours: { type: Number, default: 24 },
+    rescheduleHours: { type: Number, default: 24 },
+    reminders: { type: [Number], default: [] },
+    location: { type: String, default: "" },
+    phone: { type: String, default: "" },
+    instructions: { type: String, default: "" },
+    closure: {
+      mode: { type: String, default: "" },
+      message: { type: String, default: "" },
+      reopenAt: { type: Date, default: null },
+      since: { type: Date, default: null },
+      byId: { type: OID, default: null },
+    },
+    updatedById: { type: OID, default: null },
+  },
+  { timestamps: true, collection: "fockis_service_availability", _id: false },
+);
+
+/** A date that differs from the weekly rules (activated, deactivated, custom hours, blocked hours, disabled slots). */
+export const SsAvailabilityDaySchema = new Schema(
+  {
+    date: { type: String, required: true, unique: true },
+    state: { type: String, enum: ["", "open", "closed"], default: "" },
+    custom: { type: Boolean, default: false },
+    periods: { type: [PeriodS], default: [] },
+    blocked: { type: [PeriodS], default: [] },
+    disabledSlots: { type: [String], default: [] },
+    capacity: { type: Number, default: null },
+    note: { type: String, default: "" },
+    byId: { type: OID, default: null },
+  },
+  { timestamps: true, collection: "fockis_service_availability_days" },
+);
+
+/** Appointments (and the short holds taken while a customer finishes a form). */
+export const SsBookingSchema = new Schema(
+  {
+    slotKey: { type: String, required: true },
+    date: { type: String, required: true },
+    time: { type: String, required: true },
+    endTime: { type: String, required: true },
+    startsAt: { type: Date, required: true },
+    endsAt: { type: Date, required: true },
+    timeZone: { type: String, required: true },
+    method: { type: String, default: "phone" },
+    status: { type: String, enum: ["hold", "pending", "confirmed", "cancelled", "completed", "no_show", "expired"], required: true },
+    /** Counters of the slot and the day are held while true. */
+    counted: { type: Boolean, default: false },
+    holdExpiresAt: { type: Date, default: null },
+    holdHash: { type: String, default: null },
+    ipHash: { type: String, default: "" },
+    caseId: { type: OID, default: null },
+    reference: { type: String, default: "" },
+    title: { type: String, default: "" },
+    customer: { name: { type: String, default: "" }, email: { type: String, default: "" } },
+    requesterUserId: { type: OID, default: null },
+    staffId: { type: OID, default: null },
+    location: { type: String, default: "" },
+    needsReschedule: { type: Boolean, default: false },
+    cancelReason: { type: String, default: "" },
+    remindersSent: { type: [Number], default: [] },
+    history: {
+      type: [new Schema({ action: String, byId: { type: OID, default: null }, byName: { type: String, default: "" }, note: { type: String, default: "" }, at: { type: Date, default: () => new Date() } }, { _id: false })],
+      default: [],
+    },
+  },
+  { timestamps: true, collection: "fockis_service_bookings" },
+);
+SsBookingSchema.index({ slotKey: 1, status: 1 });
+SsBookingSchema.index({ date: 1, status: 1 });
+SsBookingSchema.index({ status: 1, holdExpiresAt: 1 });
+SsBookingSchema.index({ status: 1, startsAt: 1 });
+SsBookingSchema.index({ caseId: 1 });
+SsBookingSchema.index({ holdHash: 1 }, { unique: true, partialFilterExpression: { holdHash: { $type: "string" } } });
+
+/** Atomic counters per slot ("2026-12-10T10:00") and per day ("day:2026-12-10"). */
+export const SsSlotCounterSchema = new Schema({ _id: { type: String }, count: { type: Number, default: 0 } }, { collection: "fockis_service_slot_counters", _id: false });
+
 export const SS_MODELS = {
   case: "FockisServiceCase",
   customer: "FockisServiceCustomer",
@@ -403,6 +527,10 @@ export const SS_MODELS = {
   email: "FockisServiceEmailLog",
   track: "FockisServiceTrackCode",
   grant: "FockisServiceAccessGrant",
+  availability: "FockisServiceAvailability",
+  availabilityDay: "FockisServiceAvailabilityDay",
+  booking: "FockisServiceBooking",
+  slotCounter: "FockisServiceSlotCounter",
 } as const;
 
 export const SS_SCHEMAS = [
@@ -415,6 +543,10 @@ export const SS_SCHEMAS = [
   { name: SS_MODELS.email, schema: SsEmailLogSchema },
   { name: SS_MODELS.track, schema: SsTrackCodeSchema },
   { name: SS_MODELS.grant, schema: SsAccessGrantSchema },
+  { name: SS_MODELS.availability, schema: SsAvailabilitySchema },
+  { name: SS_MODELS.availabilityDay, schema: SsAvailabilityDaySchema },
+  { name: SS_MODELS.booking, schema: SsBookingSchema },
+  { name: SS_MODELS.slotCounter, schema: SsSlotCounterSchema },
 ];
 
 export const oid = (v: unknown): Types.ObjectId | null => (Types.ObjectId.isValid(String(v ?? "")) && String(v).length === 24 ? new Types.ObjectId(String(v)) : null);

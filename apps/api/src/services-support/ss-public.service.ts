@@ -13,9 +13,13 @@ import { Types } from "mongoose";
 import { hasPermission, type Actor } from "../reports/utils/actor";
 import type { UploadedSupportFile } from "../support/services/support-attachments.service";
 import { AWAITING_CUSTOMER, CASE_KINDS, FINAL_STATUSES, SS, STATUS_LABEL, type CaseKind } from "./ss.constants";
+import { SsBookingService } from "./ss-booking.service";
 import { SsCasesService, str, type Who } from "./ss-cases.service";
 import { oid, type Lean } from "./ss.schemas";
 import { SsStore, sha, sign, verify } from "./ss.store";
+
+/** Appointment method → the consultation method stored on the request. */
+const CONSULTATION_METHOD: Record<string, string> = { phone: "telephone", video: "fockis_meeting", in_person: "in_person", organization_visit: "in_person", business_visit: "in_person", remote: "online" };
 
 const rx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -24,7 +28,13 @@ export class SsPublicService {
   constructor(
     private readonly s: SsStore,
     private readonly cases: SsCasesService,
+    private readonly booking: SsBookingService,
   ) {}
+
+  /** The customer's view of a request, with its appointment. */
+  private async view(c: Lean) {
+    return { ...this.cases.customerView(c), appointment: await this.booking.customerView(c) };
+  }
 
   /* ================================================================= page */
 
@@ -111,8 +121,31 @@ export class SsPublicService {
     if (!(CASE_KINDS as readonly string[]).includes(kind)) throw new BadRequestException("Unknown form.");
     // Honeypot: a filled hidden field means an automated submission.
     if (str(body?.website_confirm, 100)) throw new BadRequestException("Your request could not be submitted.");
-    const { c, duplicate } = await this.cases.create(kind as CaseKind, body, { ...who, staff: false }, files);
+    // Appointment: the held time is re-checked against the current rules right before saving.
+    const holdToken = typeof body?.holdToken === "string" ? body.holdToken : "";
+    const settings = await this.booking.settings();
+    if (kind === "consultation" && settings.enabled && !holdToken) throw new BadRequestException("Choose an available date and time for the consultation.");
+    let form = body;
+    let hold: Lean | null = null;
+    if (holdToken && (kind === "consultation" || kind === "service_request")) {
+      hold = await this.booking.checkHold(holdToken);
+      if (kind === "consultation") form = { ...body, preferredDate: hold.date, preferredTime: hold.time, timeZone: hold.timeZone, method: CONSULTATION_METHOD[hold.method] ?? "other" };
+    }
+    const { c, duplicate } = await this.cases.create(kind as CaseKind, form, { ...who, staff: false }, files);
+    let appointment: Lean | null = null;
+    let appointmentError = "";
+    if (hold && !duplicate) {
+      try {
+        await this.booking.attachHold(holdToken, c);
+        appointment = await this.booking.customerView((await this.s.cases.findOne({ _id: c._id }).lean().exec()) as Lean);
+      } catch (e: any) {
+        appointmentError = e?.message ?? "The appointment could not be saved. The team will contact you to schedule it.";
+      }
+    } else if (hold) await this.booking.releaseHold(holdToken);
+    else if (duplicate) appointment = await this.booking.customerView(c);
     return {
+      appointment,
+      appointmentError,
       id: String(c._id),
       reference: c.reference,
       kind: c.kind,
@@ -172,19 +205,19 @@ export class SsPublicService {
   async tracked(token: unknown) {
     const c = await this.cases.byTrackToken(verify(token));
     await this.s.cases.updateOne({ _id: c._id }, { $set: { customerUnread: false } }).exec();
-    return this.cases.customerView(c);
+    return this.view(c);
   }
 
   async trackedReply(token: unknown, body: Lean, files: UploadedSupportFile[]) {
     const c = await this.cases.byTrackToken(verify(token));
     await this.cases.customerReply(c, body?.body, files, { userId: null });
-    return this.cases.customerView((await this.s.cases.findById(c._id).lean().exec()) as Lean);
+    return this.view((await this.s.cases.findById(c._id).lean().exec()) as Lean);
   }
 
   async trackedAction(token: unknown, action: string, body: Lean) {
     const c = await this.cases.byTrackToken(verify(token));
-    await this.cases.customerAction(c, action, body, { userId: null });
-    return this.cases.customerView((await this.s.cases.findById(c._id).lean().exec()) as Lean);
+    await this.act(c, action, body, null);
+    return this.view((await this.s.cases.findById(c._id).lean().exec()) as Lean);
   }
 
   async trackedFile(token: unknown, key: string) {
@@ -217,19 +250,29 @@ export class SsPublicService {
   async mineOne(userId: string, id: string) {
     const c = await this.cases.ownCase(id, userId);
     await this.s.cases.updateOne({ _id: c._id }, { $set: { customerUnread: false } }).exec();
-    return this.cases.customerView(c);
+    return this.view(c);
   }
 
   async mineReply(userId: string, id: string, body: Lean, files: UploadedSupportFile[]) {
     const c = await this.cases.ownCase(id, userId);
     await this.cases.customerReply(c, body?.body, files, { userId });
-    return this.cases.customerView((await this.s.cases.findById(c._id).lean().exec()) as Lean);
+    return this.view((await this.s.cases.findById(c._id).lean().exec()) as Lean);
   }
 
   async mineAction(userId: string, id: string, action: string, body: Lean) {
     const c = await this.cases.ownCase(id, userId);
-    await this.cases.customerAction(c, action, body, { userId });
-    return this.cases.customerView((await this.s.cases.findById(c._id).lean().exec()) as Lean);
+    await this.act(c, action, body, userId);
+    return this.view((await this.s.cases.findById(c._id).lean().exec()) as Lean);
+  }
+
+  /** Request actions, and appointment actions (cancel, reschedule, book a time). */
+  private async act(c: Lean, action: string, body: Lean, userId: string | null) {
+    if (action === "cancel_appointment" || action === "reschedule_appointment") return this.booking.customerAction(c, action, body);
+    if (action === "book_appointment") {
+      if (["cancelled", "closed", "completed", "resolved"].includes(c.status)) throw new BadRequestException("This request is closed.");
+      return this.booking.customerBook(c, String(body?.holdToken ?? ""));
+    }
+    return this.cases.customerAction(c, action, body, { userId });
   }
 
   async mineFile(userId: string, id: string, key: string) {

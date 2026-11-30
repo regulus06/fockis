@@ -221,8 +221,8 @@ export class SsStore implements OnModuleInit, OnModuleDestroy {
    * notification, escalated rather than duplicated. Falls back to the
    * regular notification center when the admin notifications module is absent.
    */
-  async alertTeam(c: Lean, a: { title: string; message: string; priority: "low" | "medium" | "high" | "critical"; perms?: string[]; users?: string[]; type?: string; group?: string }) {
-    const link = `/admin/services-support/cases/${String(c._id)}`;
+  async alertTeam(c: Lean, a: { title: string; message: string; priority: "low" | "medium" | "high" | "critical"; perms?: string[]; users?: string[]; type?: string; group?: string; link?: string }) {
+    const link = a.link ?? (c._id ? `/admin/services-support/cases/${String(c._id)}` : "/admin/services-support/appointments");
     if (this.events && !a.users) {
       this.events.emit(ADMIN_NOTIFICATION_EVENT, {
         type: a.type ?? "services_support.case",
@@ -427,7 +427,7 @@ export class SsStore implements OnModuleInit, OnModuleDestroy {
       return this.email(c, "consultation_received", c.contact.email, "Your Fockis Consultation Request — " + c.reference, [
         `Dear ${name},`,
         "Thank you for requesting a consultation with the Fockis team.",
-        `We received your preferred time (${c.consultation?.preferredDate ?? ""} ${c.consultation?.preferredTime ?? ""} ${c.consultation?.timeZone ?? ""}). A team member will confirm the appointment with you.`,
+        `We received your requested time (${c.consultation?.preferredDate ?? ""} ${c.consultation?.preferredTime ?? ""} ${c.consultation?.timeZone ?? ""}). You will receive a separate message once the appointment is confirmed.`,
         `Reference: ${c.reference}`,
         "Best regards,",
         "Fockis Professional Services — Fockis LLC",

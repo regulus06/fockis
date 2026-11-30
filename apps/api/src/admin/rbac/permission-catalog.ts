@@ -862,6 +862,18 @@ export const ADMIN_PERMISSION_CATALOG: AdminPermissionDefinition[] = [
     description: "End a specialist's temporary access immediately.",
     module: "services_support",
   },
+  {
+    key: "services_support.availability.manage",
+    label: "Manage Availability & Schedule",
+    description: "Set weekly hours, activate or deactivate dates and time slots, booking rules and temporary closures.",
+    module: "services_support",
+  },
+  {
+    key: "services_support.appointments.manage",
+    label: "Manage Appointments",
+    description: "Schedule, confirm, reschedule, assign and cancel customer appointments.",
+    module: "services_support",
+  },
 
   // ============================================================
   // MAPS

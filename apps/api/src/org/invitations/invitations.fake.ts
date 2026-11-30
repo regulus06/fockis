@@ -161,6 +161,8 @@ export function fakeModel(unique: string[][] = []) {
           doc = { createdAt: new Date() } as Doc;
           for (const [k, v] of Object.entries(f)) if (typeof v !== 'object' || v instanceof Types.ObjectId) setPath(doc, k, v);
           if (!('_id' in doc)) doc._id = new Types.ObjectId();
+          // Like MongoDB: an upsert whose filter missed an existing _id collides.
+          else if (rows.some((r) => same(r._id, doc!._id))) throw Object.assign(new Error('dup'), { code: 11000 });
           rows.push(doc);
         }
         if (!doc) return null;

@@ -8,12 +8,16 @@ import { Types } from "mongoose";
 
 import { fakeModel } from "../org/invitations/invitations.fake";
 import { SsAdminService } from "./ss-admin.service";
+import { SsBookingService } from "./ss-booking.service";
 import { SsCasesService, sanitizeUrl } from "./ss-cases.service";
 import { SsPublicService } from "./ss-public.service";
 import { cleanPage, defaultPage } from "./ss.page";
+import { SS_MODELS } from "./ss.schemas";
 import { SsStore } from "./ss.store";
 
 const rows = (m: unknown): any[] => (m as { rows: any[] }).rows;
+/** The four required consent boxes, checked by the customer. */
+const OK = { accuracy: true, processing: true, contact: true, terms: true };
 const STAFF = new Types.ObjectId().toHexString();
 const ORG_ADMIN = new Types.ObjectId().toHexString();
 const CUSTOMER = new Types.ObjectId().toHexString();
@@ -23,7 +27,16 @@ const staff = { id: STAFF, role: "admin", permissions: ALL };
 const orgAdmin = { id: ORG_ADMIN, role: "user", permissions: [] };
 
 async function setup(mailOk = true) {
-  const models: Record<string, any> = { User: fakeModel(), HelpArticle: fakeModel([["slug"]]), AdminRole: fakeModel(), AuditLog: fakeModel() };
+  const models: Record<string, any> = {
+    User: fakeModel(),
+    HelpArticle: fakeModel([["slug"]]),
+    AdminRole: fakeModel(),
+    AuditLog: fakeModel(),
+    [SS_MODELS.availability]: fakeModel(),
+    [SS_MODELS.availabilityDay]: fakeModel([["date"]]),
+    [SS_MODELS.booking]: fakeModel([["holdHash"]]),
+    [SS_MODELS.slotCounter]: fakeModel(),
+  };
   models.User.rows.push({ _id: new Types.ObjectId(STAFF), firstName: "Rose", lastName: "Agent", role: "admin", isActive: true }, { _id: new Types.ObjectId(CUSTOMER), firstName: "Jean", lastName: "Pierre", email: "jean@example.org" });
   const notified: any[] = [];
   const mails: any[] = [];
@@ -54,7 +67,7 @@ async function setup(mailOk = true) {
     },
   };
   const cases = new SsCasesService(store, {} as any, files as any);
-  const pub = new SsPublicService(store, cases);
+  const pub = new SsPublicService(store, cases, new SsBookingService(store));
   const admin = new SsAdminService(store, cases);
   await store.seed();
   return { store, cases, pub, admin, models, notified, mails, mailer };
@@ -70,7 +83,7 @@ const serviceForm = (store: SsStore, over: Record<string, any> = {}) =>
     name: "Église de Ouanaminthe",
     serviceIds: (store.services as any).rows.slice(0, 2).map((x: any) => String(x._id)),
     description: "We need a website and Smart Check-in for Sunday services.",
-    consent: true,
+    consents: OK,
     ...over,
   } as Record<string, any>);
 
@@ -155,8 +168,8 @@ describe("service requests and tickets", () => {
 
   it("requires consent and valid input", async () => {
     const t = await setup();
-    await expect(t.pub.submit("service_request", serviceForm(t.store, { consent: false }), [], { userId: null })).rejects.toBeInstanceOf(BadRequestException);
-    await expect(t.pub.submit("ticket", { firstName: "A", email: "bad", subject: "x", description: "y", consent: true }, [], { userId: null })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(t.pub.submit("service_request", serviceForm(t.store, { consents: { ...OK, terms: false } }), [], { userId: null })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(t.pub.submit("ticket", { firstName: "A", email: "bad", subject: "x", description: "y", consents: OK }, [], { userId: null })).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it("a ticket is FK-ST-…, keeps the affected organization as a reference only, and strips secrets from the page address", async () => {
@@ -164,7 +177,7 @@ describe("service requests and tickets", () => {
     const orgId = new Types.ObjectId().toHexString();
     const r = await t.pub.submit(
       "ticket",
-      { firstName: "Jean", email: "jean@example.org", subject: "Our page does not load", description: "The church page shows a blank screen.", platform: "church_pages", category: "page_not_loading", pageUrl: "https://fockis.com/organizations/1?token=abc&tab=info", affectedEntityType: "organization", affectedEntityId: orgId, urgency: "urgent", consent: true },
+      { firstName: "Jean", email: "jean@example.org", subject: "Our page does not load", description: "The church page shows a blank screen.", platform: "church_pages", category: "page_not_loading", pageUrl: "https://fockis.com/organizations/1?token=abc&tab=info", affectedEntityType: "organization", affectedEntityId: orgId, urgency: "urgent", consents: OK },
       [],
       { userId: CUSTOMER },
     );
@@ -180,7 +193,7 @@ describe("service requests and tickets", () => {
 
   it("an email failure never undoes the request; it is retried", async () => {
     const t = await setup(false);
-    const r = await t.pub.submit("contact", { firstName: "Ana", email: "ana@example.org", subject: "Hello", message: "A question about Fockis.", consent: true }, [], { userId: null });
+    const r = await t.pub.submit("contact", { firstName: "Ana", email: "ana@example.org", subject: "Hello", message: "A question about Fockis.", consents: OK }, [], { userId: null });
     expect(r.reference).toBe("FK-CI-000001");
     const log = rows(t.store.emails)[0];
     expect(log).toMatchObject({ status: "pending", attempts: 1 });
@@ -219,7 +232,7 @@ describe("tracking and conversation", () => {
 
   it("a signed-in customer sees only their own requests; a resolved ticket can be reopened", async () => {
     const t = await setup();
-    const r = await t.pub.submit("ticket", { firstName: "Jean", email: "jean@example.org", subject: "Cannot upload photos", description: "Uploads fail with an error.", consent: true }, [], { userId: CUSTOMER });
+    const r = await t.pub.submit("ticket", { firstName: "Jean", email: "jean@example.org", subject: "Cannot upload photos", description: "Uploads fail with an error.", consents: OK }, [], { userId: CUSTOMER });
     expect((await t.pub.mine(CUSTOMER, {})).items).toHaveLength(1);
     expect((await t.pub.mine(ORG_ADMIN, {})).items).toHaveLength(0);
     await expect(t.pub.mineOne(ORG_ADMIN, r.id)).rejects.toThrow();
@@ -248,8 +261,8 @@ describe("staff registration and consultations", () => {
   it("prevents double-booking the same representative", async () => {
     const t = await setup();
     const day = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
-    const a = await t.pub.submit("consultation", { firstName: "A", email: "a@example.org", description: "Website plans", preferredDate: day, preferredTime: "10:00", timeZone: "America/New_York", method: "online", consent: true }, [], { userId: null });
-    const b = await t.pub.submit("consultation", { firstName: "B", email: "b@example.org", description: "Store setup", preferredDate: day, preferredTime: "10:00", timeZone: "America/New_York", method: "telephone", consent: true }, [], { userId: null });
+    const a = await t.pub.submit("consultation", { firstName: "A", email: "a@example.org", description: "Website plans", preferredDate: day, preferredTime: "10:00", timeZone: "America/New_York", method: "online", consents: OK }, [], { userId: null });
+    const b = await t.pub.submit("consultation", { firstName: "B", email: "b@example.org", description: "Store setup", preferredDate: day, preferredTime: "10:00", timeZone: "America/New_York", method: "telephone", consents: OK }, [], { userId: null });
     const start = `${day}T15:00:00.000Z`;
     await t.admin.update(staff, a.id, { assignedTo: STAFF, consultation: { startsAt: start, durationMinutes: 30 } });
     await expect(t.admin.update(staff, b.id, { assignedTo: STAFF, consultation: { startsAt: `${day}T15:15:00.000Z`, durationMinutes: 30 } })).rejects.toBeInstanceOf(BadRequestException);

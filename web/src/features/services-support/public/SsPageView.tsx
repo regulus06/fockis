@@ -11,6 +11,7 @@ import { ArrowRight, ChevronDown, ChevronRight, Headset, Pencil, Search, Setting
 
 import type { Cfg, SsFaq, SsService } from "../ssApi";
 import { FockisMark, SsIcon } from "../ssIcons";
+import { AvailabilityStrip } from "./SsBooking";
 import "./ssPublic.scss";
 
 export interface ViewProps {
@@ -244,6 +245,7 @@ function Section({ s, props }: { s: Cfg; props: ViewProps }) {
   switch (s.type) {
     case "hero":
       return (
+        <>
         <section className="ss-hero" style={{ minHeight: s.height, background: `linear-gradient(100deg, ${s.gradientFrom} 0%, ${s.gradientTo} 100%)` }} aria-label="Welcome">
           {s.backgroundUrl && <div className="ss-hero__bg" style={{ backgroundImage: `url("${s.backgroundUrl}")` }} aria-hidden="true" />}
           {s.curves && (
@@ -266,6 +268,9 @@ function Section({ s, props }: { s: Cfg; props: ViewProps }) {
             {s.imagePosition !== "hidden" && s.imageUrl && <img className="ss-hero__img" src={s.imageUrl} alt={s.imageAlt || ""} loading="eager" />}
           </div>
         </section>
+        {/* Live availability from the administrators' settings (hidden while online booking is off). */}
+        {!ed && <AvailabilityStrip />}
+        </>
       );
     case "primary_cards":
       return (

@@ -327,6 +327,8 @@ export enum Permission {
   SERVICES_SUPPORT_ACCOUNT_INSPECT = "services_support.accounts.inspect",
   SERVICES_SUPPORT_ACCESS_GRANT = "services_support.access.grant",
   SERVICES_SUPPORT_ACCESS_REVOKE = "services_support.access.revoke",
+  SERVICES_SUPPORT_AVAILABILITY = "services_support.availability.manage",
+  SERVICES_SUPPORT_APPOINTMENTS = "services_support.appointments.manage",
 
   // ========================================================================
   // MAPS — Smart Address verification

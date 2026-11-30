@@ -22,6 +22,7 @@ import { actorId, hasPermission, type Actor } from "../reports/utils/actor";
 import { SupportAttachmentsService, type UploadedSupportFile } from "../support/services/support-attachments.service";
 import { ATTACHMENT_MAX_BYTES, HELP_IMAGE_MAX_BYTES } from "../support/support.constants";
 import { SsAdminService } from "./ss-admin.service";
+import { SsBookingService } from "./ss-booking.service";
 import { SsDeskService, type ReqInfo } from "./ss-desk.service";
 import { SsPublicService } from "./ss-public.service";
 
@@ -530,5 +531,108 @@ export class SsDeskController {
   @Permissions(P.SERVICES_SUPPORT_VIEW)
   mine(@Req() req: Request) {
     return this.desk.myAccess(actorOf(req)!);
+  }
+}
+
+/**
+ * Appointments — public availability, calendar, slots and short holds.
+ * Customers only ever see free / not free, never other people's bookings.
+ */
+@Controller("services-support/availability")
+export class SsBookingPublicController {
+  constructor(private readonly booking: SsBookingService) {}
+
+  @Public()
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get()
+  status() {
+    return this.booking.publicStatus();
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get("calendar")
+  calendar(@Query("month") month: string) {
+    return this.booking.calendar(month);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get("slots")
+  slots(@Query("date") date: string) {
+    return this.booking.slots(date);
+  }
+
+  @Public()
+  @UseGuards(OptionalJwtAuthGuard)
+  @Throttle({ default: { limit: 20, ttl: 10 * 60_000 } })
+  @Post("hold")
+  hold(@Body() b: Body_, @Req() req: Request) {
+    const a = actorOf(req);
+    return this.booking.hold(b, req.ip ?? null, a ? actorId(a) : null);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 10 * 60_000 } })
+  @Post("release")
+  release(@Body() b: Body_) {
+    return this.booking.releaseHold(b?.holdToken);
+  }
+}
+
+/** Availability & Schedule and Appointments in the Admin Center (permissions checked in the service). */
+@Controller("admin/services-support")
+@UseGuards(RbacGuard)
+export class SsBookingAdminController {
+  constructor(private readonly booking: SsBookingService) {}
+
+  @Get("availability")
+  settings(@Req() req: Request) {
+    return this.booking.adminSettings(actorOf(req));
+  }
+
+  @Patch("availability")
+  save(@Req() req: Request, @Body() b: Body_) {
+    return this.booking.saveSettings(actorOf(req), b);
+  }
+
+  @Post("availability/closure")
+  closure(@Req() req: Request, @Body() b: Body_) {
+    return this.booking.setClosure(actorOf(req), b);
+  }
+
+  @Get("availability/month")
+  month(@Req() req: Request, @Query("month") month: string) {
+    return this.booking.adminMonth(actorOf(req), month);
+  }
+
+  @Get("availability/day")
+  day(@Req() req: Request, @Query("date") date: string) {
+    return this.booking.adminDay(actorOf(req), date);
+  }
+
+  @Post("availability/days")
+  days(@Req() req: Request, @Body() b: Body_) {
+    return this.booking.changeDays(actorOf(req), b);
+  }
+
+  @Post("availability/copy-week")
+  copyWeek(@Req() req: Request, @Body() b: Body_) {
+    return this.booking.copyWeek(actorOf(req), b);
+  }
+
+  @Get("appointments")
+  list(@Req() req: Request, @Query() q: Body_) {
+    return this.booking.list(actorOf(req), q);
+  }
+
+  @Post("appointments/:id/:action")
+  act(@Req() req: Request, @Param("id") id: string, @Param("action") action: string, @Body() b: Body_) {
+    return this.booking.action(actorOf(req), id, action, b);
+  }
+
+  @Post("cases/:id/appointment")
+  book(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
+    return this.booking.bookForCase(actorOf(req), id, b);
   }
 }

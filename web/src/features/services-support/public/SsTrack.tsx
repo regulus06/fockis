@@ -11,6 +11,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { AlertTriangle, CheckCircle2, ClipboardList, Loader2, Paperclip, RotateCcw, Send, Star, XCircle } from "lucide-react";
 
 import { KIND_LABEL, errText, ssApi, type CustomerCase, type MineList } from "../ssApi";
+import { AppointmentCard, useAvailability } from "./SsBooking";
 import { SsShell } from "./SsPublicPages";
 
 /* ---------------------------------------------------------- case view */
@@ -24,6 +25,10 @@ function CaseView({ c, onReply, onAction, onFile }: { c: CustomerCase; onReply: 
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
   const ref = useRef<HTMLInputElement>(null);
+  const avail = useAvailability();
+  useEffect(() => {
+    if (window.location.hash === "#appointment") document.getElementById("appointment")?.scrollIntoView({ behavior: "smooth" });
+  }, []);
   const run = async (key: string, f: () => Promise<void>) => {
     setBusy(key);
     setErr("");
@@ -53,7 +58,12 @@ function CaseView({ c, onReply, onAction, onFile }: { c: CustomerCase; onReply: 
           <AlertTriangle aria-hidden="true" /> The Fockis team is waiting for information from you. Reply below.
         </p>
       )}
-      {c.consultation?.startsAt && (
+      {c.appointment && (
+        <div id="appointment">
+          <AppointmentCard a={c.appointment} onAction={onAction} methods={avail?.methods} />
+        </div>
+      )}
+      {!c.appointment && c.consultation?.startsAt && (
         <p className="ss-note">
           <CheckCircle2 aria-hidden="true" /> Appointment: {new Date(c.consultation.startsAt).toLocaleString()} ({c.consultation.durationMinutes} min){c.consultation.meetingLink ? " · " : ""}
           {c.consultation.meetingLink && (

@@ -361,10 +361,10 @@ describe("delegated specialist access", () => {
     expect((t.store.grants as any).rows).toHaveLength(1);
 
     const short = (await t.desk.grantAccess(superAdmin, r.id, grant, yes)).items.find((x: any) => x.status === "active");
-    (t.store.grants as any).rows.find((x: any) => String(x._id) === short.id).expiresAt = new Date(Date.now() - 1000);
+    (t.store.grants as any).rows.find((x: any) => String(x._id) === short!.id).expiresAt = new Date(Date.now() - 1000);
     expect(await t.desk.can(SPECIALIST, r.id, "view_page")).toBe(false);
     await t.store.expireGrants(new Date());
-    expect((t.store.grants as any).rows.find((x: any) => String(x._id) === short.id).status).toBe("expired");
+    expect((t.store.grants as any).rows.find((x: any) => String(x._id) === short!.id).status).toBe("expired");
   });
 
   it("drafts never activate access", async () => {

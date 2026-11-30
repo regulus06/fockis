@@ -50,7 +50,82 @@ export interface SearchResult {
   to: string;
   topic?: string;
 }
+/* ------------------------------------------------------------ appointments */
+
+export interface Availability {
+  state: "available_now" | "closes_soon" | "opens_soon" | "fully_booked_today" | "by_appointment" | "temporarily_unavailable" | "unavailable";
+  label: string;
+  minutes: number | null;
+  message: string;
+  reopenAt: string | null;
+  next: { date: string; time: string; startsAt: string } | null;
+  timeZone: string;
+  enabled: boolean;
+  methods: { value: string; label: string }[];
+  slotMinutes: number;
+  maxAdvanceDays: number;
+  cancelHours: number;
+  rescheduleHours: number;
+  autoConfirm: boolean;
+}
+export type DayState = "past" | "available" | "full" | "blocked" | "unavailable";
+export interface CalendarMonth {
+  month: string;
+  timeZone: string;
+  today: string;
+  enabled: boolean;
+  days: { date: string; state: DayState; free: number }[];
+}
+export interface DaySlots {
+  date: string;
+  timeZone: string;
+  slotMinutes: number;
+  items: { time: string; end: string; startsAt: string; available: boolean }[];
+}
+export interface Hold {
+  holdToken: string;
+  expiresAt: string;
+  date: string;
+  time: string;
+  endTime: string;
+  timeZone: string;
+  method: string;
+  methodLabel: string;
+  when: string;
+}
+export interface CustomerAppointment {
+  id: string;
+  date: string;
+  time: string;
+  endTime: string;
+  timeZone: string;
+  when: string;
+  startsAt: string;
+  method: string;
+  methodLabel: string;
+  status: "pending" | "confirmed" | "cancelled" | "completed" | "no_show";
+  statusLabel: string;
+  location: string;
+  phone: string;
+  instructions: string;
+  needsReschedule: boolean;
+  cancelReason: string;
+  canCancel: boolean;
+  canReschedule: boolean;
+  cancelHours: number;
+  rescheduleHours: number;
+}
+/** The exact wording is kept with every request on the server (with its version). */
+export const CONSENTS: { key: "accuracy" | "processing" | "contact" | "terms"; text: string }[] = [
+  { key: "accuracy", text: "I confirm that the information provided is accurate to the best of my knowledge." },
+  { key: "processing", text: "I authorize Fockis LLC to process the information provided for the purpose of evaluating and fulfilling my service request." },
+  { key: "contact", text: "I authorize Fockis LLC to contact me regarding this request." },
+  { key: "terms", text: "I acknowledge the Fockis Privacy Policy and applicable Service Terms." },
+];
+
 export interface SubmitResult {
+  appointment: CustomerAppointment | null;
+  appointmentError: string;
   id: string;
   reference: string;
   kind: CaseKind;
@@ -93,6 +168,7 @@ export interface CustomerCase {
   messages: { id: string; author: "customer" | "agent" | "system"; name: string; body: string; createdAt: string; attachments: FileRef[] }[];
   history: { status: string; label: string; note: string; at: string }[];
   unread: boolean;
+  appointment: CustomerAppointment | null;
 }
 export interface MineList {
   stats: { total: number; open: number; inProgress: number; awaitingYou: number; completed: number; resolved: number };
@@ -134,6 +210,12 @@ export const ssApi = {
   mineReply: async (id: string, body: string, files: File[]) => (await api.post<CustomerCase>(`/services-support/mine/${id}/reply`, form({ body }, files), { headers: { "Content-Type": "multipart/form-data" } })).data,
   mineAction: async (id: string, action: string, data: Cfg = {}) => (await api.post<CustomerCase>(`/services-support/mine/${id}/${action}`, data)).data,
   mineFile: async (id: string, key: string) => (await api.get<{ url: string }>(`/services-support/mine/${id}/file`, { params: { key } })).data,
+
+  availability: async () => (await api.get<Availability>("/services-support/availability")).data,
+  calendar: async (month: string) => (await api.get<CalendarMonth>("/services-support/availability/calendar", { params: { month } })).data,
+  slots: async (date: string) => (await api.get<DaySlots>("/services-support/availability/slots", { params: { date } })).data,
+  hold: async (data: { date: string; time: string; method: string; replaceToken?: string }) => (await api.post<Hold>("/services-support/availability/hold", data)).data,
+  releaseHold: async (holdToken: string) => (await api.post<{ released: boolean }>("/services-support/availability/release", { holdToken })).data,
 };
 
 /* ------------------------------------------------------------------ admin */
@@ -361,3 +443,85 @@ export function errText(e: unknown, fallback: string): string {
 }
 
 export const KIND_LABEL: Record<CaseKind, string> = { service_request: "Service request", ticket: "Support ticket", consultation: "Consultation", contact: "Contact inquiry" };
+
+/* ------------------------------------------- Availability & Schedule (admin) */
+
+export interface AvailSettings {
+  enabled: boolean;
+  mode: "weekly" | "manual";
+  timeZone: string;
+  weekly: { day: number; periods: { open: string; close: string }[] }[];
+  defaultHours: { open: string; close: string }[];
+  slotMinutes: number;
+  bufferMinutes: number;
+  capacity: number;
+  maxPerDay: number;
+  minNoticeMinutes: number;
+  maxAdvanceDays: number;
+  holdMinutes: number;
+  autoConfirm: boolean;
+  methods: string[];
+  cancelHours: number;
+  rescheduleHours: number;
+  reminders: number[];
+  location: string;
+  phone: string;
+  instructions: string;
+  closure: { mode: string; message: string; reopenAt: string | null; since?: string | null };
+}
+export interface AdminAppointment {
+  id: string;
+  date: string;
+  time: string;
+  endTime: string;
+  timeZone: string;
+  when: string;
+  startsAt: string;
+  method: string;
+  methodLabel: string;
+  status: "pending" | "confirmed" | "cancelled" | "completed" | "no_show";
+  caseId: string | null;
+  reference: string;
+  title: string;
+  customer: string;
+  staffId: string | null;
+  staffName: string;
+  location: string;
+  needsReschedule: boolean;
+  cancelReason: string;
+  history: { action: string; byName: string; note: string; at: string }[];
+}
+export interface AdminMonth {
+  month: string;
+  timeZone: string;
+  today: string;
+  mode: "weekly" | "manual";
+  enabled: boolean;
+  closure: AvailSettings["closure"];
+  days: { date: string; state: DayState; free: number; total: number; booked: number; override: Cfg | null }[];
+}
+export interface AdminDay {
+  date: string;
+  timeZone: string;
+  state: DayState;
+  open: boolean;
+  periods: { open: string; close: string }[] | null;
+  override: Cfg | null;
+  capacity: number;
+  slots: { time: string; end: string; disabled: boolean; booked: number; available: boolean }[];
+  bookings: AdminAppointment[];
+}
+export type DayChange = { applied: true; needsDecision: false; affected: number; onExisting: string | null } | { applied: false; needsDecision: true; affected: AdminAppointment[] };
+
+export const ssAvailApi = {
+  settings: async () => (await api.get<{ settings: AvailSettings; methods: { value: string; label: string }[]; canManage: boolean; canCoordinate: boolean }>(`${A}/availability`)).data,
+  save: async (data: Partial<AvailSettings>) => (await api.patch<{ settings: AvailSettings; methods: { value: string; label: string }[]; canManage: boolean; canCoordinate: boolean }>(`${A}/availability`, data)).data,
+  closure: async (data: { mode: string; message?: string; reopenAt?: string | null }) => (await api.post(`${A}/availability/closure`, data)).data,
+  month: async (month: string) => (await api.get<AdminMonth>(`${A}/availability/month`, { params: { month } })).data,
+  day: async (date: string) => (await api.get<AdminDay>(`${A}/availability/day`, { params: { date } })).data,
+  days: async (data: Cfg) => (await api.post<DayChange>(`${A}/availability/days`, data)).data,
+  copyWeek: async (data: Cfg) => (await api.post<DayChange>(`${A}/availability/copy-week`, data)).data,
+  appointments: async (q: Cfg = {}) => (await api.get<{ timeZone: string; stats: { today: number; upcoming: number; pending: number; flagged: number }; items: AdminAppointment[] }>(`${A}/appointments`, { params: q })).data,
+  act: async (id: string, action: string, data: Cfg = {}) => (await api.post<AdminAppointment>(`${A}/appointments/${id}/${action}`, data)).data,
+  bookForCase: async (caseId: string, data: Cfg) => (await api.post<AdminAppointment>(`${A}/cases/${caseId}/appointment`, data)).data,
+};

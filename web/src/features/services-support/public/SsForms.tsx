@@ -9,9 +9,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, Info, Loader2, Paperclip, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, CalendarCheck2, CalendarDays, CheckCircle2, Download, Info, Loader2, Paperclip, ShieldCheck, Trash2 } from "lucide-react";
 
-import { errText, ssApi, type CaseKind, type SubmitResult } from "../ssApi";
+import { CONSENTS, errText, ssApi, type CaseKind, type Hold, type SubmitResult } from "../ssApi";
+import { BookingPicker, useAvailability } from "./SsBooking";
 import { SsShell, usePageCtx } from "./SsPublicPages";
 
 type F = Record<string, any>;
@@ -84,9 +85,9 @@ const COPY: Record<CaseKind, { title: string; intro: string; button: string; don
   },
   consultation: {
     title: "Schedule a Consultation",
-    intro: "Choose a preferred time to discuss your needs with our team. A team member confirms the appointment with you — it is not booked until then.",
+    intro: "Choose a time to discuss your needs with our team. You will see whether the appointment is confirmed right away or waiting for the team's confirmation.",
     button: "Request Consultation",
-    done: "Thank you. We received your consultation request. A team member will confirm the appointment with you.",
+    done: "Thank you for contacting Fockis LLC. Our team will review your request and contact you regarding the next steps.",
   },
   contact: {
     title: "Contact the Fockis Team",
@@ -133,7 +134,8 @@ function FormBody({ kind }: { kind: CaseKind }) {
   const initial = useMemo<F>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null");
-      if (saved && typeof saved === "object") return saved;
+      // Consent boxes are never restored from a draft: the person checks them each time.
+      if (saved && typeof saved === "object") return { ...saved, consents: {}, marketing: false, consent: undefined, holdToken: undefined };
     } catch {
       /* ignore */
     }
@@ -150,7 +152,8 @@ function FormBody({ kind }: { kind: CaseKind }) {
       affectedEntityId: params.get("entityId") ?? "",
       method: "online",
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      consent: false,
+      consents: {},
+      marketing: false,
     };
   }, [draftKey, params]);
   const [f, setF] = useState<F>(initial);
@@ -164,6 +167,22 @@ function FormBody({ kind }: { kind: CaseKind }) {
   const [sendDiag, setSendDiag] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
   const set = (k: string, v: unknown) => setF((x) => ({ ...x, [k]: v }));
+  const avail = useAvailability();
+  const booking = Boolean(avail?.enabled) && (kind === "consultation" || kind === "service_request");
+  const [hold, setHold] = useState<Hold | null>(null);
+  const [wantAppt, setWantAppt] = useState(kind === "consultation");
+  const holdRef = useRef<Hold | null>(null);
+  holdRef.current = hold;
+  const sent = useRef(false);
+  // Leaving the form gives the held time back to other customers.
+  useEffect(
+    () => () => {
+      if (holdRef.current && !sent.current) void ssApi.releaseHold(holdRef.current.holdToken).catch(() => undefined);
+    },
+    [],
+  );
+  const consents = (f.consents ?? {}) as Record<string, boolean>;
+  const setConsent = (k: string, v: boolean) => setF((x) => ({ ...x, consents: { ...(x.consents ?? {}), [k]: v } }));
 
   useEffect(() => {
     if (!data?.signedIn) return;
@@ -180,13 +199,29 @@ function FormBody({ kind }: { kind: CaseKind }) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (CONSENTS.some((x) => !consents[x.key])) {
+      setErr("Please check each required consent box.");
+      return;
+    }
+    if (booking && wantAppt && !hold) {
+      setErr("Choose an available date and time, or choose “No appointment needed”.");
+      return;
+    }
     setBusy(true);
     setErr("");
     setPct(0);
     try {
-      const body = { ...f, ...(kind === "ticket" ? { diagnostics: sendDiag ? diag : null } : {}), source: "public_website" };
+      const { marketing, ...rest } = f;
+      const body = {
+        ...rest,
+        consents: { ...consents, marketing: Boolean(marketing) },
+        holdToken: booking && wantAppt && hold ? hold.holdToken : undefined,
+        ...(kind === "ticket" ? { diagnostics: sendDiag ? diag : null } : {}),
+        source: "public_website",
+      };
       const r = await ssApi.submit(kind, body, files, setPct);
       // Success is shown only after the server confirmed the record was saved.
+      sent.current = true;
       setDone(r);
       try {
         localStorage.removeItem(draftKey);
@@ -204,7 +239,8 @@ function FormBody({ kind }: { kind: CaseKind }) {
 
   function saveDraft() {
     try {
-      localStorage.setItem(draftKey, JSON.stringify(f));
+      const { consents: _c, marketing: _m, ...keep } = f;
+      localStorage.setItem(draftKey, JSON.stringify(keep));
       setSaved("Draft saved on this device (files are not saved).");
     } catch {
       setSaved("This browser cannot save drafts.");
@@ -216,6 +252,7 @@ function FormBody({ kind }: { kind: CaseKind }) {
       <div className="ss-done" role="status">
         <CheckCircle2 className="ss-done__icon" aria-hidden="true" />
         <h1>Thank you{done.name ? `, ${done.name}` : ""}!</h1>
+        <h2 className="ss-done__sub">Your request has been received.</h2>
         <p>{done.duplicate ? "We already received this request a moment ago — here are its details." : c.done}</p>
         <dl className="ss-facts">
           <div>
@@ -234,7 +271,20 @@ function FormBody({ kind }: { kind: CaseKind }) {
             <dt>Status</dt>
             <dd>{done.statusLabel}</dd>
           </div>
+          {done.appointment && (
+            <div>
+              <dt>Appointment</dt>
+              <dd>
+                {done.appointment.when} · {done.appointment.methodLabel} — <b>{done.appointment.statusLabel}</b>
+              </dd>
+            </div>
+          )}
         </dl>
+        {done.appointmentError && (
+          <p className="ss-error" role="alert">
+            <AlertTriangle aria-hidden="true" /> {done.appointmentError}
+          </p>
+        )}
         <p className="ss-muted">
           Next steps: our team reviews your {kind === "ticket" ? "ticket" : "request"} and contacts you by your preferred method. A confirmation email with a secure tracking link is on its way to the address you gave (check your spam folder if you do not see it).
         </p>
@@ -242,8 +292,16 @@ function FormBody({ kind }: { kind: CaseKind }) {
           <Link to={`/support/track?token=${encodeURIComponent(done.trackToken)}`} className="ss-btn ss-btn--primary">
             Track My Request
           </Link>
+          {done.appointment && (
+            <Link to={`/support/track?token=${encodeURIComponent(done.trackToken)}#appointment`} className="ss-btn ss-btn--outline">
+              <CalendarCheck2 aria-hidden="true" /> View Appointment
+            </Link>
+          )}
+          <button type="button" className="ss-btn ss-btn--outline" onClick={() => downloadConfirmation(done, kind)}>
+            <Download aria-hidden="true" /> Download Confirmation
+          </button>
           <Link to="/support" className="ss-btn ss-btn--outline">
-            Return to Fockis Services &amp; Support
+            Return to Support
           </Link>
         </div>
       </div>
@@ -522,28 +580,65 @@ function FormBody({ kind }: { kind: CaseKind }) {
                 <option value="General">General question</option>
               </select>
             </Field>
-            <Field label="Meeting method" req>
-              <select value={f.method} onChange={(e) => set("method", e.target.value)}>
-                <option value="online">Online consultation</option>
-                <option value="fockis_meeting">Fockis Meeting</option>
-                <option value="telephone">Telephone</option>
-                <option value="in_person">In person</option>
-                <option value="other">Other</option>
-              </select>
-            </Field>
-            <Field label="Preferred date" req>
-              <input type="date" required min={new Date().toISOString().slice(0, 10)} value={f.preferredDate ?? ""} onChange={(e) => set("preferredDate", e.target.value)} />
-            </Field>
-            <Field label="Preferred time" req>
-              <input type="time" required value={f.preferredTime ?? ""} onChange={(e) => set("preferredTime", e.target.value)} />
-            </Field>
-            <Field label="Time zone">
-              <input maxLength={60} value={f.timeZone ?? ""} onChange={(e) => set("timeZone", e.target.value)} />
-            </Field>
+            {!booking && avail !== undefined && (
+              <>
+                <Field label="Meeting method" req>
+                  <select value={f.method} onChange={(e) => set("method", e.target.value)}>
+                    <option value="online">Online consultation</option>
+                    <option value="fockis_meeting">Fockis Meeting</option>
+                    <option value="telephone">Telephone</option>
+                    <option value="in_person">In person</option>
+                    <option value="other">Other</option>
+                  </select>
+                </Field>
+                <Field label="Preferred date" req>
+                  <input type="date" required min={new Date().toISOString().slice(0, 10)} value={f.preferredDate ?? ""} onChange={(e) => set("preferredDate", e.target.value)} />
+                </Field>
+                <Field label="Preferred time" req>
+                  <input type="time" required value={f.preferredTime ?? ""} onChange={(e) => set("preferredTime", e.target.value)} />
+                </Field>
+                <Field label="Time zone">
+                  <input maxLength={60} value={f.timeZone ?? ""} onChange={(e) => set("timeZone", e.target.value)} />
+                </Field>
+              </>
+            )}
             <Field label="What would you like to discuss?" req wide>
               <textarea required minLength={5} maxLength={5000} rows={4} value={f.description ?? ""} onChange={(e) => set("description", e.target.value)} />
             </Field>
           </div>
+          {booking && avail && (
+            <div className="ss-fs__book">
+              <h3>
+                <CalendarDays aria-hidden="true" /> Choose your appointment
+              </h3>
+              <BookingPicker methods={avail.methods} hold={hold} onHold={setHold} />
+            </div>
+          )}
+        </fieldset>
+      )}
+
+      {kind === "service_request" && booking && avail && (
+        <fieldset className="ss-fs">
+          <legend>Appointment (optional)</legend>
+          <div className="ss-seg" role="radiogroup" aria-label="Do you need an appointment?">
+            <button type="button" role="radio" aria-checked={wantAppt} className={wantAppt ? "is-on" : ""} onClick={() => setWantAppt(true)}>
+              <CalendarDays aria-hidden="true" /> Book an appointment
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!wantAppt}
+              className={!wantAppt ? "is-on" : ""}
+              onClick={() => {
+                setWantAppt(false);
+                if (hold) void ssApi.releaseHold(hold.holdToken).catch(() => undefined);
+                setHold(null);
+              }}
+            >
+              No appointment needed
+            </button>
+          </div>
+          {wantAppt ? <BookingPicker methods={avail.methods} hold={hold} onHold={setHold} /> : <p className="ss-muted">The team can work on many requests without a meeting. They will contact you if a call or a visit is useful.</p>}
         </fieldset>
       )}
 
@@ -585,16 +680,36 @@ function FormBody({ kind }: { kind: CaseKind }) {
         )}
       </fieldset>
 
-      <label className="ss-check ss-consent">
-        <input type="checkbox" required checked={Boolean(f.consent)} onChange={(e) => set("consent", e.target.checked)} />
-        <span>
-          I agree that Fockis LLC may contact me about this {kind === "ticket" ? "ticket" : "request"} using the details above. My information is used only to handle it, as described in the{" "}
-          <Link to="/policies/privacy" target="_blank">
-            Privacy Policy
-          </Link>
-          .
-        </span>
-      </label>
+      <fieldset className="ss-fs ss-consents">
+        <legend>Review, consent &amp; submit</legend>
+        {CONSENTS.map((x) => (
+          <label key={x.key} className="ss-check ss-consent">
+            <input type="checkbox" required checked={Boolean(consents[x.key])} onChange={(e) => setConsent(x.key, e.target.checked)} />
+            <span>
+              {x.key === "terms" ? (
+                <>
+                  I acknowledge the Fockis{" "}
+                  <Link to="/policies/privacy" target="_blank">
+                    Privacy Policy
+                  </Link>{" "}
+                  and applicable{" "}
+                  <Link to="/policies/terms" target="_blank">
+                    Service Terms
+                  </Link>
+                  .
+                </>
+              ) : (
+                x.text
+              )}
+              <em aria-hidden="true"> *</em>
+            </span>
+          </label>
+        ))}
+        <label className="ss-check ss-consent ss-consent--optional">
+          <input type="checkbox" checked={Boolean(f.marketing)} onChange={(e) => set("marketing", e.target.checked)} />
+          <span>I agree to receive updates, tips and offers from Fockis (optional).</span>
+        </label>
+      </fieldset>
 
       <div className="ss-form__foot">
         <button type="submit" className="ss-btn ss-btn--primary ss-btn--lg" disabled={busy}>
@@ -610,4 +725,23 @@ function FormBody({ kind }: { kind: CaseKind }) {
       </div>
     </form>
   );
+}
+
+/** A copy of the confirmation the server returned (nothing is invented). */
+function downloadConfirmation(done: SubmitResult, kind: CaseKind) {
+  const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+  const rows: [string, string][] = [
+    ["Reference", done.reference],
+    [kind === "service_request" ? "Requested services" : "Subject", kind === "service_request" && done.services.length ? done.services.join(", ") : done.title],
+    ["Submitted", new Date(done.createdAt).toLocaleString()],
+    ["Status", done.statusLabel],
+  ];
+  if (done.appointment) rows.push(["Appointment", `${done.appointment.when} · ${done.appointment.methodLabel} — ${done.appointment.statusLabel}`]);
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Fockis — ${esc(done.reference)}</title><style>body{font-family:Arial,sans-serif;color:#0b1f4d;max-width:640px;margin:40px auto;padding:0 20px}h1{font-size:22px;margin:0 0 4px}p{color:#3c4a6b}table{border-collapse:collapse;width:100%;margin-top:18px}td{border-bottom:1px solid #dfe6f3;padding:10px 6px;vertical-align:top}td:first-child{font-weight:bold;width:38%}.brand{color:#1450c8;font-weight:bold;letter-spacing:.02em}</style></head><body><p class="brand">FOCKIS LLC — Services &amp; Support</p><h1>Your request has been received.</h1><p>Thank you for contacting Fockis LLC. Our team will review your request and contact you regarding the next steps.</p><table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table><p style="margin-top:24px;font-size:13px">Keep this reference. To follow your request, use the secure link sent to your email.</p></body></html>`;
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `fockis-${done.reference}.html`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }

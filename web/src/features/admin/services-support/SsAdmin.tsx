@@ -10,7 +10,9 @@ import { Link, NavLink, Outlet, useNavigate, useOutletContext, useParams, useSea
 import {
   BookOpenText,
   Briefcase,
+  CalendarCheck2,
   CalendarClock,
+  CalendarDays,
   ClipboardList,
   Download,
   FileText,
@@ -29,7 +31,8 @@ import {
 } from "lucide-react";
 
 import { Card, Pill, PriorityPill, SmEmpty, SmError, SmLoading, formatDateTime, timeAgo, useAdminQuery, type Tone } from "../support/components/SmParts";
-import { KIND_LABEL, errText, ssAdminApi, type CaseRow } from "../../services-support/ssApi";
+import { KIND_LABEL, errText, ssAdminApi, ssAvailApi, type CaseRow } from "../../services-support/ssApi";
+import { SsCaseAppointment } from "./SsAvailability";
 import { SsCaseAccess, SsCaseTeam, SsDashboardTop } from "./SsTeam";
 import "../support/styles/SupportMod.scss";
 import "./ssAdmin.scss";
@@ -50,7 +53,9 @@ const NAV: { to: string; label: string; icon: typeof LayoutGrid; perm: string; e
   { to: `${BASE}/cases?kind=ticket`, label: "Fockis Support Tickets", icon: Headset, perm: "view" },
   { to: `${BASE}/cases?kind=consultation`, label: "Consultations", icon: CalendarClock, perm: "view" },
   { to: `${BASE}/cases?kind=contact`, label: "Contact Inquiries", icon: Mail, perm: "view" },
-  { to: `${BASE}/follow-ups`, label: "Appointments & Follow-ups", icon: CalendarClock, perm: "view" },
+  { to: `${BASE}/appointments`, label: "Appointments", icon: CalendarCheck2, perm: "view" },
+  { to: `${BASE}/availability`, label: "Availability & Schedule", icon: CalendarDays, perm: "view" },
+  { to: `${BASE}/follow-ups`, label: "Follow-ups", icon: CalendarClock, perm: "view" },
   { to: `${BASE}/requests/new`, label: "New Service Request", icon: PenSquare, perm: "create_request" },
   { to: `${BASE}/tickets/new`, label: "New Support Ticket", icon: PenSquare, perm: "create_ticket" },
   { to: `${BASE}/drafts`, label: "My Drafts", icon: FileText, perm: "view" },
@@ -234,6 +239,9 @@ export function SsOverviewPage() {
     ["Awaiting customer", s.awaitingCustomer, "amber", `${BASE}/cases?status=open`],
     ["Completed services", s.completedServices, "green", `${BASE}/cases?kind=service_request&status=completed`],
     ["Resolved tickets", s.resolvedTickets, "green", `${BASE}/cases?kind=ticket&status=resolved`],
+    ["Today's appointments", s.todaysAppointments ?? 0, "blue", `${BASE}/appointments`],
+    ["Upcoming appointments", s.upcomingAppointments ?? 0, "teal", `${BASE}/appointments`],
+    ["Appointments to confirm", s.pendingAppointments ?? 0, "amber", `${BASE}/appointments`],
     ["Upcoming consultations", s.upcomingConsultations, "teal", `${BASE}/follow-ups`],
     ["Overdue follow-ups", s.overdueFollowUps, "red", `${BASE}/cases?followUp=overdue`],
     ["Avg. first response", s.avgFirstResponseHours === null ? "—" : `${s.avgFirstResponseHours} h`, "gray", `${BASE}/cases`],
@@ -548,6 +556,8 @@ export function SsCasePage() {
   const [consult, setConsult] = useState({ startsAt: "", durationMinutes: 30, meetingLink: "", location: "" });
   const [link, setLink] = useState("");
   const staff = useAdminQuery(() => ssAdminApi.cases({ pageSize: 10 }).then((r) => r.staff), []);
+  // With online booking on, appointments go through Availability & Schedule only (one booking system).
+  const booking = useAdminQuery(() => ssAvailApi.settings().then((x) => x.settings.enabled).catch(() => false), []);
   const c = q.data;
   useEffect(() => {
     if (!c) return;
@@ -614,6 +624,13 @@ export function SsCasePage() {
       ["Fockis account", c.requester?.name],
       ["Customer record", c.customer ? c.customer.name : ""],
       ["Consent to contact", c.consent?.contact ? `Yes (${formatDateTime(c.consent.at)})` : "No"],
+      [
+        "Consent record",
+        c.consent?.items?.length
+          ? `${c.consent.items.filter((i: { accepted: boolean }) => i.accepted).length} of ${c.consent.items.length} statements accepted · wording version ${c.consent.version} · ${String(c.consent.method ?? "").replace(/_/g, " ")}`
+          : "",
+      ],
+      ["Marketing consent", c.consent?.items?.length ? (c.consent.marketing ? "Yes (optional box checked)" : "No") : ""],
     ].filter(([, v]) => v);
   }, [c]);
   if (q.loading && !c) return <SmLoading />;
@@ -788,6 +805,7 @@ export function SsCasePage() {
         </div>
         <aside className="fkss-detail__side">
           <SsCaseTeam c={c} onChange={() => void q.refetch()} />
+          <SsCaseAppointment c={c} onChange={() => void q.refetch()} />
           <SsCaseAccess c={c} me={me} />
           {perms.manage && c.status !== "draft" && (
             <Card title="Status">
@@ -870,7 +888,7 @@ export function SsCasePage() {
             </Card>
             </div>
           )}
-          {c.kind === "consultation" && perms.manage && (
+          {c.kind === "consultation" && perms.manage && !c.appointment && booking.data === false && (
             <Card title="Appointment">
               <p className="fksm-muted">
                 Preferred: {c.consultation?.preferredDate} {c.consultation?.preferredTime} {c.consultation?.timeZone} · {c.consultation?.method?.replace(/_/g, " ")}

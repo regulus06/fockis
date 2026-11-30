@@ -6,7 +6,8 @@ import { NotificationsModule } from "../notifications/notifications.module";
 import { SupportAttachmentsService } from "../support/services/support-attachments.service";
 import { UploadsModule } from "../uploads/uploads.module";
 import { PlatformSecurityModule } from "../admin/security/platform-security/platform-security.module";
-import { SsAdminController, SsDeskController, SsPublicController } from "./ss.controller";
+import { SsAdminController, SsBookingAdminController, SsBookingPublicController, SsDeskController, SsPublicController } from "./ss.controller";
+import { SsBookingService } from "./ss-booking.service";
 import { SsDeskService } from "./ss-desk.service";
 import { SsAdminService } from "./ss-admin.service";
 import { SsCasesService } from "./ss-cases.service";
@@ -22,7 +23,7 @@ import { SsStore } from "./ss.store";
  */
 @Module({
   imports: [MongooseModule.forFeature(SS_SCHEMAS), NotificationsModule, UploadsModule, PlatformSecurityModule],
-  controllers: [SsPublicController, SsAdminController, SsDeskController],
-  providers: [SsStore, SsCasesService, SsPublicService, SsAdminService, SsDeskService, SupportAttachmentsService, RegistrationMailer],
+  controllers: [SsBookingPublicController, SsPublicController, SsAdminController, SsDeskController, SsBookingAdminController],
+  providers: [SsStore, SsCasesService, SsBookingService, SsPublicService, SsAdminService, SsDeskService, SupportAttachmentsService, RegistrationMailer],
 })
 export class ServicesSupportModule {}

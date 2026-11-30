@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useParams } from "react-router-dom";
 import { SsAdminLayout, SsCasePage, SsCasesPage, SsFollowUpsPage, SsOverviewPage } from "./SsAdmin";
 import { SsCustomerPage, SsCustomersPage, SsNewCasePage } from "./SsAdminForms";
 import { SsCatalogPage, SsFaqsPage, SsPageEditorPage } from "./SsPageEditor";
+import { SsAppointmentsPage, SsAvailabilityPage } from "./SsAvailability";
 import { SsLiveDisplayPage } from "./SsTeam";
 import { SsCreatedPage, SsDraftsPage, SsNewRequestPage, SsNewTicketPage } from "./SsWizard";
 
@@ -32,6 +33,8 @@ export default function ServicesSupportRoutes() {
         <Route path="drafts" element={<SsDraftsPage />} />
         <Route path="live" element={<SsLiveDisplayPage />} />
         <Route path="follow-ups" element={<SsFollowUpsPage />} />
+        <Route path="appointments" element={<SsAppointmentsPage />} />
+        <Route path="availability" element={<SsAvailabilityPage />} />
         <Route path="new/:kind" element={<NewCase />} />
         <Route path="customers" element={<SsCustomersPage />} />
         <Route path="customers/:id" element={<SsCustomerPage />} />
