@@ -1863,8 +1863,8 @@
   position: relative;
   display: flex;
   align-items: center;
-  min-height: 196px;
-  height: clamp(196px, 13.2vw, 240px);
+  /* Grows with long names and descriptions instead of cutting them off. */
+  min-height: clamp(196px, 13.2vw, 240px);
   border-radius: 14px;
   overflow: hidden;
   color: #fff;
@@ -1900,7 +1900,7 @@
   &__content {
     position: relative;
     max-width: min(560px, 62%);
-    padding: 0 0 0 clamp(20px, 3.4vw, 52px);
+    padding: clamp(20px, 2vw, 32px) 0 clamp(20px, 2vw, 32px) clamp(20px, 3.4vw, 52px);
   }
 
   &__titlerow {
