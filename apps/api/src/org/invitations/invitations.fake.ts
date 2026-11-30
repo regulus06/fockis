@@ -20,7 +20,7 @@ function matchValue(v: any, cond: any): boolean {
       if (op === '$lt') return v != null && v < (c as any);
       if (op === '$gt') return v != null && v > (c as any);
       if (op === '$lte') return v != null && v <= (c as any);
-      if (op === '$elemMatch') return Array.isArray(v) && v.some((x) => matches(x, c));
+      if (op === '$elemMatch') return Array.isArray(v) && v.some((x) => matches(x, c as Doc));
       throw new Error(`op ${op}`);
     });
   }
