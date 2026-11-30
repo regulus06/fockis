@@ -52,8 +52,9 @@ export class ConnectController {
     @Query('branch') branch?: string,
     @Query('service') service?: string,
     @Query('source') source?: string,
+    @Query('occurrence') occurrence?: string,
   ) {
-    return this.connect.publicForm(organizationId, { branch, service, source });
+    return this.connect.publicForm(organizationId, { branch, service, source, occurrence });
   }
 
   /** 20 registrations per hour per network (a kiosk shares one network: still plenty for a door). */

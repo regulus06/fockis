@@ -143,4 +143,31 @@ export enum ChurchPermission {
   ExportInvitations = 'export_invitations',
   /** Change the Invitations & Recognition settings. */
   ManageInvitationSettings = 'manage_invitation_settings',
+
+  /* --------------------------------------------------------------------------
+     SERVICES & SCHEDULES
+  -------------------------------------------------------------------------- */
+
+  /** See services, schedules, calendars and opening hours in the admin center. */
+  ViewSchedules = 'view_schedules',
+  /** Create services (as drafts). */
+  CreateServices = 'create_services',
+  /** Edit services and their details. */
+  EditServices = 'edit_services',
+  /** Publish, unpublish, pause and resume services. */
+  PublishServices = 'publish_services',
+  /** Change recurring schedules and individual occurrences (cancel, reschedule). */
+  ManageRecurringSchedules = 'manage_recurring_schedules',
+  /** Edit opening hours. */
+  ManageOpeningHours = 'manage_opening_hours',
+  /** Temporary closures and special opening hours. */
+  ManageTemporaryClosures = 'manage_temporary_closures',
+  /** See registrations of services and their participants. */
+  ManageServiceRegistrations = 'manage_service_registrations',
+  /** See the service history and annual statistics. */
+  ViewServiceHistory = 'view_service_history',
+  /** Export service reports (CSV / Excel / PDF). */
+  ExportScheduleReports = 'export_schedule_reports',
+  /** Change the Services & Schedules settings (public page section included). */
+  ManageScheduleSettings = 'manage_schedule_settings',
 }

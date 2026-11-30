@@ -304,6 +304,11 @@ import { InviteReportsService } from './invitations/invite-reports.service';
 import { InviteMemberService } from './invitations/invite-member.service';
 import { PublicInvitationService } from './invitations/invite-public.service';
 import { InvitationsController, MyInvitationsController, PublicInvitationsController } from './invitations/invitations.controller';
+import { SchedulesController, PublicScheduleController } from './schedules/schedules.controller';
+import { SchedulesService } from './schedules/schedules.service';
+import { PublicScheduleService } from './schedules/schedules-public.service';
+import { ScheduleStore } from './schedules/schedules.store';
+import { SCHEDULE_SCHEMAS } from './schedules/schedules.schemas';
 import { MessagesModule } from '../messages/messages.module';
 import { RegistrationMailer } from '../events/registrations/registration-mailer';
 
@@ -563,6 +568,7 @@ import { PageBrandingController } from './page-branding/page-branding.controller
       { name: INVITE_MODELS.award, schema: InviteAwardSchema },
       { name: INVITE_MODELS.prefs, schema: InviteMemberPrefsSchema },
       { name: INVITE_MODELS.otp, schema: InviteOtpSchema },
+      ...SCHEDULE_SCHEMAS,
     ]),
 
     // ------------------------------------------------------------------------
@@ -617,6 +623,8 @@ import { PageBrandingController } from './page-branding/page-branding.controller
     InvitationsController,
     MyInvitationsController,
     PublicInvitationsController,
+    SchedulesController,
+    PublicScheduleController,
   ],
 
   // ==========================================================================
@@ -646,6 +654,9 @@ import { PageBrandingController } from './page-branding/page-branding.controller
     InviteReportsService,
     InviteMemberService,
     PublicInvitationService,
+    ScheduleStore,
+    SchedulesService,
+    PublicScheduleService,
     MemberHistoryService,
     OrganizationDashboardService,
     OrganizationFollowService,

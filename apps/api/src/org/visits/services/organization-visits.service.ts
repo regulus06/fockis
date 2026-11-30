@@ -10,7 +10,7 @@
  * -----------------------------------------------------------------------------
  */
 
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
@@ -18,6 +18,7 @@ import { Organization, OrganizationDocument } from '../../organizations/schemas/
 import { Branch } from '../../branches/schemas/branch.schema';
 import { MembersService } from '../../members/services/members.service';
 import { ChurchPermission } from '../../enums/permission.enum';
+import { PublicScheduleService } from '../../schedules/schedules-public.service';
 import {
   OrganizationVisit,
   OrganizationVisitDocument,
@@ -37,6 +38,8 @@ export interface SubmitVisitInput {
   phone?: unknown;
   accessibility?: unknown;
   notes?: unknown;
+  /** A published service occurrence (Services & Schedules). */
+  serviceOccurrenceId?: unknown;
 }
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -54,6 +57,7 @@ export class OrganizationVisitsService {
     @InjectModel(Organization.name) private readonly organizationModel: Model<OrganizationDocument>,
     @InjectModel(Branch.name) private readonly branchModel: Model<any>,
     private readonly membersService: MembersService,
+    @Optional() private readonly schedule?: PublicScheduleService,
   ) {}
 
   private oid(id: string, what: string) {
@@ -83,6 +87,8 @@ export class OrganizationVisitsService {
       phone: v.phone || '',
       accessibility: v.accessibility || '',
       notes: v.notes || '',
+      serviceOccurrenceId: v.serviceOccurrenceId ? String(v.serviceOccurrenceId) : null,
+      serviceName: v.serviceName || '',
       status: v.status,
       createdAt: v.createdAt ?? null,
       updatedAt: v.updatedAt ?? null,
@@ -107,6 +113,22 @@ export class OrganizationVisitsService {
     const org = await this.organization(organizationId);
     if (String((org as any).status ?? 'active') !== 'active') {
       throw new BadRequestException('This organization is not taking visit requests right now.');
+    }
+
+    // A chosen service occurrence decides the day and time (checked on the server).
+    let occurrence: Record<string, any> | null = null;
+    const occIn = text(input.serviceOccurrenceId, 40);
+    if (occIn) {
+      occurrence = this.schedule ? await this.schedule.resolveChoice(organizationId, occIn, userId ?? null) : null;
+      if (!occurrence) throw new BadRequestException('That service is no longer available. Choose another one.');
+      if (occurrence.registrationMode !== 'none' && !occurrence.guestsAllowed) throw new BadRequestException('This service takes registrations from members only.');
+      if (occurrence.registrationMode !== 'none' && !occurrence.registrationOpen) throw new BadRequestException('Registration for this service is not open.');
+      if (new Date(occurrence.startsAt).getTime() < Date.now()) throw new BadRequestException('This service has already started. Choose a later one.');
+      const people = int(input.adults, 1, 50, 1) + int(input.children, 0, 50, 0);
+      if (occurrence.remaining !== null && occurrence.remaining < people) {
+        throw new BadRequestException(occurrence.remaining > 0 ? `Only ${occurrence.remaining} place(s) are left.` : 'This service is full.');
+      }
+      input = { ...input, visitDate: occurrence.date, visitTime: occurrence.time, branchId: occurrence.branchId ? String(occurrence.branchId) : input.branchId };
     }
 
     const firstName = text(input.firstName, 80);
@@ -154,6 +176,8 @@ export class OrganizationVisitsService {
       branchName,
       visitDate,
       visitTime: text(input.visitTime, 40),
+      serviceOccurrenceId: occurrence?._id ?? null,
+      serviceName: occurrence ? String(occurrence.name) : '',
       adults: int(input.adults, 1, 50, 1),
       children: int(input.children, 0, 50, 0),
       firstName,

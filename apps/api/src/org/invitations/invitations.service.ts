@@ -659,6 +659,22 @@ export class InvitationsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Services & Schedules: staff confirmed a visitor attended a service occurrence. */
+  @OnEvent('invitations.visit.checked_in', { async: true, suppressErrors: true })
+  async onVisitCheckedIn(p: Lean) {
+    if (!p.visitId || !Types.ObjectId.isValid(String(p.visitId)) || !p.organizationId || !Types.ObjectId.isValid(String(p.organizationId))) return;
+    const visitId = new Types.ObjectId(String(p.visitId));
+    const rows = (await this.s.invitationModel
+      .find({ organizationId: new Types.ObjectId(String(p.organizationId)), visitIds: visitId, revokedAt: null })
+      .select('_id organizationId inviterMembershipId inviterUserId campaignId')
+      .lean()
+      .exec()) as Lean[];
+    for (const r of rows) {
+      const added = await this.addAttendance(r._id, { at: p.at ? new Date(p.at) : new Date(), key: `visit:${String(visitId)}`, method: 'staff', online: Boolean(p.online), by: p.staffId ?? null, note: 'Confirmed in Services & Schedules' });
+      if (added) await this.tellInviterAttended(r);
+    }
+  }
+
   private async tellInviterAttended(r: Lean) {
     const settings = await this.s.settings(r.organizationId);
     if (!settings.notifyInviterOnAttendance || !r.inviterUserId || !(await this.s.wantsNotifications(r.organizationId, r.inviterMembershipId))) return;

@@ -15,6 +15,7 @@ function matchValue(v: any, cond: any): boolean {
   if (cond && typeof cond === 'object' && !(cond instanceof Types.ObjectId) && !(cond instanceof Date) && !Array.isArray(cond)) {
     return Object.entries(cond).every(([op, c]) => {
       if (op === '$ne') return Array.isArray(v) ? !v.some((x) => same(x, c)) : !same(v ?? null, c);
+      if (op === '$nin') return !(c as any[]).some((x) => (Array.isArray(v) ? v.some((y) => same(y, x)) : same(v ?? null, x)));
       if (op === '$in') return (c as any[]).some((x) => (Array.isArray(v) ? v.some((y) => same(y, x)) : same(v, x)));
       if (op === '$gte') return v != null && v >= (c as any);
       if (op === '$lt') return v != null && v < (c as any);
@@ -118,7 +119,40 @@ export function fakeModel(unique: string[][] = []) {
         return { modifiedCount: 1 };
       },
     }),
-    updateMany: () => ({ exec: async () => ({ modifiedCount: 0 }) }),
+    updateMany: (f: Doc, u: Doc) => ({
+      exec: async () => {
+        const hit = rows.filter((r) => matches(r, f));
+        hit.forEach((d) => applyUpdate(d, u));
+        return { modifiedCount: hit.length };
+      },
+    }),
+    deleteOne: (f: Doc) => ({
+      exec: async () => {
+        const i = rows.findIndex((r) => matches(r, f));
+        if (i >= 0) rows.splice(i, 1);
+        return { deletedCount: i >= 0 ? 1 : 0 };
+      },
+    }),
+    findOneAndUpdate: (f: Doc, u: Doc) => {
+      const run = async () => {
+        const doc = rows.find((r) => matches(r, f));
+        if (!doc) return null;
+        applyUpdate(doc, u);
+        return clone(doc);
+      };
+      const q: any = { lean: () => q, exec: run, then: (a: any, b: any) => run().then(a, b) };
+      return q;
+    },
+    /** updateOne / $setOnInsert upserts only (what the services use). */
+    bulkWrite: async (ops: Doc[]) => {
+      let upsertedCount = 0;
+      for (const op of ops) {
+        const r = await m.updateOne(op.updateOne.filter, op.updateOne.update, { upsert: op.updateOne.upsert }).exec();
+        upsertedCount += r.upsertedCount ?? 0;
+      }
+      return { upsertedCount };
+    },
+    aggregate: () => ({ exec: async () => [] }),
   };
   return m;
 }

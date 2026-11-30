@@ -3,6 +3,8 @@
  * records, duplicate protection, profile matching (never by name alone),
  * disabled forms, spam checks, private answers.
  */
+// Services & Schedules is a separate module; these tests cover Connect only.
+jest.mock('../schedules/schedules-public.service', () => ({ PublicScheduleService: class {} }));
 import { Types } from "mongoose";
 import { ConnectService, issueFormToken } from "./connect.service";
 

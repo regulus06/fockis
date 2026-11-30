@@ -76,6 +76,7 @@ import { categoryInfo, termsFor, welcomesVisitors } from "../ui/orgTerminology";
 import { Alert, Avatar, EmptyState, OrgLogoBox, errorMessage, formatDate, useOrgFonts } from "../ui/orgUi";
 import FockisFMark from "../ui/FockisFMark";
 import ChurchWebsiteTemplate, { isChurchType } from "../website/ChurchWebsiteTemplate";
+import { PublicOrganizationOpeningStatus, PublicScheduleProvider, ScheduleSection } from "../schedules/public/PublicScheduleParts";
 import { AutoVisitorButton } from "../connect/PublicVisitorButton";
 import "../ui/fockisOrgTheme.scss";
 import "../styles/OrganizationPublicSite.scss";
@@ -416,6 +417,7 @@ export default function OrganizationPage({
   );
 
   return (
+    <PublicScheduleProvider organizationId={org.id}>
     <div className="fo fos" id="top">
       {/* ------------------------------------------------------- top bar */}
       <header className="fos-bar">
@@ -550,6 +552,9 @@ export default function OrganizationPage({
             </span>
           </Link>
         )}
+
+        {/* -------------------------------------------- services & schedules */}
+        <ScheduleSection id="services-schedule" />
 
         {/* ------------------------------------------------------ events */}
         <section className="fos-section" id="events" aria-labelledby="fos-events">
@@ -749,6 +754,7 @@ export default function OrganizationPage({
           <aside className="fos-side">
             <section className="fo-card fos-card" id="contact" aria-labelledby="fos-contact">
               <h2 id="fos-contact">Contact</h2>
+              <PublicOrganizationOpeningStatus compact />
               <ul className="fos-contact">
                 {org.contact?.email && (
                   <li>
@@ -788,6 +794,7 @@ export default function OrganizationPage({
 
             <section className="fo-card fos-card" id="locations" aria-labelledby="fos-locs">
               <h2 id="fos-locs">{branches.length > 1 ? "Branches & Locations" : "Location"}</h2>
+              <PublicOrganizationOpeningStatus compact />
               {branches.length === 0 ? (
                 <p className="fos-empty">No location added yet.</p>
               ) : (
@@ -862,5 +869,6 @@ export default function OrganizationPage({
         </div>
       </footer>
     </div>
+    </PublicScheduleProvider>
   );
 }

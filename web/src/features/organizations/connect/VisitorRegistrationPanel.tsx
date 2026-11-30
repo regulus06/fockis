@@ -17,6 +17,8 @@ interface Props {
   source: ConnectSource;
   branch?: string;
   service?: string;
+  /** Services & Schedules occurrence chosen beforehand (service page, QR). */
+  occurrence?: string;
   /** Side panel: show a close button. */
   onClose?: () => void;
   /** Hide the organization header (the page around it already shows it). */
@@ -31,7 +33,8 @@ function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
-export default function VisitorRegistrationPanel({ organizationId, source, branch, service, onClose, compact, onLoaded }: Props) {
+export default function VisitorRegistrationPanel({ organizationId, source, branch, service, occurrence, onClose, compact, onLoaded }: Props) {
+  const [occurrenceId, setOccurrenceId] = useState("");
   const [form, setForm] = useState<ConnectForm | null>(null);
   const [loadError, setLoadError] = useState("");
   const [answers, setAnswers] = useState<Answers>({});
@@ -50,18 +53,19 @@ export default function VisitorRegistrationPanel({ organizationId, source, branc
     const controller = new AbortController();
     setLoadError("");
     connectApi
-      .form(organizationId, { branch, service, source }, controller.signal)
+      .form(organizationId, { branch, service, source, occurrence }, controller.signal)
       .then((f) => {
         if (controller.signal.aborted) return;
         // Came through an invitation link: the code question is not needed.
         if (currentInvite(organizationId)) f = { ...f, fields: f.fields.filter((x) => x.id !== "inviteCode") };
         setForm(f);
         setAnswers({ visitDate: f.preselect.visitDate, ...(f.preselect.branchId ? { branchId: f.preselect.branchId } : {}), ...(f.preselect.service ? { service: f.preselect.service } : {}) });
+        setOccurrenceId(f.preselect.occurrenceId ?? "");
         onLoadedRef.current?.(f);
       })
       .catch((err) => !controller.signal.aborted && setLoadError(errorText(err, "The registration form could not be opened.")));
     return () => controller.abort();
-  }, [organizationId, branch, service, source, reload]);
+  }, [organizationId, branch, service, source, occurrence, reload]);
 
   const reset = useCallback(() => {
     setDone(null);
@@ -81,6 +85,11 @@ export default function VisitorRegistrationPanel({ organizationId, source, branc
   useEffect(() => {
     if (done && source === "kiosk" && countdown === 0) reset();
   }, [countdown, done, source, reset]);
+
+  // Services happening today at the chosen location (only offered for today's visits).
+  const visitDate = typeof answers.visitDate === "string" ? answers.visitDate : form?.today;
+  const chosenBranch = typeof answers.branchId === "string" ? answers.branchId : "";
+  const todays = (form?.occurrences ?? []).filter((o) => visitDate === form?.today && (!chosenBranch || !o.branchId || o.branchId === chosenBranch));
 
   function change(id: string, value: unknown) {
     setAnswers((a) => ({ ...a, [id]: value }));
@@ -104,7 +113,16 @@ export default function VisitorRegistrationPanel({ organizationId, source, branc
     setSending(true);
     setSendError("");
     try {
-      const result = await connectApi.submit(organizationId, { formToken: form.formToken, source, answers, website: honeypot, invite: currentInvite(organizationId) ?? undefined, inviteRecipient: currentInviteRecipient(organizationId) });
+      const chosen = todays.find((o) => o.id === occurrenceId);
+      const result = await connectApi.submit(organizationId, {
+        formToken: form.formToken,
+        source,
+        answers,
+        website: honeypot,
+        invite: currentInvite(organizationId) ?? undefined,
+        inviteRecipient: currentInviteRecipient(organizationId),
+        serviceOccurrenceId: chosen?.id,
+      });
       setDone(result);
       setAnswers({});
       topRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -198,6 +216,19 @@ export default function VisitorRegistrationPanel({ organizationId, source, branc
               </label>
             </div>
             <DynamicVisitorForm form={form} answers={answers} errors={errors} onChange={change} disabled={sending} />
+            {todays.length > 0 && (
+              <label className="fcn-field fcn-field--full" htmlFor="fcn-occurrence">
+                <span className="fcn-label">Which one are you attending? (optional)</span>
+                <select id="fcn-occurrence" value={occurrenceId} disabled={sending} onChange={(e) => setOccurrenceId(e.target.value)}>
+                  <option value="">Not attending a specific one</option>
+                  {todays.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {sendError && (
               <p className="fcn-alert" role="alert">
                 {sendError}

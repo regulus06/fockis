@@ -44,6 +44,7 @@ export default function VisitorRegistrationPage(): React.JSX.Element {
           source={source}
           branch={params.get("branch") ?? undefined}
           service={params.get("service") ?? undefined}
+          occurrence={params.get("occurrence") ?? undefined}
           onLoaded={setForm}
         />
       </div>

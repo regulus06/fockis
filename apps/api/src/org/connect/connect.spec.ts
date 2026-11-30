@@ -1,6 +1,8 @@
 /**
  * Fockis Connect: category templates, answer validation, form tokens, dates.
  */
+// Services & Schedules is a separate module; these tests cover Connect only.
+jest.mock('../schedules/schedules-public.service', () => ({ PublicScheduleService: class {} }));
 import { buildTemplate, categoryOf, isShown } from "./connect-templates";
 import { checkFormToken, dayIn, issueFormToken, shiftDay, validateAnswers } from "./connect.service";
 

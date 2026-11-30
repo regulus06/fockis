@@ -57,6 +57,8 @@ export interface VisitRequestInput {
   phone?: string;
   accessibility?: string;
   notes?: string;
+  /** Services & Schedules: the published service occurrence the visit is for. */
+  serviceOccurrenceId?: string;
 }
 
 export interface VisitRequest {
@@ -74,6 +76,8 @@ export interface VisitRequest {
   phone: string;
   accessibility: string;
   notes: string;
+  serviceOccurrenceId?: string | null;
+  serviceName?: string;
   status: VisitStatus;
   createdAt: string | null;
   updatedAt: string | null;

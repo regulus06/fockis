@@ -136,6 +136,8 @@ export class VisitorVisit {
   @Prop({ type: Types.ObjectId, default: null }) branchId!: Types.ObjectId | null;
   @Prop({ type: String, default: '' }) branchName!: string;
   @Prop({ type: String, default: '', maxlength: 120 }) service!: string;
+  /** Services & Schedules occurrence the visitor attended (when they chose one). */
+  @Prop({ type: Types.ObjectId, default: null, index: true }) serviceOccurrenceId!: Types.ObjectId | null;
 
   /** Visit day in the organization's time zone (YYYY-MM-DD). */
   @Prop({ type: String, required: true }) visitDate!: string;

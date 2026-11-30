@@ -24,6 +24,7 @@ import { CalendarCheck, CircleCheck, Lock, Mail, MapPin, Phone, Send } from "luc
 
 import { PUBLIC_TYPES, requestsApi, STATUS_LABEL, fmtDay, type MyRequest, type RequestType } from "../requests/requestsApi";
 import "./ContactChurch.scss";
+import { PublicOrganizationOpeningStatus } from "../schedules/public/PublicScheduleParts";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SENSITIVE = new Set<RequestType>(["prayer", "counseling", "assistance"]);
@@ -140,6 +141,7 @@ export default function ContactChurchSection({
         <div className="cw-contact__panelin">
           <Mail className="cw-contact__icon" aria-hidden="true" />
           <h2 id="cw-contact-title">{title}</h2>
+          <PublicOrganizationOpeningStatus compact />
           <p>{intro ?? `Have a question or a request? Send ${organizationName} a message — no account needed.`}</p>
           {(phone || email || location) && (
             <ul className="cw-contact__info">

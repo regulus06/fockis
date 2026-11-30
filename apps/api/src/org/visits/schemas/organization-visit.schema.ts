@@ -44,6 +44,10 @@ export class OrganizationVisit {
   /** "YYYY-MM-DD" in the visitor's own calendar. */
   @Prop({ type: String, required: true }) visitDate!: string;
 
+  /** Services & Schedules: the service occurrence the visit is planned for. */
+  @Prop({ type: Types.ObjectId, default: null, index: true }) serviceOccurrenceId?: Types.ObjectId | null;
+  @Prop({ type: String, default: '' }) serviceName?: string;
+
   /** Free text such as "9:00 AM" or "Morning". */
   @Prop({ type: String, default: '' }) visitTime?: string;
 

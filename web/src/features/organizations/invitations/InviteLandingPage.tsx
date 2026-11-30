@@ -56,6 +56,7 @@ import FockisFMark from "../ui/FockisFMark";
 import { invitationsApi, rememberInvite, type PublicInvitePage, type RespondResult } from "./invitationsApi";
 import InviteConfirmation from "./public/InviteConfirmation";
 import InviteForm from "./public/InviteForm";
+import { PublicOrganizationOpeningStatus, PublicScheduleProvider } from "../schedules/public/PublicScheduleParts";
 import { formatDay, formatTimeRange } from "./public/inviteCalendar";
 import { LANGS, LOCALE, initialLang, saveLang, translator, type Key, type Lang, type T } from "./public/inviteI18n";
 import "./invite.scss";
@@ -568,6 +569,9 @@ export default function InviteLandingPage(): React.JSX.Element {
               <h2 id="fiv-help-title">
                 <Headphones aria-hidden="true" /> {t("needHelp")}
               </h2>
+              <PublicScheduleProvider organizationId={org.id}>
+                <PublicOrganizationOpeningStatus compact className="fiv-open" />
+              </PublicScheduleProvider>
               <ul>
                 {c.phone && (
                   <li>

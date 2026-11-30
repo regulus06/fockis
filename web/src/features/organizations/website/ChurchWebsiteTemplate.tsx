@@ -83,6 +83,7 @@ import PageBrandingEditor from "../branding/PageBrandingEditor";
 import { membersApi } from "../api/membersApi";
 import MediaPlayerDialog, { type PlayableMedia } from "./MediaPlayerDialog";
 import ContactChurchSection from "./ContactChurchSection";
+import { HeroScheduleCard, PublicOrganizationOpeningStatus, PublicTemporaryClosureNotice, ScheduleContextProvider, ScheduleSection, usePublicSchedule } from "../schedules/public/PublicScheduleParts";
 import LiveServicesSection from "../live-center/LiveServicesSection";
 import GiveDialog from "../giving/GiveDialog";
 import GivingQrDialog from "../giving/GivingQrDialog";
@@ -515,9 +516,14 @@ export default function ChurchWebsiteTemplate({
   });
 
 
+  /* Services & Schedules: published services, opening status and hours (one request, refreshed every minute). */
+  const scheduleState = usePublicSchedule(org.id);
+  const sectionOrder = scheduleState.data?.settings?.section.order ?? 0;
+
   /* ------------------------------------------------------------- render */
 
   return (
+    <ScheduleContextProvider state={scheduleState} organizationId={org.id}>
     <div className="cw" id="top" style={themeVars as React.CSSProperties} data-theme={theme.id}>
       <ChurchSiteHeader
         org={org}
@@ -617,6 +623,7 @@ export default function ChurchWebsiteTemplate({
                 <span className="cw-hero__eyebrow">Welcome to</span>
                 <h1>{org.name}</h1>
                 {tagline && <p className="cw-hero__tagline">{tagline}</p>}
+                <PublicOrganizationOpeningStatus className="cw-hero__status" />
                 {heroQuote && <p className="cw-hero__quote">“{heroQuote}”</p>}
                 {connectInHero ? (
                   /* Fockis Connect: I'm Visiting · Plan a Visit · Become a Member · Contact Us */
@@ -663,6 +670,10 @@ export default function ChurchWebsiteTemplate({
                 )}
               </div>
 
+              <HeroScheduleCard
+                title={profile.scheduleTitle}
+                wrapperClassName="cw-schedule cw-schedule--live"
+                fallback={
               <aside className="cw-schedule" id="schedule" aria-labelledby="cw-schedule-title">
                 <h2 id="cw-schedule-title">
                   <CalendarDays aria-hidden="true" /> {profile.scheduleTitle}
@@ -691,6 +702,8 @@ export default function ChurchWebsiteTemplate({
                   </ul>
                 )}
               </aside>
+                }
+              />
             </div>
           </section>
 
@@ -714,6 +727,8 @@ export default function ChurchWebsiteTemplate({
               );
             })}
           </nav>
+
+          {sectionOrder <= 0 && <ScheduleSection id="services-schedule" />}
 
           <div className="cw-row2">
             {/* ------------------------------------------------- events */}
@@ -1017,12 +1032,16 @@ export default function ChurchWebsiteTemplate({
         </section>
       </div>
 
+      {sectionOrder > 0 && <ScheduleSection id="services-schedule" />}
+
       {/* ------------------------------------------------- visit us */}
       {showLocations && (
       <section className="cw-visit" id="visit" aria-labelledby="cw-visit">
         <h2 id="cw-visit">
           <MapPin aria-hidden="true" /> Visit Us
         </h2>
+        <PublicOrganizationOpeningStatus compact />
+        <PublicTemporaryClosureNotice />
         <div className="cw-visit__item">
           <MapPin aria-hidden="true" />
           <span>
@@ -1278,5 +1297,6 @@ export default function ChurchWebsiteTemplate({
       {aboutEditor && <PageBrandingEditor organizationId={org.id} pageKey={ABOUT_KEY} pageLabel="About section image" icon={Church} initialTab="banner" onClose={() => setAboutEditor(false)} />}
       <PublicVisitorButton organizationId={org.id} button={connect} placement="floating" />
     </div>
+    </ScheduleContextProvider>
   );
 }

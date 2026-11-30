@@ -54,7 +54,9 @@ export interface ConnectForm {
   formVersion: number;
   fields: ConnectField[];
   branches: { id: string; name: string; services: string[] }[];
-  preselect: { branchId: string; service: string; visitDate: string };
+  preselect: { branchId: string; service: string; visitDate: string; occurrenceId?: string };
+  /** Published services happening today (Services & Schedules). */
+  occurrences?: { id: string; serviceId: string; name: string; date: string; time: string; endTime: string; branchId: string | null; label: string }[];
   today: string;
   timeZone: string;
   source: ConnectSource;
@@ -169,10 +171,14 @@ export interface ConnectSettings {
 export const connectApi = {
   button: (organizationId: string, signal?: AbortSignal) => churchRequest<ConnectButton>(`${base(organizationId)}/button`, { signal, anonymous: guest() }),
 
-  form: (organizationId: string, query: { branch?: string; service?: string; source?: string }, signal?: AbortSignal) =>
-    churchRequest<ConnectForm>(`${base(organizationId)}/form`, { query: { branch: query.branch || undefined, service: query.service || undefined, source: query.source || undefined }, signal, anonymous: guest() }),
+  form: (organizationId: string, query: { branch?: string; service?: string; source?: string; occurrence?: string }, signal?: AbortSignal) =>
+    churchRequest<ConnectForm>(`${base(organizationId)}/form`, {
+      query: { branch: query.branch || undefined, service: query.service || undefined, source: query.source || undefined, occurrence: query.occurrence || undefined },
+      signal,
+      anonymous: guest(),
+    }),
 
-  submit: (organizationId: string, body: { formToken: string; source: ConnectSource; answers: Record<string, unknown>; website: string; invite?: string; inviteRecipient?: string }) =>
+  submit: (organizationId: string, body: { formToken: string; source: ConnectSource; answers: Record<string, unknown>; website: string; invite?: string; inviteRecipient?: string; serviceOccurrenceId?: string }) =>
     churchRequest<ConnectConfirmation>(`${base(organizationId)}/visits`, { method: "POST", body, anonymous: guest() }),
 
   visits: (organizationId: string, query: Record<string, string | number | undefined>, signal?: AbortSignal) =>

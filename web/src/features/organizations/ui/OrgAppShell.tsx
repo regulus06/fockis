@@ -30,7 +30,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { ChevronDown, LogOut, PanelLeftClose, PanelLeftOpen, UserCog } from "lucide-react";
-import { Award, BarChart3, Gift, LayoutGrid, Mail, Trophy } from "lucide-react";
+import { Award, BarChart3, CalendarClock, CalendarPlus, CalendarRange, Clock, Gift, LayoutGrid, ListChecks, Mail, Trophy } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
   Bell,
@@ -137,6 +137,25 @@ function adminNav(org: ShellOrganization): { main: NavItem[]; modules: NavItem[]
     main.splice(6, 0, { to: p("/admin/visits"), label: "Visit requests", icon: CalendarCheck });
   }
   main.splice(2, 0, { to: p("/admin/connect"), label: "Visitors & Connections", icon: UserPlus });
+  // Services & Schedules: below Events, with its own sub-menu (in step with the page tabs).
+  const sch = (s = "") => p(`/admin/schedules${s}`);
+  const eventsAt = main.findIndex((m) => m.to === p("/admin/events"));
+  main.splice(eventsAt >= 0 ? eventsAt + 1 : main.length, 0, {
+    to: sch(),
+    label: "Services & Schedules",
+    icon: CalendarClock,
+    children: [
+      { to: sch(), label: "Overview", icon: LayoutGrid, end: true },
+      { to: sch("/create"), label: "Create Service", icon: CalendarPlus },
+      { to: sch("/services"), label: "Manage Services", icon: ListChecks },
+      { to: sch("/hours"), label: "Opening Hours", icon: Clock },
+      { to: sch("/weekly"), label: "Weekly Schedule", icon: CalendarDays },
+      { to: sch("/calendar"), label: "Service Calendar", icon: CalendarRange },
+      { to: sch("/attendance"), label: "Attendance", icon: ClipboardCheck },
+      { to: sch("/history"), label: "Service History", icon: History },
+      { to: sch("/settings"), label: "Settings", icon: Settings },
+    ],
+  });
   const inv = (s = "") => p(`/admin/invitations${s}`);
   main.splice(3, 0, {
     to: inv(),

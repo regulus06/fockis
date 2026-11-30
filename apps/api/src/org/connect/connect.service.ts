@@ -27,6 +27,7 @@ import { ChurchPermission } from '../enums/permission.enum';
 import { MembershipStatus } from '../enums/membership-status.enum';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { buildTemplate, categoryOf, isShown, type ConnectField, type ConnectTemplate } from './connect-templates';
+import { PublicScheduleService } from '../schedules/schedules-public.service';
 import {
   CONNECT_SOURCES,
   ConnectSettings,
@@ -266,6 +267,8 @@ export class ConnectService {
     private readonly notifications: NotificationsService,
     /** Invitations & Recognition listens for registrations that came through an invitation. */
     @Optional() private readonly events?: EventEmitter2,
+    /** Services & Schedules: the published services a visitor can say they attend. */
+    @Optional() private readonly schedule?: PublicScheduleService,
   ) {}
 
   /* ------------------------------------------------------------ helpers */
@@ -363,7 +366,7 @@ export class ConnectService {
 
   /* --------------------------------------------------------- public: form */
 
-  async publicForm(organizationId: string, query: { branch?: string; service?: string; source?: string }) {
+  async publicForm(organizationId: string, query: { branch?: string; service?: string; source?: string; occurrence?: string }) {
     const org = await this.organization(organizationId);
     const settings = await this.settingsFor(org._id);
     this.assertOpen(org, settings);
@@ -387,6 +390,10 @@ export class ConnectService {
       return f.mode !== 'hidden';
     });
 
+    // Published services happening today (Services & Schedules), checked by the server on submit.
+    const occurrences = this.schedule ? await this.schedule.choosable(organizationId, null, { date: dayIn(timeZone), branch: branch || undefined }).catch(() => []) : [];
+    const occurrenceId = typeof (query as Lean).occurrence === 'string' && occurrences.some((o) => o.id === (query as Lean).occurrence) ? String((query as Lean).occurrence) : '';
+
     return {
       organization: {
         id: String(org._id),
@@ -404,7 +411,8 @@ export class ConnectService {
       formVersion: settings.formVersion,
       fields,
       branches: hasBranches ? branches.map((b) => ({ id: b.id, name: b.name, services: b.services })) : [],
-      preselect: { branchId: branch, service, visitDate: dayIn(timeZone) },
+      preselect: { branchId: branch, service, visitDate: dayIn(timeZone), occurrenceId },
+      occurrences,
       today: dayIn(timeZone),
       timeZone,
       source,
@@ -467,6 +475,17 @@ export class ConnectService {
     const visitDate = String(clean.values.visitDate ?? today);
     const now = new Date();
 
+    // The service occurrence the visitor attends (published, same day, same location).
+    let occurrence: Lean | null = null;
+    const occIn = str(body?.serviceOccurrenceId, 40);
+    if (occIn && this.schedule) {
+      occurrence = await this.schedule.resolveChoice(String(org._id), occIn, meta.userId ?? null);
+      if (!occurrence) throw new BadRequestException('That service is no longer available. Choose another one.');
+      if (occurrence.date !== visitDate) throw new BadRequestException('The service you chose takes place on another day.');
+      if (occurrence.branchId && branch && String(occurrence.branchId) !== branch.id) throw new BadRequestException('The service you chose takes place at another location.');
+    }
+    const serviceLabel = String(clean.values.service ?? '') || String(occurrence?.name ?? '');
+
     // Duplicate key: the same person (contact, or name + network) on the same day within 10 minutes.
     const who = email || (phoneKey ? `tel:${phoneKey}` : meta.userId ? `user:${meta.userId}` : `name:${firstName.toLowerCase()}|${lastName.toLowerCase()}|${sha(meta.ip ?? '')}`);
     const dedupeKey = sha(`${String(org._id)}|${who}|${visitDate}|${Math.floor(now.getTime() / DEDUPE_WINDOW_MS)}`);
@@ -512,7 +531,8 @@ export class ConnectService {
           reference,
           branchId: branch ? new Types.ObjectId(branch.id) : null,
           branchName: branch?.name ?? '',
-          service: String(clean.values.service ?? ''),
+          service: serviceLabel,
+          serviceOccurrenceId: occurrence?._id ?? null,
           visitDate,
           submittedAt: now,
           timeZone,
@@ -580,7 +600,7 @@ export class ConnectService {
         inviteCode: inviteCode || null,
         inviteRecipient: str(body?.inviteRecipient, 64) || null,
         branchId: branch?.id ?? null,
-        service: String(clean.values.service ?? ''),
+        service: serviceLabel,
         firstTime: clean.values.firstTime === 'yes' ? true : clean.values.firstTime === 'no' ? false : null,
         source,
         ip: meta.ip,

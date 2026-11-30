@@ -12,12 +12,13 @@
  * -----------------------------------------------------------------------------
  */
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import OrganizationHeader from "../components/OrganizationHeader";
 import { publicOrganizationApi, visitsApi, type VisitRequest } from "../api/visitsApi";
 import type { Branch, Organization } from "../types/organization.types";
+import { schedulesApi, type Choice } from "../schedules/schedulesApi";
 import "../styles/OrganizationForms.scss";
 
 const FAITH_TYPES = new Set([
@@ -77,6 +78,10 @@ function errorText(err: unknown, fallback: string): string {
 
 export default function OrganizationPlanVisitPage(): React.JSX.Element {
   const { organizationId = "" } = useParams<{ organizationId: string }>();
+  const [params] = useSearchParams();
+  // Services & Schedules: upcoming published services a visitor can choose (checked again by the server).
+  const [choices, setChoices] = useState<Choice[]>([]);
+  const [occurrenceId, setOccurrenceId] = useState(params.get("occurrence") ?? "");
 
   const [org, setOrg] = useState<Organization | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -114,6 +119,16 @@ export default function OrganizationPlanVisitPage(): React.JSX.Element {
     };
   }, [organizationId]);
 
+  useEffect(() => {
+    const c = new AbortController();
+    schedulesApi
+      .choices(organizationId, { upcoming: 1, branch: form.branchId || undefined }, c.signal)
+      .then((list) => !c.signal.aborted && setChoices(list))
+      .catch(() => !c.signal.aborted && setChoices([]));
+    return () => c.abort();
+  }, [organizationId, form.branchId]);
+  const chosen = choices.find((c) => c.id === occurrenceId) ?? null;
+
   const isFaith = FAITH_TYPES.has(String(org?.organizationType ?? ""));
   const branch = useMemo(() => branches.find((b) => b.id === form.branchId) ?? null, [branches, form.branchId]);
   const serviceTimes = (branch?.serviceTimes ?? []).filter(Boolean);
@@ -133,8 +148,9 @@ export default function OrganizationPlanVisitPage(): React.JSX.Element {
     try {
       const res = await visitsApi.submit(org.id, {
         branchId: form.branchId || undefined,
-        visitDate: form.visitDate,
-        visitTime: form.visitTime.trim(),
+        visitDate: chosen ? chosen.date : form.visitDate,
+        visitTime: chosen ? chosen.time : form.visitTime.trim(),
+        serviceOccurrenceId: chosen?.id,
         adults: Number(form.adults) || 1,
         children: Number(form.children) || 0,
         firstName: form.firstName.trim(),
@@ -182,6 +198,12 @@ export default function OrganizationPlanVisitPage(): React.JSX.Element {
                 <dt>Day</dt>
                 <dd>{longDate(sent.visitDate)}</dd>
               </div>
+              {sent.serviceName && (
+                <div>
+                  <dt>{isFaith ? "Service" : "Activity"}</dt>
+                  <dd>{sent.serviceName}</dd>
+                </div>
+              )}
               {sent.visitTime && (
                 <div>
                   <dt>Time</dt>
@@ -248,13 +270,27 @@ export default function OrganizationPlanVisitPage(): React.JSX.Element {
               {branches.length === 1 && branch && (
                 <p className="fko-hint">Location: {branch.name}</p>
               )}
+              {choices.length > 0 && (
+                <label className="fko-field">
+                  <span>{isFaith ? "Service" : "Activity"} (optional)</span>
+                  <select className="church-input" value={occurrenceId} onChange={(e) => setOccurrenceId(e.target.value)}>
+                    <option value="">Choose a day and time myself</option>
+                    {choices.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {longDate(c.date)} · {c.name} · {c.time}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {!chosen && (
               <div className="fko-row">
                 <label className="fko-field">
                   <span>Day *</span>
                   <input
                     className="church-input"
                     type="date"
-                    required
+                    required={!chosen}
                     min={localToday()}
                     value={form.visitDate}
                     onChange={(e) => set("visitDate", e.target.value)}
@@ -283,6 +319,7 @@ export default function OrganizationPlanVisitPage(): React.JSX.Element {
                   )}
                 </label>
               </div>
+              )}
               <div className="fko-row">
                 <label className="fko-field">
                   <span>Adults</span>

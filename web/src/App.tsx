@@ -113,6 +113,10 @@ import CreateMemberPage from "./features/organizations/admin/members/CreateMembe
 import ConnectAdminPage from "./features/organizations/admin/ConnectAdminPage";
 import VisitorRegistrationPage from "./features/organizations/connect/VisitorRegistrationPage";
 import InvitationsAdminPage from "./features/organizations/admin/invitations/InvitationsAdminPage";
+import ServicesSchedulesPage from "./features/organizations/admin/schedules/ServicesSchedulesPage";
+import PublicSchedulePage from "./features/organizations/schedules/public/PublicSchedulePage";
+import PublicServicePage from "./features/organizations/schedules/public/PublicServicePage";
+import ServiceCheckInPage from "./features/organizations/schedules/public/ServiceCheckInPage";
 import InviteLandingPage from "./features/organizations/invitations/InviteLandingPage";
 import CertificateVerifyPage from "./features/organizations/invitations/CertificateVerifyPage";
 import MyInvitationsPage from "./features/organizations/invitations/MyInvitationsPage";
@@ -1320,6 +1324,20 @@ function FockisApp(): React.JSX.Element {
         element={<OrganizationVisitRoute />}
       />
 
+      {/* Services & Schedules — public (no sign-in): schedule, service details, member check-in. */}
+      <Route
+        path="/organizations/:organizationId/schedule"
+        element={<PublicSchedulePage />}
+      />
+      <Route
+        path="/organizations/:organizationId/services/check-in/:occurrenceId"
+        element={<ServiceCheckInPage />}
+      />
+      <Route
+        path="/organizations/:organizationId/services/:serviceId"
+        element={<PublicServicePage />}
+      />
+
       {/* Fockis Connect: visitor registration, no sign-in (link, QR, kiosk). */}
       <Route
         path="/organizations/:organizationId/connect"
@@ -1482,6 +1500,20 @@ function FockisApp(): React.JSX.Element {
       <Route
         path="/organizations/:organizationId/admin/payouts"
         element={<OrgPayoutsPage />}
+      />
+
+      {/* Services & Schedules (tabs in step with the sidebar sub-menu). */}
+      <Route
+        path="/organizations/:organizationId/admin/schedules"
+        element={<RequireOrgAdmin><ServicesSchedulesPage /></RequireOrgAdmin>}
+      />
+      <Route
+        path="/organizations/:organizationId/admin/schedules/services/:serviceId/edit"
+        element={<RequireOrgAdmin><ServicesSchedulesPage /></RequireOrgAdmin>}
+      />
+      <Route
+        path="/organizations/:organizationId/admin/schedules/:tab"
+        element={<RequireOrgAdmin><ServicesSchedulesPage /></RequireOrgAdmin>}
       />
 
       {/* Invitations & Recognition (tabs in step with the sidebar sub-menu). */}
