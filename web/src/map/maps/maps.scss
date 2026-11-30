@@ -2931,3 +2931,239 @@
     box-shadow: 0 -8px 14px -10px rgba(16, 33, 63, 0.35);
   }
 }
+
+/* ============================================================================
+   Report a problem · explore · places & landmarks · offline · map-first phone
+============================================================================ */
+
+.fkm-report {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 2.5px solid #fff;
+  background: #e8a200;
+  color: #1b1300;
+  font-weight: 900;
+  font-size: 16px;
+  line-height: 1;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.32);
+  cursor: pointer;
+  padding: 0;
+  font-family: Arial, sans-serif;
+  &.is-verified {
+    background: var(--fkm-red);
+    color: #fff;
+  }
+  &:focus-visible {
+    outline: 3px solid var(--fkm-blue);
+    outline-offset: 2px;
+  }
+}
+.fkm-pin.is-report {
+  color: #e8a200;
+}
+.fkm-accent--warn {
+  color: #c98a00 !important;
+}
+.fkm-accent--bad {
+  color: var(--fkm-red) !important;
+}
+.fkm-h3 {
+  margin: 14px 0 6px;
+  font-size: 15px;
+  color: var(--fkm-heading);
+}
+.fkm-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  &__item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+    border: 1px solid var(--fkm-line);
+    border-radius: 12px;
+    background: var(--fkm-surface);
+    padding: 10px 12px;
+    min-height: 52px;
+    font: inherit;
+    color: var(--fkm-ink);
+    cursor: pointer;
+    &:hover {
+      border-color: var(--fkm-blue);
+    }
+    > span:last-child {
+      display: grid;
+      gap: 2px;
+      min-width: 0;
+    }
+    strong {
+      font-size: 15px;
+    }
+    small {
+      color: var(--fkm-muted);
+      font-size: 13px;
+    }
+  }
+  &__glyph {
+    width: 34px;
+    height: 34px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: var(--fkm-blue-soft);
+    color: var(--fkm-blue);
+  }
+}
+.fkm-explore {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  button {
+    min-height: 48px;
+    border: 1px solid var(--fkm-line);
+    border-radius: 12px;
+    background: var(--fkm-surface-2);
+    font: inherit;
+    font-weight: 600;
+    color: var(--fkm-ink);
+    cursor: pointer;
+    &:hover {
+      border-color: var(--fkm-blue);
+      color: var(--fkm-blue);
+    }
+  }
+}
+.fkm-reportcats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  button {
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1.5px solid var(--fkm-line-strong);
+    border-radius: 999px;
+    background: var(--fkm-surface);
+    font: inherit;
+    font-size: 14px;
+    color: var(--fkm-ink);
+    cursor: pointer;
+    &.is-condition {
+      border-color: #f0cf7a;
+    }
+    &.is-on {
+      background: var(--fkm-navy);
+      border-color: var(--fkm-navy);
+      color: #fff;
+    }
+  }
+}
+.fkm-reportcard p {
+  margin: 6px 0;
+}
+.fkm-rfacts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 10px 0;
+  dt {
+    color: var(--fkm-muted);
+    font-size: 13.5px;
+  }
+  dd {
+    margin: 0;
+    font-weight: 600;
+    font-size: 14px;
+  }
+}
+.fkm-offline {
+  position: absolute;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(16, 33, 63, 0.88);
+  color: #fff;
+  font-size: 12.5px;
+  white-space: nowrap;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fkm-msearch__menu {
+  display: none;
+}
+
+/* Tablets: the map stays the main interface; quick categories live in Explore. */
+@media (max-width: 1100px) {
+  .fkm-app .fkm-cats {
+    display: none;
+  }
+}
+
+/* Phones: full-screen map, a floating search bar with the menu button, the
+   location / layers / compass / zoom controls — nothing else until asked. */
+@media (max-width: 860px) {
+  .fkm-app,
+  .fkm-app.is-navigating {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "stage";
+  }
+  .fkm-app .fkm-mtop,
+  .fkm-app .fkm-chips {
+    display: none !important;
+  }
+  .fkm-app .fkm-msearch {
+    top: max(10px, env(safe-area-inset-top));
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 6px 0 4px;
+    border-radius: 14px;
+    background: var(--fkm-surface);
+    box-shadow: var(--fkm-shadow);
+    .fkm-search {
+      flex: 1;
+      min-width: 0;
+      box-shadow: none !important;
+    }
+  }
+  .fkm-msearch__menu {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--fkm-navy);
+    cursor: pointer;
+  }
+  .fkm-app .fkm-controls {
+    top: calc(max(10px, env(safe-area-inset-top)) + 62px);
+  }
+  .fkm-app.view-navigation .fkm-controls {
+    top: 210px;
+  }
+  .fkm-app .fkm-edithint {
+    top: calc(max(10px, env(safe-area-inset-top)) + 62px);
+    right: 66px;
+  }
+  .fkm-app:has(.fkm-side.has-content) .fkm-offline {
+    display: none;
+  }
+}

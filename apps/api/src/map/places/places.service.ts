@@ -7,6 +7,7 @@ import { encodePlusCode } from "../geo/geo-utils";
 import { MapCounter, MapCounterDocument, SavedLocation, SavedLocationDocument, SavedRoute, SavedRouteDocument } from "./place.schemas";
 import { SaveLocationDto, SaveRouteDto, UpdateLocationDto } from "./places.dto";
 import { AddressVerificationService, statusOf } from "./address-verification.service";
+import { MapAvailabilityService } from "../ops/availability.service";
 
 const MAX_LOCATIONS = 50;
 const MAX_ROUTES = 50;
@@ -19,6 +20,7 @@ export class PlacesService {
     @InjectModel(MapCounter.name) private readonly counters: Model<MapCounterDocument>,
     @InjectModel(SavedRoute.name) private readonly routes: Model<SavedRouteDocument>,
     @Optional() private readonly verification?: AddressVerificationService,
+    @Optional() private readonly availability?: MapAvailabilityService,
   ) {}
 
   private oid(id: string, what = "user") {
@@ -148,6 +150,8 @@ export class PlacesService {
     if (count >= MAX_LOCATIONS) throw new BadRequestException(`You can save up to ${MAX_LOCATIONS} places.`);
 
     const countryCode = (dto.countryCode || "HT").toUpperCase();
+    // Digital addresses can be switched off per country / department / commune by the Super Admin.
+    await this.availability?.assertAvailable("digital_addresses", countryCode, { department: dto.department, commune: dto.commune });
     const kind = dto.kind ?? "saved";
     // Only one home and one work place.
     if (kind === "home" || kind === "work") {

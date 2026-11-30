@@ -14,7 +14,9 @@ import {
   Home,
   Hospital,
   Hotel,
+  Landmark,
   Layers,
+  LifeBuoy,
   Loader2,
   MapPin,
   MapPinPlus,
@@ -32,7 +34,9 @@ import {
   Star,
   Box,
   CarFront,
+  TriangleAlert,
   Utensils,
+  WifiOff,
   X,
 } from "lucide-react";
 
@@ -46,6 +50,7 @@ import { DirectionsPanel, NavigationHUD } from "./panels/Directions";
 import { BusinessesPanel, DeliveryPanel, LocationsPanel, openSaved, PoiPanel, SavedPanel, SettingsPanel, startNewPlace } from "./panels/ListPanels";
 import { PlacePanel, refreshPlaces, SmartAddressEditor, StreetViewCard } from "./panels/PlacePanels";
 import { ContributionsPanel, PublicPlaceEditor, startPublicPlace } from "./panels/PublicPlaces";
+import { ExplorePanel, featureOn, LandmarksPanel, loadFeatures, ReportDetail, ReportEditor, ReportsPanel, startReport } from "./panels/OpsPanels";
 import { useHideBottomNav } from "../../components/fockis/FockisBottomNav";
 import "./maps.scss";
 
@@ -55,17 +60,37 @@ import "./maps.scss";
 
 const st = () => useMaps.getState();
 
-const NAV: Array<{ view: MapsView; label: string; icon: React.ReactNode; soon?: boolean }> = [
-  { view: "map", label: "Map", icon: <MapPin size={21} /> },
-  { view: "navigation", label: "Navigation", icon: <Navigation size={21} /> },
-  { view: "delivery", label: "Delivery", icon: <Package size={21} />, soon: true },
-  { view: "locations", label: "My Locations", icon: <Bookmark size={21} /> },
-  { view: "saved", label: "Saved Places", icon: <Star size={21} /> },
-  { view: "contributions", label: "Places I added", icon: <MapPinPlus size={21} /> },
-  { view: "businesses", label: "Businesses", icon: <Building2 size={21} /> },
-  { view: "couriers", label: "Couriers", icon: <Bike size={21} />, soon: true },
-  { view: "orders", label: "Orders", icon: <ShoppingBag size={21} /> },
-  { view: "settings", label: "Settings", icon: <Settings size={21} /> },
+/**
+ * Sidebar. Items whose feature is switched off for the chosen country (or
+ * not built yet) are hidden — never shown as working, never "Coming soon".
+ * `feature`: availability key; `live`: already public before availability existed.
+ */
+interface NavItem {
+  key: string;
+  label: string;
+  icon: React.ReactNode;
+  view?: MapsView;
+  run?: () => void;
+  to?: string;
+  feature?: string;
+  live?: boolean;
+}
+const NAV: NavItem[] = [
+  { key: "map", view: "map", label: "Map", icon: <MapPin size={21} /> },
+  { key: "navigation", view: "navigation", label: "Navigation", icon: <Navigation size={21} />, feature: "navigation", live: true },
+  { key: "explore", view: "explore", label: "Explore", icon: <Compass size={21} /> },
+  { key: "delivery", view: "delivery", label: "Delivery", icon: <Package size={21} />, feature: "delivery", live: false },
+  { key: "businesses", view: "businesses", label: "Businesses", icon: <Building2 size={21} />, feature: "business_discovery", live: true },
+  { key: "landmarks", view: "landmarks", label: "Places & Landmarks", icon: <Landmark size={21} /> },
+  { key: "locations", view: "locations", label: "My Locations & Fockis Address", icon: <Bookmark size={21} />, feature: "digital_addresses", live: true },
+  { key: "add", run: () => startPublicPlace(), label: "Add a Missing Place", icon: <MapPinPlus size={21} />, feature: "place_contributions", live: true },
+  { key: "contributions", view: "contributions", label: "Places I added", icon: <MapPinPlus size={21} />, feature: "place_contributions", live: true },
+  { key: "reports", view: "reports", label: "Report a Problem", icon: <TriangleAlert size={21} />, feature: "road_reports", live: false },
+  { key: "saved", view: "saved", label: "Saved Places", icon: <Star size={21} /> },
+  { key: "couriers", view: "couriers", label: "Couriers", icon: <Bike size={21} />, feature: "courier_registration", live: false },
+  { key: "orders", to: "/orders", label: "Orders", icon: <ShoppingBag size={21} /> },
+  { key: "settings", view: "settings", label: "Settings", icon: <Settings size={21} /> },
+  { key: "help", to: "/support", label: "Help & Support", icon: <LifeBuoy size={21} /> },
 ];
 
 /** OpenStreetMap POI classes (OpenMapTiles schema) per quick category. */
@@ -212,7 +237,10 @@ function TopBar() {
 function SideNav() {
   const view = useMaps((s) => s.view);
   const drawer = useMaps((s) => s.drawerOpen);
+  const features = useMaps((s) => s.features);
   const navigate = useNavigate();
+  const items = NAV.filter((n) => !n.feature || featureOn(features, n.feature, Boolean(n.live)));
+  const courier = featureOn(features, "courier_registration", false);
   return (
     <>
       {drawer && <div className="fkm-scrim" onClick={() => st().set({ drawerOpen: false })} />}
@@ -224,34 +252,37 @@ function SideNav() {
           </button>
         </div>
         <ul>
-          {NAV.map((n) => (
-            <li key={n.view}>
+          {items.map((n) => (
+            <li key={n.key}>
               <button
                 type="button"
-                className={`fkm-nav__item ${view === n.view ? "is-active" : ""}`}
-                aria-current={view === n.view ? "page" : undefined}
+                className={`fkm-nav__item ${n.view && view === n.view ? "is-active" : ""}`}
+                aria-current={n.view && view === n.view ? "page" : undefined}
                 onClick={() => {
                   st().set({ drawerOpen: false });
-                  if (n.view === "orders") return navigate("/orders");
-                  st().set({ view: n.view, editor: null, ...(n.view === "map" ? { poi: null } : {}) });
+                  if (n.to) return navigate(n.to);
+                  if (n.run) return n.run();
+                  st().set({ view: n.view!, editor: null, selectedReport: null, ...(n.view === "map" ? { poi: null } : {}) });
                 }}
               >
                 {n.icon}
                 <span>{n.label}</span>
-                {n.soon && <em>Soon</em>}
+                {n.feature && features?.[n.feature]?.beta && <em>Beta</em>}
               </button>
             </li>
           ))}
         </ul>
-        <div className="fkm-partner">
-          <div className="fkm-partner__art" aria-hidden="true">
-            <Bike size={64} />
+        {courier && (
+          <div className="fkm-partner">
+            <div className="fkm-partner__art" aria-hidden="true">
+              <Bike size={64} />
+            </div>
+            <strong>Become a Fockis Delivery Partner</strong>
+            <button type="button" className="fkm-btn fkm-btn--primary fkm-btn--block" onClick={() => st().set({ view: "couriers", drawerOpen: false })}>
+              Learn more
+            </button>
           </div>
-          <strong>Become a Fockis Delivery Partner</strong>
-          <button type="button" className="fkm-btn fkm-btn--primary fkm-btn--block" disabled title="Courier sign-up opens with Fockis Delivery">
-            Coming soon
-          </button>
-        </div>
+        )}
       </nav>
     </>
   );
@@ -371,7 +402,7 @@ function CategoryBar() {
     { key: "add", label: "Add place", icon: <MapPinPlus size={24} />, run: () => startPublicPlace() },
     { key: "home", label: "Home", icon: <Home size={24} />, run: () => goTo("home") },
     { key: "work", label: "Work", icon: <Briefcase size={24} />, run: () => goTo("work") },
-    { key: "delivery", label: "Delivery", icon: <Package size={24} />, run: () => st().set({ view: "delivery" }) },
+    { key: "report", label: "Report", icon: <TriangleAlert size={24} />, run: () => startReport() },
     { key: "saved", label: "Saved", icon: <Star size={24} />, run: () => st().set({ view: "saved" }) },
     { key: "gas", label: "Gas", icon: <Fuel size={24} />, run: () => findNearby("gas") },
     { key: "food", label: "Food", icon: <Utensils size={24} />, run: () => findNearby("food") },
@@ -410,7 +441,12 @@ function SidePanel() {
   const selected = useMaps((s) => s.selected);
   const editor = useMaps((s) => s.editor);
   const poi = useMaps((s) => s.poi);
-  if (editor) return editor.purpose === "public" ? <PublicPlaceEditor /> : <SmartAddressEditor />;
+  const report = useMaps((s) => s.selectedReport);
+  if (editor) return editor.purpose === "public" ? <PublicPlaceEditor /> : editor.purpose === "report" ? <ReportEditor /> : <SmartAddressEditor />;
+  if (view === "explore") return <ExplorePanel categories={Object.entries(CATEGORIES).map(([key, c]) => ({ key, label: c.label }))} onPick={findNearby} />;
+  if (view === "landmarks") return <LandmarksPanel />;
+  if (view === "reports") return <ReportsPanel />;
+  if (report) return <ReportDetail report={report} />;
   if (view === "contributions") return <ContributionsPanel />;
   if (view === "navigation") return <DirectionsPanel />;
   if (view === "locations") return <LocationsPanel />;
@@ -433,6 +469,9 @@ function SidePanel() {
       <button type="button" className="fkm-btn fkm-btn--outline fkm-btn--block" onClick={() => st().set({ view: "navigation" })}>
         <Navigation size={18} /> Get directions
       </button>
+      <button type="button" className="fkm-btn fkm-btn--outline fkm-btn--block" onClick={() => startReport()}>
+        <TriangleAlert size={18} /> Report a road problem
+      </button>
     </section>
   );
 }
@@ -452,8 +491,24 @@ export default function MapsApp() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { token } = useParams();
-  // Turn-by-turn and the Smart Address form use the whole phone screen.
-  useHideBottomNav(navActive || Boolean(editor));
+  // The map is map-first on phones: no app bottom bar on this screen.
+  useHideBottomNav(true);
+  const country = useMaps((s) => s.country);
+  const online = useMaps((s) => s.online);
+  const selectedReport = useMaps((s) => s.selectedReport);
+  useEffect(() => {
+    void loadFeatures(country);
+  }, [country]);
+  useEffect(() => {
+    const on = () => st().set({ online: true });
+    const off = () => st().set({ online: false });
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
   const handledLink = useRef(false);
 
   useEffect(() => {
@@ -525,7 +580,7 @@ export default function MapsApp() {
     }
   }, [config, params, setParams, token]);
 
-  const mobilePanel = editor || view !== "map" || selected || poi;
+  const mobilePanel = editor || view !== "map" || selected || poi || selectedReport;
 
   // Phones: the bottom sheet covers the lower part of the map. Tell the map,
   // so the selected place, the pin being placed and routes stay in the part
@@ -595,6 +650,9 @@ export default function MapsApp() {
           <>
             <StyleChips />
             <div className="fkm-msearch">
+              <button type="button" className="fkm-msearch__menu" onClick={() => st().set({ drawerOpen: true })} aria-label="Open menu">
+                <Menu size={22} />
+              </button>
               <SearchBox onPick={pickResult} />
             </div>
           </>
@@ -610,10 +668,19 @@ export default function MapsApp() {
         {editor && (
           <div className="fkm-edithint" role="status">
             <MapPin size={18} />{" "}
-            {editor.purpose === "public" ? "Tap the map or drag the pin to the entrance of the place." : "Tap the map or drag the pin to your door. Tap a building to select its outline."}
+            {editor.purpose === "public"
+              ? "Tap the map or drag the pin to the entrance of the place."
+              : editor.purpose === "report"
+                ? "Tap the map or drag the pin to where the problem is."
+                : "Tap the map or drag the pin to your door. Tap a building to select its outline."}
           </div>
         )}
         <NavigationHUD />
+        {!online && (
+          <div className="fkm-offline" role="status">
+            <WifiOff size={14} /> Offline — search, directions and reports need internet
+          </div>
+        )}
       </main>
 
       {!navActive && (

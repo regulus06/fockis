@@ -891,6 +891,24 @@ export const ADMIN_PERMISSION_CATALOG: AdminPermissionDefinition[] = [
     description: "Approve, reject or ask for more information on Smart Addresses.",
     module: "maps",
   },
+  {
+    key: "map.admin.view",
+    label: "View Maps Administration",
+    description: "Open the Maps overview and feature availability, and use features that are in internal testing.",
+    module: "maps",
+  },
+  {
+    key: "map.reports.view",
+    label: "View Road & Map Reports",
+    description: "See road and map problem reports, including who sent them.",
+    module: "maps",
+  },
+  {
+    key: "map.reports.moderate",
+    label: "Moderate Road & Map Reports",
+    description: "Put reports under review, verify, reject, resolve or extend them.",
+    module: "maps",
+  },
 
   // ============================================================
   // ACADEMY

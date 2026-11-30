@@ -171,6 +171,9 @@ export const RolePermissions: Record<Role, Permission[]> = {
     // Maps: review Smart Addresses people add
     Permission.MAP_ADDRESSES_VIEW,
     Permission.MAP_ADDRESSES_VERIFY,
+    Permission.MAP_ADMIN_VIEW,
+    Permission.MAP_REPORTS_VIEW,
+    Permission.MAP_REPORTS_MODERATE,
 
     // Academy: classes, seminars, schools, certificates
     Permission.ACADEMY_VIEW,

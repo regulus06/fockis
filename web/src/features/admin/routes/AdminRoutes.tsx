@@ -30,6 +30,7 @@ import SupportModRoutes from "../support/SupportModRoutes";
 import ServicesSupportRoutes from "../services-support/ServicesSupportRoutes";
 import AddressVerificationRoutes from "../map-addresses/AddressVerificationPages";
 import PublicPlacesReviewRoutes from "../map-addresses/PublicPlacesReviewPages";
+import MapOpsRoutes from "../map-addresses/MapOpsPages";
 import AcademyAdminCenterRoutes from "../academy/AcademyAdminCenterPages";
 import LegalRoutes from "../legal/LegalRoutes";
 import PolicyComplianceRoutes from "../policy-compliance/PolicyComplianceRoutes";
@@ -373,6 +374,12 @@ export function AdminRoutes(): React.ReactElement {
           <Route
             path="map/addresses/*"
             element={guarded([P.MAP_ADDRESSES_VIEW], <AddressVerificationRoutes />)}
+          />
+
+          {/* Maps: overview, road & map reports, feature availability (map.admin.view / map.reports.*). */}
+          <Route
+            path="map/*"
+            element={guarded([P.MAP_ADMIN_VIEW, P.MAP_REPORTS_VIEW, P.MAP_ADDRESSES_VIEW], <MapOpsRoutes />)}
           />
 
           {/* Maps: places people add for everyone's map (same map.addresses.* permissions). */}

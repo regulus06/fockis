@@ -206,10 +206,13 @@ export const ADMIN_NAV: AdminNavItem[] = [
   {
     label: "Maps",
     icon: MapPinned,
-    path: "/admin/map/addresses",
+    path: "/admin/map",
     children: [
+      { label: "Overview", path: "/admin/map", anyOf: [P.MAP_ADMIN_VIEW, P.MAP_REPORTS_VIEW, P.MAP_ADDRESSES_VIEW] },
       { label: "Address Verification", path: "/admin/map/addresses", anyOf: [P.MAP_ADDRESSES_VIEW] },
       { label: "Places Added", path: "/admin/map/places", anyOf: [P.MAP_ADDRESSES_VIEW] },
+      { label: "Road & Map Reports", path: "/admin/map/reports", anyOf: [P.MAP_REPORTS_VIEW, P.MAP_REPORTS_MODERATE] },
+      { label: "Feature Availability", path: "/admin/map/availability", anyOf: [P.MAP_ADMIN_VIEW] },
     ],
   },
   {

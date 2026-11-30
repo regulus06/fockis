@@ -209,3 +209,96 @@
   border-radius: 50%;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
+
+/* Maps overview, reports, availability */
+.fkmo {
+  .fkmo-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 12px;
+    margin-top: 10px;
+  }
+  .fkmo-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 14px 16px;
+    border: 1px solid var(--sm-line);
+    border-left: 4px solid var(--sm-blue);
+    border-radius: 12px;
+    background: var(--sm-card);
+    color: var(--sm-text);
+    text-decoration: none;
+    b {
+      font-size: 24px;
+      color: var(--sm-ink);
+    }
+    span {
+      font-size: 12.5px;
+      color: var(--sm-muted);
+    }
+    &--green { border-left-color: var(--sm-green); }
+    &--amber { border-left-color: var(--sm-amber); }
+    &--red { border-left-color: var(--sm-red); }
+    &--teal { border-left-color: var(--sm-teal); }
+  }
+  a.fkmo-stat:hover {
+    border-color: var(--sm-blue);
+  }
+  .fkmo-note {
+    margin-top: 12px;
+  }
+  .fkmo-features {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+    li {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(90px, auto);
+      gap: 10px;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--sm-line-soft);
+    }
+  }
+  .fkmo-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 6px 16px;
+    margin: 14px 0 0;
+    dt {
+      font-weight: 600;
+      color: var(--sm-muted);
+    }
+    dd {
+      margin: 0;
+    }
+    @media (max-width: 560px) {
+      grid-template-columns: 1fr;
+      dd {
+        margin-bottom: 6px;
+      }
+    }
+  }
+  .fkmo-history {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+    p {
+      margin: 2px 0 0;
+    }
+  }
+  .fkmo-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .fkmo-wide {
+    grid-column: 1 / -1;
+  }
+}

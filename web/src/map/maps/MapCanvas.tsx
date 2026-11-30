@@ -96,6 +96,17 @@ function loadPublicPlaces(map: MapLibreMap) {
         // Older API without community places, or offline: the map works without them.
         publicKey = "";
       });
+    // Road and map reports in view (only where the feature is available).
+    if (useMaps.getState().features?.road_reports?.available === false) {
+      if (useMaps.getState().reports.length) useMaps.getState().set({ reports: [] });
+    } else {
+      mapsApi
+        .roadReports(bounds)
+        .then((r) => {
+          if (publicKey === key) useMaps.getState().set({ reports: r.items });
+        })
+        .catch(() => undefined);
+    }
   }, 450);
 }
 
@@ -550,7 +561,7 @@ export default function MapCanvas() {
     markers.current.editor?.remove();
     markers.current.editor = undefined;
     if (!editor) return;
-    const marker = new Marker({ element: pinElement(editor.purpose === "public" ? "is-editor is-public" : "is-editor", "Drag to adjust"), anchor: "bottom", draggable: true })
+    const marker = new Marker({ element: pinElement(editor.purpose === "public" ? "is-editor is-public" : editor.purpose === "report" ? "is-editor is-report" : "is-editor", "Drag to adjust"), anchor: "bottom", draggable: true })
       .setLngLat([editor.lon, editor.lat])
       .addTo(map);
     marker.on("dragend", () => {
@@ -623,6 +634,29 @@ export default function MapCanvas() {
         return new Marker({ element: el, anchor: "bottom" }).setLngLat([p.longitude, p.latitude]).addTo(map);
       });
   }, [publicPlaces, selected, editor]);
+
+  // Road and map reports: amber = community reported, red = verified.
+  const reports = useMaps((s) => s.reports);
+  const reportMarkers = useRef<Marker[]>([]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    reportMarkers.current.forEach((m) => m.remove());
+    reportMarkers.current = reports.map((r) => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = `fkm-report ${r.verified ? "is-verified" : "is-community"}`;
+      el.setAttribute("aria-label", `${r.label} — ${r.statusLabel}`);
+      el.title = `${r.label} — ${r.statusLabel}`;
+      el.innerHTML = `<span aria-hidden="true">!</span>`;
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (useMaps.getState().editor) return;
+        useMaps.getState().set({ selectedReport: r, selected: null, poi: null, view: "map", mobileSheet: "half" });
+      });
+      return new Marker({ element: el, anchor: "center" }).setLngLat([r.lon, r.lat]).addTo(map);
+    });
+  }, [reports]);
 
   return <div ref={container} className="fkm-canvas" aria-label="Map" role="region" />;
 }

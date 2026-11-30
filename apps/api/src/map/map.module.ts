@@ -30,6 +30,10 @@ import { PublicPlacesAdminController, PublicPlacesController } from "./places/pu
 import { PublicPlacesService } from "./places/public-places.service";
 import { PublicPlace, PublicPlaceSchema } from "./places/public-place.schema";
 import { NotificationsModule } from "../notifications/notifications.module";
+import { MapAvailabilityService } from "./ops/availability.service";
+import { MapOpsAdminController, MapOpsController, MapOpsOverviewService } from "./ops/map-ops.controller";
+import { MAP_OPS_SCHEMAS } from "./ops/map-ops.schemas";
+import { RoadReportsService } from "./ops/road-reports.service";
 import {
   MapCounter,
   MapCounterSchema,
@@ -55,6 +59,7 @@ import {
       { name: MapCounter.name, schema: MapCounterSchema },
       { name: SavedRoute.name, schema: SavedRouteSchema },
       { name: PublicPlace.name, schema: PublicPlaceSchema },
+      ...MAP_OPS_SCHEMAS,
     ]),
   ],
 
@@ -64,6 +69,8 @@ import {
     AddressVerificationController,
     PublicPlacesController,
     PublicPlacesAdminController,
+    MapOpsController,
+    MapOpsAdminController,
   ],
 
   providers: [
@@ -74,12 +81,16 @@ import {
     PlacesService,
     AddressVerificationService,
     PublicPlacesService,
+    MapAvailabilityService,
+    RoadReportsService,
+    MapOpsOverviewService,
   ],
 
   exports: [
     MapService,
     GeoService,
     PlacesService,
+    MapAvailabilityService,
   ],
 })
 export class MapModule {}

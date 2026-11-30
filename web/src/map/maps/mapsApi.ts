@@ -302,12 +302,85 @@ export type SavePublicPlaceInput = Omit<PublicPlace, "id" | "status" | "reviewNo
 
 export const categoryLabel = (c: string) => PUBLIC_CATEGORIES.find(([v]) => v === c)?.[1] ?? "Place";
 
+/* ------------------------------------------------- availability & reports */
+
+export interface FeatureState {
+  feature: string;
+  label: string;
+  stage: "disabled" | "internal" | "beta" | "public" | "suspended";
+  stageLabel: string;
+  available: boolean;
+  beta: boolean;
+  message: string;
+  source: string;
+}
+
+export type ReportCategory =
+  | "missing_road"
+  | "incorrect_street_name"
+  | "incorrect_location"
+  | "blocked_road"
+  | "road_construction"
+  | "damaged_road"
+  | "flooded_road"
+  | "closed_bridge"
+  | "accident"
+  | "traffic_congestion"
+  | "incorrect_directions"
+  | "other";
+
+export interface RoadReport {
+  id: string;
+  category: ReportCategory;
+  label: string;
+  description: string;
+  roadName: string;
+  lat: number;
+  lon: number;
+  status: "reported" | "under_review" | "verified" | "resolved" | "expired" | "rejected";
+  statusLabel: string;
+  verified: boolean;
+  condition: boolean;
+  reportedAt: string | null;
+  expiresAt: string | null;
+  confirmations: number;
+  mine: boolean;
+  reviewNote: string;
+  confirmedByMe: boolean;
+}
+
+/** Same list and wording as the API (the server checks the category again). */
+export const REPORT_CATEGORIES: Array<[ReportCategory, string, boolean]> = [
+  ["blocked_road", "Blocked road", true],
+  ["flooded_road", "Flooded road", true],
+  ["damaged_road", "Damaged road", true],
+  ["road_construction", "Road construction", true],
+  ["closed_bridge", "Closed bridge", true],
+  ["accident", "Accident", true],
+  ["traffic_congestion", "Traffic congestion", true],
+  ["missing_road", "Missing road", false],
+  ["incorrect_street_name", "Incorrect street name", false],
+  ["incorrect_location", "Incorrect location", false],
+  ["incorrect_directions", "Incorrect directions", false],
+  ["other", "Other problem", false],
+];
+
 /* ---------------------------------------------------------------- calls */
 
 const enc = encodeURIComponent;
 
 export const mapsApi = {
   config: () => api<MapsConfig>("/map/config"),
+  availability: (cc: string, area: { department?: string; commune?: string } = {}) =>
+    api<{ countryCode: string; features: Record<string, FeatureState> }>(
+      `/map/availability?cc=${enc(cc)}${area.department ? `&department=${enc(area.department)}` : ""}${area.commune ? `&commune=${enc(area.commune)}` : ""}`,
+    ),
+  roadReports: (b: { south: number; west: number; north: number; east: number }) =>
+    api<{ items: RoadReport[] }>(`/map/road-reports?south=${b.south}&west=${b.west}&north=${b.north}&east=${b.east}`),
+  myRoadReports: () => api<{ items: RoadReport[] }>("/map/road-reports/mine"),
+  addRoadReport: (input: { category: ReportCategory; lat: number; lon: number; accuracyM?: number; description?: string; roadName?: string; expectedHours?: number | null; occurredAt?: string; countryCode?: string }) =>
+    api<{ merged: boolean; report: RoadReport }>("/map/road-reports", { method: "POST", json: input }),
+  voteRoadReport: (id: string, vote: "confirm" | "gone") => api<RoadReport>(`/map/road-reports/${enc(id)}/${vote}`, { method: "POST" }),
   search: (q: string, near?: { lat: number; lon: number }, cc = "ht") =>
     api<PlaceResult[]>(`/map/search?q=${enc(q)}&cc=${enc(cc)}${near ? `&lat=${near.lat}&lon=${near.lon}` : ""}`),
   reverse: (lat: number, lon: number) => api<ReverseResult>(`/map/reverse?lat=${lat}&lon=${lon}`),

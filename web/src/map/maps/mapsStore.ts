@@ -7,7 +7,7 @@ import type { Footprint, MapsConfig, PlaceResult, ReverseResult, RoutePlan, Save
    FOCKIS MAPS STATE
 ============================================================================ */
 
-export type MapsView = "map" | "navigation" | "delivery" | "locations" | "saved" | "businesses" | "couriers" | "orders" | "settings" | "contributions";
+export type MapsView = "map" | "navigation" | "delivery" | "locations" | "saved" | "businesses" | "couriers" | "orders" | "settings" | "contributions" | "explore" | "landmarks" | "reports";
 
 export interface Selection {
   lat: number;
@@ -96,7 +96,7 @@ interface State {
   editor: {
     id?: string;
     kind?: import("./mapsApi").LocationKind;
-    purpose?: "address" | "public";
+    purpose?: "address" | "public" | "report";
     /** Prefill for the public-place form (name from the tapped spot, or the place being edited). */
     draft?: Partial<import("./mapsApi").PublicPlace>;
     lat: number;
@@ -108,6 +108,12 @@ interface State {
   } | null;
   /** Approved community places in the visible area. */
   publicPlaces: import("./mapsApi").PublicPlace[];
+  /** Feature availability for the chosen country (null until loaded). */
+  features: Record<string, import("./mapsApi").FeatureState> | null;
+  /** Active road / map reports in the visible area, and the one opened. */
+  reports: import("./mapsApi").RoadReport[];
+  selectedReport: import("./mapsApi").RoadReport | null;
+  online: boolean;
   origin: Endpoint | null;
   destination: Endpoint | null;
   mode: TravelMode;
@@ -160,6 +166,10 @@ export const useMaps = create<State>((set, get) => ({
   savedRoutes: [],
   editor: null,
   publicPlaces: [],
+  features: null,
+  reports: [],
+  selectedReport: null,
+  online: typeof navigator === "undefined" ? true : navigator.onLine !== false,
   origin: null,
   destination: null,
   mode: loadSettings().defaultMode,

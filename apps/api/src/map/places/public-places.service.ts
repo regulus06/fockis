@@ -8,6 +8,7 @@ import { GeoService } from "../geo/geo.service";
 import { haversineMeters } from "../geo/geo-utils";
 import { PUBLIC_PLACE_STATUSES, PublicPlace, PublicPlaceDocument, type PublicPlaceStatus } from "./public-place.schema";
 import type { SavePublicPlaceDto, UpdatePublicPlaceDto } from "./public-places.dto";
+import { MapAvailabilityService } from "../ops/availability.service";
 
 /* ============================================================================
    PUBLIC PLACES
@@ -70,6 +71,7 @@ export class PublicPlacesService {
     private readonly geo: GeoService,
     @Optional() @InjectConnection() private readonly connection?: Connection,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly availability?: MapAvailabilityService,
   ) {}
 
   /* ---------------------------------------------------------------- views */
@@ -184,6 +186,8 @@ export class PublicPlacesService {
 
     const area = { countryCode: dto.countryCode?.toUpperCase(), department: dto.department, commune: dto.commune, neighborhood: dto.neighborhood };
     await this.fillArea(area, dto.latitude, dto.longitude);
+    // Place contributions can be switched off per country / department / commune by the Super Admin.
+    await this.availability?.assertAvailable("place_contributions", area.countryCode, { department: area.department, commune: area.commune });
     const now = new Date();
     const doc = await this.places.create({
       name: dto.name,
