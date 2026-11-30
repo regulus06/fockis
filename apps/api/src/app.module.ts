@@ -40,6 +40,7 @@ import { WavesModule } from "./waves/waves.module";
 import { EventsModule } from "./events/events.module";
 import { ReportsModule } from "./reports/reports.module";
 import { SupportModule } from "./support/support.module";
+import { ServicesSupportModule } from "./services-support/ss.module";
 import { LegalModule } from "./legal/legal.module";
 import { PolicyCenterModule } from "./policy-center/policy-center.module";
 import { MessagesModule } from "./messages/messages.module";
@@ -379,6 +380,7 @@ import {
     EventsModule,
     ReportsModule,
     SupportModule,
+    ServicesSupportModule,
     LegalModule,
     PolicyCenterModule,
     MessagesModule,

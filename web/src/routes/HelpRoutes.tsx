@@ -40,8 +40,8 @@ export function HelpRoutes() {
       <Route path="/help/returns" element={<HelpArticlePage articleId="shop-returns" />} />
       <Route path="/help/shipping" element={<HelpArticlePage articleId="shop-shipping" />} />
 
-      {/* Older / alternative addresses */}
-      <Route path="/support" element={<Navigate to="/help" replace />} />
+      {/* Older / alternative addresses. (/support is now the official Fockis
+          Services & Support Center — see ServicesSupportRoutes.) */}
       <Route path="/help/*" element={<Navigate to="/help" replace />} />
     </>
   );

@@ -12,6 +12,7 @@ const get = (o: Doc, path: string): any => path.split('.').reduce((v, k) => (v =
 const same = (a: any, b: any) => (a instanceof Types.ObjectId || b instanceof Types.ObjectId ? String(a) === String(b) : a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : a === b);
 
 function matchValue(v: any, cond: any): boolean {
+  if (cond instanceof RegExp) return Array.isArray(v) ? v.some((x) => typeof x === 'string' && cond.test(x)) : typeof v === 'string' && cond.test(v);
   if (cond && typeof cond === 'object' && !(cond instanceof Types.ObjectId) && !(cond instanceof Date) && !Array.isArray(cond)) {
     return Object.entries(cond).every(([op, c]) => {
       if (op === '$ne') return Array.isArray(v) ? !v.some((x) => same(x, c)) : !same(v ?? null, c);
@@ -22,6 +23,7 @@ function matchValue(v: any, cond: any): boolean {
       if (op === '$gt') return v != null && v > (c as any);
       if (op === '$lte') return v != null && v <= (c as any);
       if (op === '$elemMatch') return Array.isArray(v) && v.some((x) => matches(x, c as Doc));
+      if (op === '$exists') return c ? v !== undefined : v === undefined;
       throw new Error(`op ${op}`);
     });
   }
@@ -57,10 +59,15 @@ function setPath(o: Doc, path: string, v: any) {
 
 function applyUpdate(doc: Doc, u: Doc) {
   for (const [k, v] of Object.entries(u.$set ?? {})) setPath(doc, k, v);
-  for (const [k, v] of Object.entries(u.$push ?? {})) (doc[k] ??= []).push(v);
+  for (const [k, v] of Object.entries(u.$push ?? {})) {
+    const list = (doc[k] ??= []);
+    if (v && typeof v === 'object' && Array.isArray((v as Doc).$each)) list.push(...(v as Doc).$each);
+    else list.push(v);
+  }
   for (const [k, v] of Object.entries(u.$addToSet ?? {})) {
     doc[k] ??= [];
-    if (!doc[k].some((x: any) => same(x, v))) doc[k].push(v);
+    const items = v && typeof v === 'object' && Array.isArray((v as Doc).$each) ? (v as Doc).$each : [v];
+    for (const it of items) if (!doc[k].some((x: any) => same(x, it))) doc[k].push(it);
   }
   for (const [k, v] of Object.entries(u.$inc ?? {})) doc[k] = (doc[k] ?? 0) + (v as number);
   for (const [k, v] of Object.entries(u.$pull ?? {})) doc[k] = (doc[k] ?? []).filter((x: Doc) => !matches(x, v as Doc));
@@ -102,6 +109,10 @@ export function fakeModel(unique: string[][] = []) {
       rows.push(doc);
       return { ...doc, toObject: () => clone(doc) };
     },
+    insertMany: async (ds: Doc[]) => {
+      for (const d of ds) await m.create(d);
+      return ds;
+    },
     updateOne: (f: Doc, u: Doc, opts: Doc = {}) => ({
       exec: async () => {
         const doc = rows.find((r) => matches(r, f));
@@ -141,9 +152,15 @@ export function fakeModel(unique: string[][] = []) {
         return { deletedCount: n };
       },
     }),
-    findOneAndUpdate: (f: Doc, u: Doc) => {
+    findOneAndUpdate: (f: Doc, u: Doc, opts: Doc = {}) => {
       const run = async () => {
-        const doc = rows.find((r) => matches(r, f));
+        let doc = rows.find((r) => matches(r, f));
+        if (!doc && opts.upsert) {
+          doc = { createdAt: new Date() } as Doc;
+          for (const [k, v] of Object.entries(f)) if (typeof v !== 'object' || v instanceof Types.ObjectId) setPath(doc, k, v);
+          if (!('_id' in doc)) doc._id = new Types.ObjectId();
+          rows.push(doc);
+        }
         if (!doc) return null;
         applyUpdate(doc, u);
         return clone(doc);

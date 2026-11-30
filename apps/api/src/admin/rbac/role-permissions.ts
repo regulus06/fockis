@@ -149,6 +149,17 @@ export const RolePermissions: Record<Role, Permission[]> = {
     Permission.SUPPORT_SETTINGS,
     Permission.HELP_CONTENT_MANAGE,
 
+    // Official Fockis Services & Support (publishing the public page and its
+    // settings stay with super admins or a custom role).
+    Permission.SERVICES_SUPPORT_VIEW,
+    Permission.SERVICES_SUPPORT_MANAGE,
+    Permission.SERVICES_SUPPORT_REPLY,
+    Permission.SERVICES_SUPPORT_NOTES,
+    Permission.SERVICES_SUPPORT_CUSTOMERS,
+    Permission.SERVICES_SUPPORT_PAGE_EDIT,
+    Permission.SERVICES_SUPPORT_CATALOG,
+    Permission.SERVICES_SUPPORT_EXPORT,
+
     // Maps: review Smart Addresses people add
     Permission.MAP_ADDRESSES_VIEW,
     Permission.MAP_ADDRESSES_VERIFY,

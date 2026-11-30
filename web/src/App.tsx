@@ -25,6 +25,7 @@ import { AdminRoutes } from "./features/admin/routes/AdminRoutes";
 import { RealestateRoutes } from "./routes/RealestateRoutes";
 import { CareersRoutes } from "./routes/CareersRoutes";
 import { HelpRoutes } from "./routes/HelpRoutes";
+import { ServicesSupportRoutes } from "./routes/ServicesSupportRoutes";
 import { PolicyCenterRoutes } from "./routes/PolicyCenterRoutes";
 import NotificationsPage from "./features/notifications/pages/NotificationsPage";
 import { EmployerRoutes } from "./features/employer/routes/EmployerRoutes";
@@ -1063,6 +1064,13 @@ function FockisApp(): React.JSX.Element {
         path="/website-studio/*"
         element={<WebsiteStudioRoutes />}
       />
+
+      {/* ====================================================================
+          OFFICIAL FOCKIS SERVICES & SUPPORT CENTER (/support/*): own
+          navigation and footer, open to guests.
+      ==================================================================== */}
+
+      {ServicesSupportRoutes()}
 
       <Route
         path="/s/:siteSlug/*"

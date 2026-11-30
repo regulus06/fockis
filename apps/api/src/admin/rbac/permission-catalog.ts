@@ -754,6 +754,66 @@ export const ADMIN_PERMISSION_CATALOG: AdminPermissionDefinition[] = [
     description: "Create, edit, publish and archive Help Center articles and FAQs.",
     module: "support",
   },
+  {
+    key: "services_support.view",
+    label: "View Services & Support",
+    description: "See official Fockis service requests, support tickets, consultations, contact inquiries and customer records.",
+    module: "services_support",
+  },
+  {
+    key: "services_support.manage",
+    label: "Manage Requests & Tickets",
+    description: "Create requests on behalf of customers, assign, change status and priority, schedule follow-ups and consultations.",
+    module: "services_support",
+  },
+  {
+    key: "services_support.reply",
+    label: "Reply to Customers",
+    description: "Write to customers in request and ticket conversations.",
+    module: "services_support",
+  },
+  {
+    key: "services_support.notes",
+    label: "Private Notes",
+    description: "Read and write private internal notes (never shown to customers).",
+    module: "services_support",
+  },
+  {
+    key: "services_support.customers",
+    label: "Register Customer Information",
+    description: "Create and update private customer records, field visits, photos and documents.",
+    module: "services_support",
+  },
+  {
+    key: "services_support.page.edit",
+    label: "Edit Public Page",
+    description: "Edit the draft of the public Fockis Services & Support page.",
+    module: "services_support",
+  },
+  {
+    key: "services_support.page.publish",
+    label: "Publish Public Page",
+    description: "Publish, restore and reset the public Fockis Services & Support page.",
+    module: "services_support",
+  },
+  {
+    key: "services_support.catalog",
+    label: "Manage Service Catalog",
+    description: "Add, edit, reorder, publish and archive professional services.",
+    module: "services_support",
+  },
+  {
+    key: "services_support.export",
+    label: "Export Services & Support",
+    description: "Export requests and tickets to CSV.",
+    module: "services_support",
+  },
+  {
+    key: "services_support.settings",
+    label: "Services & Support Settings",
+    description: "Change Services & Support settings.",
+    module: "services_support",
+  },
 
   // ============================================================
   // MAPS

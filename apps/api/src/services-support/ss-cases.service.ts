@@ -1,0 +1,430 @@
+/**
+ * Cases of the official Fockis Services & Support Center: validation of the
+ * four forms, creation (public, signed-in customers, or staff on behalf of a
+ * customer), private files, the customer view (no internal notes, no private
+ * reasons, no staff-only files) and the conversation.
+ */
+
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { randomUUID } from "crypto";
+import { Types } from "mongoose";
+
+import { SupportAttachmentsService, type UploadedSupportFile } from "../support/services/support-attachments.service";
+import { ATTACHMENT_MAX_BYTES, ATTACHMENT_TYPES } from "../support/support.constants";
+import { CloudStorageService } from "../uploads/cloud-storage.service";
+import {
+  AWAITING_CUSTOMER,
+  CASE_KINDS,
+  CONSULTATION_METHODS,
+  CONTACT_METHODS,
+  CUSTOMER_TYPES,
+  FINAL_STATUSES,
+  INITIAL_STATUS,
+  LANGUAGES,
+  MAX_FILES_PER_UPLOAD,
+  PRIORITIES,
+  SOURCES,
+  SS,
+  STATUS_LABEL,
+  SUPPORT_SCOPE,
+  TICKET_CATEGORIES,
+  TICKET_PLATFORMS,
+  type CaseKind,
+} from "./ss.constants";
+import { oid, type Lean } from "./ss.schemas";
+import { SsStore, fullName, sha } from "./ss.store";
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+export const str = (v: unknown, max: number, d = ""): string => (typeof v === "string" ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, max) : d);
+const pick = <T extends readonly string[]>(v: unknown, list: T, d: T[number]): T[number] => ((list as readonly string[]).includes(String(v)) ? (String(v) as T[number]) : d);
+const ymd = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+
+/** Never store tokens, passwords or query secrets from a reported page address. */
+export function sanitizeUrl(v: unknown): string {
+  const s = str(v, 500);
+  if (!s) return "";
+  try {
+    const u = new URL(s, "https://fockis.invalid");
+    if (!/^https?:$/.test(u.protocol)) return "";
+    for (const k of [...u.searchParams.keys()]) if (/token|key|secret|password|code|session|auth|sig/i.test(k)) u.searchParams.set(k, "[removed]");
+    u.hash = "";
+    return (u.origin === "https://fockis.invalid" ? u.pathname + u.search : u.toString()).slice(0, 500);
+  } catch {
+    return "";
+  }
+}
+
+export interface Who {
+  userId: string | null;
+  staff?: boolean;
+  ip?: string | null;
+}
+
+@Injectable()
+export class SsCasesService {
+  constructor(
+    readonly s: SsStore,
+    private readonly storage: CloudStorageService,
+    private readonly files: SupportAttachmentsService,
+  ) {}
+
+  /* ================================================================ input */
+
+  private contact(b: Lean, mode: "public" | "staff" | "draft") {
+    const c = {
+      firstName: str(b?.firstName, 80),
+      lastName: str(b?.lastName, 80),
+      email: str(b?.email, 200).toLowerCase(),
+      phone: str(b?.phone, 40),
+      whatsapp: str(b?.whatsapp, 40),
+      language: pick(b?.language, LANGUAGES, "en"),
+      contactMethod: pick(b?.contactMethod, CONTACT_METHODS, "email"),
+      contactTime: str(b?.contactTime, 80),
+    };
+    if (c.email && !EMAIL.test(c.email)) throw new BadRequestException("Enter a valid email address.");
+    if (mode === "public") {
+      if (!c.firstName) throw new BadRequestException("Enter your first name.");
+      if (!c.email) throw new BadRequestException("Enter your email address.");
+    } else if (mode === "staff") {
+      // Registered during a visit or a call: an email or a phone number is enough.
+      if (!c.firstName && !c.lastName) throw new BadRequestException("Enter the customer's name.");
+      if (!c.email && !c.phone && !c.whatsapp) throw new BadRequestException("Enter an email address or a phone number.");
+    }
+    return c;
+  }
+
+  private entity(b: Lean) {
+    return {
+      customerType: pick(b?.customerType, CUSTOMER_TYPES, "individual"),
+      name: str(b?.name, 160),
+      category: str(b?.category, 80),
+      representative: str(b?.representative, 120),
+      position: str(b?.position, 80),
+      fockisPage: str(b?.fockisPage, 300),
+      website: str(b?.website, 300),
+      social: (Array.isArray(b?.social) ? b.social : String(b?.social ?? "").split(/[\s,]+/)).map((x: unknown) => str(x, 300)).filter(Boolean).slice(0, 8),
+      street: str(b?.street, 200),
+      city: str(b?.city, 100),
+      region: str(b?.region, 100),
+      postalCode: str(b?.postalCode, 20),
+      country: str(b?.country, 80),
+    };
+  }
+
+  /** Published services by id (unknown or archived ids are refused). */
+  private async servicesFor(ids: unknown): Promise<Lean[]> {
+    const list = (Array.isArray(ids) ? ids : []).map(oid).filter(Boolean) as Types.ObjectId[];
+    if (!list.length) return [];
+    const rows = (await this.s.services.find({ _id: { $in: list.slice(0, 10) }, status: "published" }).select("name available").lean().exec()) as Lean[];
+    if (rows.length !== Math.min(list.length, 10)) throw new BadRequestException("One of the selected services is not available.");
+    return rows;
+  }
+
+  /** Builds a validated case document from a form (public or staff). */
+  async build(kind: CaseKind, b: Lean, who: Who): Promise<Lean> {
+    if (!(CASE_KINDS as readonly string[]).includes(kind)) throw new BadRequestException("Unknown form.");
+    const contact = this.contact(b?.contact ?? b, !who.staff ? "public" : b?.status === "draft" ? "draft" : "staff");
+    const doc: Lean = { kind, contact, entity: this.entity(b?.entity ?? b), supportScope: SUPPORT_SCOPE };
+    if (kind === "service_request") {
+      const svcs = await this.servicesFor(b?.serviceIds);
+      doc.serviceIds = svcs.map((x) => x._id);
+      doc.serviceNames = svcs.map((x) => x.name);
+      doc.title = str(b?.title, 160) || doc.serviceNames.join(", ");
+      doc.description = str(b?.description, 5000);
+      doc.objectives = str(b?.objectives, 3000);
+      doc.problems = str(b?.problems, 3000);
+      doc.requirements = str(b?.requirements, 3000);
+      doc.expectedDate = ymd(b?.expectedDate);
+      doc.budget = str(b?.budget, 80);
+      if (!who.staff || b?.status !== "draft") {
+        if (!svcs.length && !doc.title) throw new BadRequestException("Choose at least one service.");
+        if (doc.description.length < 10) throw new BadRequestException("Describe the work you need (at least a sentence).");
+      }
+    } else if (kind === "ticket") {
+      doc.title = str(b?.subject ?? b?.title, 160);
+      doc.description = str(b?.description, 5000);
+      doc.ticket = {
+        platform: pick(b?.platform, TICKET_PLATFORMS, "other"),
+        category: pick(b?.category, TICKET_CATEGORIES, "other"),
+        pageUrl: sanitizeUrl(b?.pageUrl),
+        steps: str(b?.steps, 3000),
+        expected: str(b?.expected, 2000),
+        actual: str(b?.actual, 2000),
+        startedOn: ymd(b?.startedOn),
+        errorMessage: str(b?.errorMessage, 2000),
+        diagnostics: this.diagnostics(b?.diagnostics),
+      };
+      doc.customerUrgency = pick(b?.urgency, PRIORITIES, "normal");
+      doc.priority = doc.customerUrgency === "urgent" ? "high" : doc.customerUrgency;
+      // The affected page is stored for reference only; it grants nothing to that entity.
+      const eType = pick(b?.affectedEntityType, ["", "organization", "business", "school", "store", "employer", "user"] as const, "");
+      const eId = oid(b?.affectedEntityId);
+      doc.affectedEntityType = eId ? eType : "";
+      doc.affectedEntityId = eId && eType ? eId : null;
+      if (doc.title.length < 4) throw new BadRequestException("Enter a short subject for the ticket.");
+      if (doc.description.length < 10) throw new BadRequestException("Describe the problem (at least a sentence).");
+    } else if (kind === "consultation") {
+      doc.title = str(b?.title, 160) || "Consultation";
+      doc.description = str(b?.description, 5000);
+      doc.consultation = {
+        type: str(b?.consultationType, 80) || "General",
+        preferredDate: ymd(b?.preferredDate),
+        preferredTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(b?.preferredTime ?? "")) ? b.preferredTime : "",
+        timeZone: str(b?.timeZone, 60),
+        method: pick(b?.method, CONSULTATION_METHODS, "online"),
+        startsAt: null,
+        durationMinutes: 30,
+        meetingLink: "",
+        location: "",
+      };
+      if (!doc.consultation.preferredDate || !doc.consultation.preferredTime) throw new BadRequestException("Choose a preferred date and time.");
+      if (doc.consultation.preferredDate < new Date().toISOString().slice(0, 10)) throw new BadRequestException("Choose a date in the future.");
+      if (doc.description.length < 5) throw new BadRequestException("Tell us briefly what you would like to discuss.");
+    } else {
+      doc.title = str(b?.subject ?? b?.title, 160);
+      doc.description = str(b?.message ?? b?.description, 5000);
+      if (doc.title.length < 2) throw new BadRequestException("Enter a subject.");
+      if (doc.description.length < 5) throw new BadRequestException("Write your message.");
+    }
+    const consent = b?.consent === true || b?.consent === "true";
+    if (!who.staff && !consent) throw new BadRequestException("Please agree to be contacted about your request.");
+    doc.consent = { contact: consent, at: consent ? new Date() : null };
+    return doc;
+  }
+
+  private diagnostics(d: unknown) {
+    if (!d || typeof d !== "object") return null;
+    const x = d as Lean;
+    // Only these fields are ever kept — never cookies, tokens or page contents.
+    return {
+      module: str(x.module, 80),
+      appVersion: str(x.appVersion, 40),
+      browser: str(x.browser, 120),
+      os: str(x.os, 80),
+      device: str(x.device, 40),
+      screen: str(x.screen, 20),
+      language: str(x.language, 20),
+      pageUrl: sanitizeUrl(x.pageUrl),
+    };
+  }
+
+  /* ============================================================== create */
+
+  /**
+   * Saves a case. The same submission sent twice within 10 minutes returns
+   * the first one (no second record, no second email).
+   */
+  async create(kind: CaseKind, b: Lean, who: Who, files: UploadedSupportFile[] = [], extra: Lean = {}): Promise<{ c: Lean; duplicate: boolean }> {
+    const doc = await this.build(kind, b, who);
+    const draft = who.staff && b?.status === "draft";
+    const bucket = Math.floor(Date.now() / 600000);
+    const dedupeKey = draft ? null : `${kind}:${sha([doc.contact.email, doc.title, String(doc.description).slice(0, 300)].join("|"))}:${bucket}`;
+    if (dedupeKey) {
+      const existing = (await this.s.cases.findOne({ dedupeKey }).lean().exec()) as Lean | null;
+      if (existing) return { c: existing, duplicate: true };
+    }
+    if (files.length > MAX_FILES_PER_UPLOAD) throw new BadRequestException(`Attach up to ${MAX_FILES_PER_UPLOAD} files.`);
+    const _id = new Types.ObjectId();
+    const attachments = await this.upload(String(_id), files, who.staff ? "staff" : "customer", true);
+    const now = new Date();
+    const reference = await this.s.nextReference(kind);
+    const status = draft ? "draft" : INITIAL_STATUS[kind];
+    const source = who.staff ? pick(b?.source, SOURCES, "admin_registration") : pick(b?.source, ["public_website", "fockis_app"] as const, "public_website");
+    const record = {
+      _id,
+      ...doc,
+      reference,
+      status,
+      source,
+      requesterUserId: who.staff ? oid(b?.requesterUserId) : oid(who.userId),
+      submittedById: who.staff ? oid(who.userId) : null,
+      attachments,
+      messages: [],
+      notes: [],
+      history: [{ from: "", to: status, byId: oid(who.userId), byName: "", publicNote: "", privateReason: "", at: now }],
+      lastActivityAt: now,
+      staffUnread: !who.staff,
+      customerUnread: false,
+      dedupeKey,
+      formVersion: 1,
+      ...extra,
+    };
+    try {
+      await this.s.cases.create(record);
+    } catch (e: any) {
+      if (e?.code === 11000 && dedupeKey) {
+        const existing = (await this.s.cases.findOne({ dedupeKey }).lean().exec()) as Lean;
+        return { c: existing, duplicate: true };
+      }
+      throw e;
+    }
+    const c = (await this.s.cases.findById(_id).lean().exec()) as Lean;
+    if (!draft) await this.announce(c, who);
+    return { c, duplicate: false };
+  }
+
+  /** Confirmation email + notifications after a case is really saved. */
+  async announce(c: Lean, who: Who) {
+    if (c.contact?.email && (!who.staff || c.consent?.contact)) await this.s.sendConfirmation(c);
+    const label = c.kind === "service_request" ? "Service request" : c.kind === "ticket" ? "Support ticket" : c.kind === "consultation" ? "Consultation request" : "Contact inquiry";
+    if (c.requesterUserId) {
+      await this.s.notify([c.requesterUserId], {
+        title: `${label} received`,
+        message:
+          c.kind === "service_request"
+            ? "Your service request has been successfully submitted. A member of the Fockis team will contact you very soon."
+            : `We received ${c.reference}. A member of the Fockis team will get back to you.`,
+        link: `/support/my-requests/${String(c._id)}`,
+        entityId: String(c._id),
+      });
+    }
+    if (!who.staff) {
+      const urgent = c.kind === "ticket" && (c.customerUrgency === "urgent" || c.ticket?.category === "security_concern");
+      await this.s.notifyStaff(c, urgent ? `Urgent ticket ${c.reference}` : `New ${label.toLowerCase()} ${c.reference}`, `${fullName(c.contact) || c.contact?.email}: ${c.title}`.slice(0, 200));
+    }
+  }
+
+  /* =============================================================== files */
+
+  async upload(caseId: string, files: UploadedSupportFile[], by: "customer" | "staff", visible: boolean) {
+    const out: Lean[] = [];
+    for (const f of files) {
+      if (!f?.buffer?.length) continue;
+      if (!ATTACHMENT_TYPES[f.mimetype]) throw new BadRequestException("Attach images (PNG, JPG, GIF, WebP), videos (MP4, WebM, MOV), PDFs or text files.");
+      if (f.size > ATTACHMENT_MAX_BYTES) throw new BadRequestException("Files can be up to 25 MB each.");
+      // Same checks as Help & Support (type sniffing), private storage under this case only.
+      const stored = await this.files.upload(`ss-${caseId}-${randomUUID().slice(0, 8)}`, f, by === "staff");
+      out.push({ ...stored, visibleToCustomer: visible, uploadedBy: by, createdAt: new Date() });
+    }
+    return out;
+  }
+
+  async fileLink(c: Lean, key: string, staff: boolean) {
+    const all = [...(c.attachments ?? []), ...(c.messages ?? []).flatMap((m: Lean) => m.attachments ?? [])];
+    const allowed = staff ? all : all.filter((a: Lean) => a.visibleToCustomer !== false);
+    return this.files.link(allowed, String(key ?? ""));
+  }
+
+  /* ======================================================= customer view */
+
+  /** What a customer may see. Notes, private reasons and staff-only files are removed here. */
+  customerView(c: Lean, names: Map<string, string> = new Map()) {
+    return {
+      id: String(c._id),
+      reference: c.reference,
+      provider: "Official Fockis Support (Fockis LLC)",
+      kind: c.kind,
+      status: c.status,
+      statusLabel: STATUS_LABEL[c.status] ?? c.status,
+      title: c.title,
+      description: c.description,
+      services: c.serviceNames ?? [],
+      createdAt: c.createdAt,
+      lastActivityAt: c.lastActivityAt,
+      awaitingCustomer: AWAITING_CUSTOMER.has(c.status),
+      final: FINAL_STATUSES.has(c.status),
+      canReopen: c.kind === "ticket" && ["resolved", "closed"].includes(c.status) && Date.now() - new Date(c.resolvedAt ?? c.closedAt ?? c.updatedAt).getTime() < 30 * 86400000,
+      canCancel: c.kind !== "ticket" && !FINAL_STATUSES.has(c.status) && !["in_progress"].includes(c.status),
+      canConfirm: c.kind === "ticket" && c.status === "resolved",
+      feedback: c.feedback?.at ? { rating: c.feedback.rating, comment: c.feedback.comment } : null,
+      consultation: c.kind === "consultation" ? { ...c.consultation } : null,
+      ticket: c.kind === "ticket" ? { platform: c.ticket?.platform, category: c.ticket?.category, pageUrl: c.ticket?.pageUrl } : null,
+      attachments: (c.attachments ?? []).filter((a: Lean) => a.visibleToCustomer !== false).map(fileOut),
+      messages: (c.messages ?? []).map((m: Lean) => ({
+        id: String(m._id),
+        author: m.author,
+        name: m.author === "agent" ? m.authorName || names.get(String(m.authorId)) || "Fockis Support" : m.author === "system" ? "Fockis" : fullName(c.contact) || "You",
+        body: m.body,
+        createdAt: m.createdAt,
+        attachments: (m.attachments ?? []).filter((a: Lean) => a.visibleToCustomer !== false).map(fileOut),
+      })),
+      history: (c.history ?? []).filter((h: Lean) => h.to && h.to !== "draft").map((h: Lean) => ({ status: h.to, label: STATUS_LABEL[h.to] ?? h.to, note: h.publicNote || "", at: h.at })),
+      unread: Boolean(c.customerUnread),
+    };
+  }
+
+  /* ======================================================= conversation */
+
+  async customerReply(c: Lean, body: string, files: UploadedSupportFile[], who: Who) {
+    const text = str(body, 5000);
+    if (!text && !files.length) throw new BadRequestException("Write a message or attach a file.");
+    if (["cancelled", "closed"].includes(c.status)) throw new BadRequestException("This request is closed. Submit a new one, or reopen a resolved ticket.");
+    if ((c.messages ?? []).length >= 300) throw new BadRequestException("This conversation is too long. Submit a new request.");
+    const attachments = await this.upload(String(c._id), files.slice(0, MAX_FILES_PER_UPLOAD), "customer", true);
+    const now = new Date();
+    const set: Lean = { lastActivityAt: now, staffUnread: true };
+    let history: Lean | null = null;
+    // A reply to "awaiting customer" puts the case back in the team's hands.
+    const next = c.status === "awaiting_customer" ? "in_progress" : c.status === "awaiting_information" ? "under_review" : null;
+    if (next) {
+      set.status = next;
+      history = { from: c.status, to: next, byId: oid(who.userId), byName: "Customer", publicNote: "", privateReason: "Customer replied", at: now };
+    }
+    await this.s.cases.updateOne({ _id: c._id }, { $push: { messages: { author: "customer", authorId: oid(who.userId), body: text, attachments, createdAt: now }, ...(history ? { history } : {}) }, $set: set }).exec();
+    await this.s.notifyStaff(c, `Customer reply on ${c.reference}`, text.slice(0, 160) || "New file attached.", SS.VIEW);
+  }
+
+  /** Cancel (requests), confirm resolution, reopen (tickets), feedback. */
+  async customerAction(c: Lean, action: string, b: Lean, who: Who) {
+    const now = new Date();
+    const move = async (to: string, note = "") => {
+      await this.s.cases
+        .updateOne(
+          { _id: c._id, status: c.status },
+          {
+            $set: { status: to, lastActivityAt: now, staffUnread: true, ...(to === "closed" ? { closedAt: now } : {}), ...(to === "reopened" ? { resolvedAt: null, closedAt: null } : {}) },
+            $push: { history: { from: c.status, to, byId: oid(who.userId), byName: "Customer", publicNote: note, privateReason: "", at: now } },
+          },
+        )
+        .exec();
+      await this.s.notifyStaff(c, `${c.reference}: ${STATUS_LABEL[to]}`, `The customer changed the request to ${STATUS_LABEL[to]}.${note ? ` ${note}` : ""}`);
+    };
+    const view = this.customerView(c);
+    if (action === "cancel") {
+      if (!view.canCancel) throw new BadRequestException("This request can no longer be cancelled here. Write to the team instead.");
+      return move("cancelled", str(b?.reason, 300));
+    }
+    if (action === "confirm") {
+      if (!view.canConfirm) throw new BadRequestException("Only a resolved ticket can be confirmed.");
+      return move("closed", "The customer confirmed the problem is solved.");
+    }
+    if (action === "reopen") {
+      if (!view.canReopen) throw new BadRequestException("This ticket cannot be reopened. Submit a new ticket.");
+      const why = str(b?.reason, 1000);
+      if (why.length < 5) throw new BadRequestException("Tell us what still does not work.");
+      await move("reopened", "The problem continues after resolution.");
+      await this.s.cases.updateOne({ _id: c._id }, { $push: { messages: { author: "customer", authorId: oid(who.userId), body: why, attachments: [], createdAt: now } } }).exec();
+      return;
+    }
+    if (action === "feedback") {
+      if (!FINAL_STATUSES.has(c.status)) throw new BadRequestException("You can rate the help once the request is finished.");
+      const rating = Number(b?.rating);
+      if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new BadRequestException("Choose a rating from 1 to 5.");
+      await this.s.cases.updateOne({ _id: c._id }, { $set: { feedback: { rating, comment: str(b?.comment, 1000), at: now } } }).exec();
+      return;
+    }
+    throw new BadRequestException("Unknown action.");
+  }
+
+  /* ================================================================ access */
+
+  /** A signed-in customer's own case (by account), never by organization role. */
+  async ownCase(id: string, userId: string | null): Promise<Lean> {
+    const _id = oid(id);
+    if (!_id || !userId) throw new NotFoundException("Request not found.");
+    const c = (await this.s.cases.findOne({ _id, requesterUserId: new Types.ObjectId(userId), status: { $ne: "draft" } }).lean().exec()) as Lean | null;
+    if (!c) throw new NotFoundException("Request not found.");
+    return c;
+  }
+
+  async byTrackToken(payload: Lean | null): Promise<Lean> {
+    if (!payload?.c) throw new ForbiddenException("This tracking link has expired. Verify your email again.");
+    const c = (await this.s.cases.findOne({ _id: oid(payload.c), status: { $ne: "draft" } }).lean().exec()) as Lean | null;
+    if (!c || sha(String(c.contact?.email ?? "")) !== payload.e) throw new ForbiddenException("This tracking link has expired. Verify your email again.");
+    return c;
+  }
+}
+
+export function fileOut(a: Lean) {
+  return { key: a.key, name: a.name, mimeType: a.mimeType, size: a.size };
+}

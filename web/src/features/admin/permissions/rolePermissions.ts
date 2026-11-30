@@ -90,6 +90,17 @@ export const ROLE_PERMISSIONS: Record<
     P.SUPPORT_SETTINGS,
     P.HELP_CONTENT_MANAGE,
 
+    // Official Fockis Services & Support (publishing and settings stay with
+    // super admins or a custom role, as on the server).
+    P.SERVICES_SUPPORT_VIEW,
+    P.SERVICES_SUPPORT_MANAGE,
+    P.SERVICES_SUPPORT_REPLY,
+    P.SERVICES_SUPPORT_NOTES,
+    P.SERVICES_SUPPORT_CUSTOMERS,
+    P.SERVICES_SUPPORT_PAGE_EDIT,
+    P.SERVICES_SUPPORT_CATALOG,
+    P.SERVICES_SUPPORT_EXPORT,
+
     P.USERS_VIEW,
     P.USERS_VIEW_BASIC,
     P.USERS_VIEW_CONTACT,

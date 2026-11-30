@@ -306,6 +306,21 @@ export enum Permission {
   HELP_CONTENT_MANAGE = "help.content.manage",
 
   // ========================================================================
+  // OFFICIAL FOCKIS SERVICES & SUPPORT CENTER (platform scope)
+  // ========================================================================
+
+  SERVICES_SUPPORT_VIEW = "services_support.view",
+  SERVICES_SUPPORT_MANAGE = "services_support.manage",
+  SERVICES_SUPPORT_REPLY = "services_support.reply",
+  SERVICES_SUPPORT_NOTES = "services_support.notes",
+  SERVICES_SUPPORT_CUSTOMERS = "services_support.customers",
+  SERVICES_SUPPORT_PAGE_EDIT = "services_support.page.edit",
+  SERVICES_SUPPORT_PAGE_PUBLISH = "services_support.page.publish",
+  SERVICES_SUPPORT_CATALOG = "services_support.catalog",
+  SERVICES_SUPPORT_EXPORT = "services_support.export",
+  SERVICES_SUPPORT_SETTINGS = "services_support.settings",
+
+  // ========================================================================
   // MAPS — Smart Address verification
   // ========================================================================
 

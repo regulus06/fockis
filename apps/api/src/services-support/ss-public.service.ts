@@ -1,0 +1,263 @@
+/**
+ * Public side of the official Fockis Services & Support Center: the
+ * published page (the draft only for App Admins who may edit it), the
+ * service catalog, FAQs, search over published content, submissions,
+ * secure tracking for guests, and "My Services & Support" for signed-in
+ * customers.
+ */
+
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { randomInt } from "crypto";
+import { Types } from "mongoose";
+
+import { hasPermission, type Actor } from "../reports/utils/actor";
+import type { UploadedSupportFile } from "../support/services/support-attachments.service";
+import { AWAITING_CUSTOMER, CASE_KINDS, FINAL_STATUSES, SS, STATUS_LABEL, type CaseKind } from "./ss.constants";
+import { SsCasesService, str, type Who } from "./ss-cases.service";
+import { oid, type Lean } from "./ss.schemas";
+import { SsStore, sha, sign, verify } from "./ss.store";
+
+const rx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+@Injectable()
+export class SsPublicService {
+  constructor(
+    private readonly s: SsStore,
+    private readonly cases: SsCasesService,
+  ) {}
+
+  /* ================================================================= page */
+
+  async page(actor: Actor | null, preview: boolean) {
+    const row = (await this.s.page.findById("main").lean().exec()) as Lean | null;
+    if (!row) throw new NotFoundException("The page is not available yet.");
+    const canEdit = hasPermission(actor, SS.PAGE_EDIT);
+    const config = preview && canEdit ? row.draft ?? row.published : row.published;
+    const sf = (config?.sections ?? []).find((x: Lean) => x.type === "services_faq");
+    const [services, faqs] = await Promise.all([this.serviceList(), this.faqs(sf?.faqIds ?? [], sf?.faqLimit ?? 5)]);
+    return {
+      config,
+      services,
+      faqs,
+      version: row.version,
+      publishedAt: row.publishedAt,
+      preview: Boolean(preview && canEdit),
+      // Only App Admins with the platform page permission see the editing toolbar.
+      canEdit,
+      signedIn: Boolean(actor),
+    };
+  }
+
+  async serviceList() {
+    const rows = (await this.s.services.find({ status: "published" }).sort({ order: 1, name: 1 }).limit(100).lean().exec()) as Lean[];
+    return rows.map((x) => ({
+      id: String(x._id),
+      slug: x.slug,
+      name: x.name,
+      icon: x.icon,
+      imageUrl: x.imageUrl,
+      summary: x.summary,
+      description: x.description,
+      available: x.available !== false,
+      pricing: x.pricing,
+      customerTypes: x.customerTypes ?? [],
+      requiredInfo: x.requiredInfo ?? "",
+      documents: x.documents ?? "",
+    }));
+  }
+
+  /** Published Help Center FAQs chosen for the page, in the chosen order. */
+  async faqs(ids: string[], limit: number) {
+    const Help = this.s.model("HelpArticle");
+    if (!Help) return [];
+    const valid = ids.map(oid).filter(Boolean) as Types.ObjectId[];
+    const rows = valid.length
+      ? ((await Help.find({ _id: { $in: valid }, kind: "faq", status: "published" }).select("title summary slug").lean().exec()) as Lean[])
+      : ((await Help.find({ kind: "faq", status: "published" }).sort({ featured: -1, order: 1 }).limit(limit).select("title summary slug").lean().exec()) as Lean[]);
+    const order = new Map(valid.map((v, i) => [String(v), i]));
+    return rows
+      .sort((a, b) => (order.get(String(a._id)) ?? 99) - (order.get(String(b._id)) ?? 99))
+      .slice(0, Math.max(limit, valid.length ? valid.length : limit))
+      .map((r) => ({ id: String(r._id), question: r.title, answer: r.summary, slug: r.slug }));
+  }
+
+  /** Published services and Help Center content only — never tickets, customers or drafts. */
+  async search(q: unknown, category: unknown) {
+    const term = str(q, 80);
+    if (term.length < 2) return { query: term, results: [], suggestions: [] };
+    const re = new RegExp(rx(term), "i");
+    const cat = String(category ?? "all");
+    const out: Lean[] = [];
+    if (cat === "all" || cat === "services") {
+      const svc = (await this.s.services.find({ status: "published", $or: [{ name: re }, { summary: re }, { description: re }] }).limit(10).lean().exec()) as Lean[];
+      out.push(...svc.map((x) => ({ type: "service", id: String(x._id), title: x.name, snippet: x.summary, to: `/support/request-service?service=${String(x._id)}` })));
+    }
+    const Help = this.s.model("HelpArticle");
+    if (Help && (cat === "all" || cat === "faqs" || cat === "articles")) {
+      const kinds = cat === "faqs" ? ["faq"] : cat === "articles" ? ["article"] : ["faq", "article"];
+      const rows = (await Help.find({ status: "published", kind: { $in: kinds }, $or: [{ title: re }, { summary: re }, { keywords: re }, { "body.text": re }] })
+        .select("title summary slug kind topic")
+        .limit(20)
+        .lean()
+        .exec()) as Lean[];
+      out.push(...rows.map((r) => ({ type: r.kind === "faq" ? "faq" : "article", id: String(r._id), title: r.title, snippet: String(r.summary ?? "").slice(0, 220), to: r.kind === "faq" ? `/help/faq#${r.slug}` : `/help/articles/${r.slug}`, topic: r.topic })));
+    }
+    return { query: term, results: out, suggestions: out.slice(0, 6).map((r) => r.title) };
+  }
+
+  /* ============================================================ submit */
+
+  async submit(kind: string, body: Lean, files: UploadedSupportFile[], who: Who) {
+    if (!(CASE_KINDS as readonly string[]).includes(kind)) throw new BadRequestException("Unknown form.");
+    // Honeypot: a filled hidden field means an automated submission.
+    if (str(body?.website_confirm, 100)) throw new BadRequestException("Your request could not be submitted.");
+    const { c, duplicate } = await this.cases.create(kind as CaseKind, body, { ...who, staff: false }, files);
+    return {
+      id: String(c._id),
+      reference: c.reference,
+      kind: c.kind,
+      status: c.status,
+      statusLabel: STATUS_LABEL[c.status] ?? c.status,
+      title: c.title,
+      services: c.serviceNames ?? [],
+      createdAt: c.createdAt,
+      name: c.contact?.firstName ?? "",
+      duplicate,
+      // A link the browser can use right away (the same link is emailed).
+      trackToken: sign({ c: String(c._id), e: sha(String(c.contact?.email ?? "")) }, 60 * 24 * 30),
+    };
+  }
+
+  /* ============================================================ tracking */
+
+  /** Always the same answer, so nobody can find out which references or emails exist. */
+  async requestCode(body: Lean) {
+    const reference = str(body?.reference, 20).toUpperCase();
+    const email = str(body?.email, 200).toLowerCase();
+    const generic = { sent: true, message: "If the reference and email match a request, we sent a verification code to that email." };
+    if (!/^FK-(SR|ST|CS|CI)-\d{6}$/.test(reference) || !email) return generic;
+    const c = (await this.s.cases.findOne({ reference, "contact.email": email, status: { $ne: "draft" } }).lean().exec()) as Lean | null;
+    if (!c) return generic;
+    const recent = await this.s.codes.countDocuments({ caseId: c._id, createdAt: { $gt: new Date(Date.now() - 15 * 60000) } });
+    if (Number(recent) >= 3) return generic;
+    const code = String(randomInt(100000, 1000000));
+    await this.s.codes.create({ caseId: c._id, codeHash: sha(`${String(c._id)}:${code}`), attempts: 0, usedAt: null, expiresAt: new Date(Date.now() + 15 * 60000) });
+    await this.s.email(c, "track_code", email, `Your Fockis verification code: ${code}`, [
+      `Your code to view ${reference} is ${code}.`,
+      "It expires in 15 minutes. If you did not ask for it, you can ignore this email.",
+      "Fockis LLC",
+    ], undefined, `track:${String(c._id)}:${code}`);
+    return generic;
+  }
+
+  async verifyCode(body: Lean) {
+    const reference = str(body?.reference, 20).toUpperCase();
+    const email = str(body?.email, 200).toLowerCase();
+    const code = str(body?.code, 10).replace(/\s/g, "");
+    const fail = new BadRequestException("That code is not valid. Check the reference, the email and the code, or ask for a new code.");
+    if (!/^\d{6}$/.test(code)) throw fail;
+    const c = (await this.s.cases.findOne({ reference, "contact.email": email, status: { $ne: "draft" } }).select("_id contact.email").lean().exec()) as Lean | null;
+    if (!c) throw fail;
+    const row = (await this.s.codes.findOne({ caseId: c._id, usedAt: null, expiresAt: { $gt: new Date() } }).sort({ createdAt: -1 }).lean().exec()) as Lean | null;
+    if (!row || Number(row.attempts) >= 5) throw fail;
+    if (row.codeHash !== sha(`${String(c._id)}:${code}`)) {
+      await this.s.codes.updateOne({ _id: row._id }, { $inc: { attempts: 1 } }).exec();
+      throw fail;
+    }
+    const used = await this.s.codes.updateOne({ _id: row._id, usedAt: null }, { $set: { usedAt: new Date() } }).exec();
+    if (!used.modifiedCount) throw fail;
+    return { token: sign({ c: String(c._id), e: sha(email) }, 120) };
+  }
+
+  async tracked(token: unknown) {
+    const c = await this.cases.byTrackToken(verify(token));
+    await this.s.cases.updateOne({ _id: c._id }, { $set: { customerUnread: false } }).exec();
+    return this.cases.customerView(c);
+  }
+
+  async trackedReply(token: unknown, body: Lean, files: UploadedSupportFile[]) {
+    const c = await this.cases.byTrackToken(verify(token));
+    await this.cases.customerReply(c, body?.body, files, { userId: null });
+    return this.cases.customerView((await this.s.cases.findById(c._id).lean().exec()) as Lean);
+  }
+
+  async trackedAction(token: unknown, action: string, body: Lean) {
+    const c = await this.cases.byTrackToken(verify(token));
+    await this.cases.customerAction(c, action, body, { userId: null });
+    return this.cases.customerView((await this.s.cases.findById(c._id).lean().exec()) as Lean);
+  }
+
+  async trackedFile(token: unknown, key: string) {
+    const c = await this.cases.byTrackToken(verify(token));
+    return this.cases.fileLink(c, key, false);
+  }
+
+  /* ======================================================= signed-in user */
+
+  async mine(userId: string, q: Lean) {
+    const filter: Lean = { requesterUserId: new Types.ObjectId(userId), status: { $ne: "draft" } };
+    if ((CASE_KINDS as readonly string[]).includes(q?.kind)) filter.kind = q.kind;
+    const term = str(q?.q, 80);
+    if (term) filter.$or = [{ reference: new RegExp(rx(term), "i") }, { title: new RegExp(rx(term), "i") }];
+    const rows = (await this.s.cases.find(filter).sort({ lastActivityAt: -1 }).limit(200).lean().exec()) as Lean[];
+    const all = (await this.s.cases.find({ requesterUserId: new Types.ObjectId(userId), status: { $ne: "draft" } }).select("kind status").lean().exec()) as Lean[];
+    return {
+      stats: {
+        total: all.length,
+        open: all.filter((x) => !FINAL_STATUSES.has(x.status)).length,
+        inProgress: all.filter((x) => x.status === "in_progress").length,
+        awaitingYou: all.filter((x) => AWAITING_CUSTOMER.has(x.status)).length,
+        completed: all.filter((x) => x.kind === "service_request" && x.status === "completed").length,
+        resolved: all.filter((x) => x.kind === "ticket" && ["resolved", "closed"].includes(x.status)).length,
+      },
+      items: rows.map((c) => ({ id: String(c._id), reference: c.reference, kind: c.kind, title: c.title, status: c.status, statusLabel: STATUS_LABEL[c.status] ?? c.status, createdAt: c.createdAt, lastActivityAt: c.lastActivityAt, unread: Boolean(c.customerUnread) })),
+    };
+  }
+
+  async mineOne(userId: string, id: string) {
+    const c = await this.cases.ownCase(id, userId);
+    await this.s.cases.updateOne({ _id: c._id }, { $set: { customerUnread: false } }).exec();
+    return this.cases.customerView(c);
+  }
+
+  async mineReply(userId: string, id: string, body: Lean, files: UploadedSupportFile[]) {
+    const c = await this.cases.ownCase(id, userId);
+    await this.cases.customerReply(c, body?.body, files, { userId });
+    return this.cases.customerView((await this.s.cases.findById(c._id).lean().exec()) as Lean);
+  }
+
+  async mineAction(userId: string, id: string, action: string, body: Lean) {
+    const c = await this.cases.ownCase(id, userId);
+    await this.cases.customerAction(c, action, body, { userId });
+    return this.cases.customerView((await this.s.cases.findById(c._id).lean().exec()) as Lean);
+  }
+
+  async mineFile(userId: string, id: string, key: string) {
+    return this.cases.fileLink(await this.cases.ownCase(id, userId), key, false);
+  }
+
+  /** Account details to pre-fill the forms (only the signed-in person's own). */
+  async prefill(userId: string) {
+    const u = await this.s.userBrief(userId);
+    return u ? { firstName: u.firstName ?? "", lastName: u.lastName ?? "", email: u.email ?? "", phone: u.phone ?? "" } : null;
+  }
+
+  /** Organizations and businesses to contact directly (public directory data only). */
+  async findEntities(q: unknown) {
+    const term = str(q, 60);
+    if (term.length < 2) return { items: [] };
+    const re = new RegExp(rx(term), "i");
+    const out: Lean[] = [];
+    const Org = this.s.model("Organization");
+    if (Org) {
+      const rows = (await Org.find({ name: re, status: "active" }).select("name organizationType logoUrl").limit(12).lean().exec()) as Lean[];
+      out.push(...rows.map((o) => ({ type: "organization", id: String(o._id), name: o.name, kind: o.organizationType ?? "organization", logoUrl: o.logoUrl ?? null, to: `/organizations/${String(o._id)}`, supportTo: `/organizations/${String(o._id)}/connect` })));
+    }
+    const Biz = this.s.model("Business");
+    if (Biz) {
+      const rows = (await Biz.find({ name: re }).select("name").limit(8).lean().exec()) as Lean[];
+      out.push(...rows.map((b) => ({ type: "business", id: String(b._id), name: b.name, kind: "business", logoUrl: null, to: `/businesses/${String(b._id)}`, supportTo: null })));
+    }
+    return { items: out };
+  }
+}

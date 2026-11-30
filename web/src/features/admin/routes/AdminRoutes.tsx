@@ -27,6 +27,7 @@ import ModerationQueuePage from "../moderation/pages/ModerationQueuePage";
 import ModerationCaseDetailsPage from "../moderation/pages/ModerationCaseDetailsPage";
 import ModerationSettingsPage from "../moderation/pages/ModerationSettingsPage";
 import SupportModRoutes from "../support/SupportModRoutes";
+import ServicesSupportRoutes from "../services-support/ServicesSupportRoutes";
 import AddressVerificationRoutes from "../map-addresses/AddressVerificationPages";
 import PublicPlacesReviewRoutes from "../map-addresses/PublicPlacesReviewPages";
 import AcademyAdminCenterRoutes from "../academy/AcademyAdminCenterPages";
@@ -355,6 +356,16 @@ export function AdminRoutes(): React.ReactElement {
             element={guarded(
               [P.SUPPORT_VIEW, P.MODERATION_VIEW, P.HELP_CONTENT_MANAGE],
               <SupportModRoutes />,
+            )}
+          />
+
+          {/* Official Fockis Services & Support Center (platform support
+              only; services_support.* permissions, checked again by the API). */}
+          <Route
+            path="services-support/*"
+            element={guarded(
+              [P.SERVICES_SUPPORT_VIEW, P.SERVICES_SUPPORT_PAGE_EDIT],
+              <ServicesSupportRoutes />,
             )}
           />
 

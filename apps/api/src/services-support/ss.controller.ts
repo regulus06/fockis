@@ -1,0 +1,377 @@
+/**
+ * Official Fockis Services & Support Center — routes.
+ *
+ *   /services-support/...        public page, forms, tracking, My Services & Support
+ *   /admin/services-support/...  App Admin Center (RbacGuard + platform permissions)
+ *
+ * The existing Help & Support routes (/support/..., /admin/support/...) are unchanged.
+ */
+
+import { BadRequestException, Body, ForbiddenException, Controller, Get, Headers, Param, Patch, Post, Query, Req, Res, UploadedFile, UploadedFiles, UseGuards, UseInterceptors } from "@nestjs/common";
+import { FileInterceptor, FilesInterceptor } from "@nestjs/platform-express";
+import { Throttle } from "@nestjs/throttler";
+import type { Request, Response } from "express";
+import { memoryStorage } from "multer";
+
+import { Permissions } from "../admin/rbac/permissions.decorator";
+import { Permission } from "../admin/rbac/permissions.enum";
+import { RbacGuard } from "../admin/rbac/rbac.guard";
+import { OptionalJwtAuthGuard } from "../auth/optional-jwt-auth.guard";
+import { Public } from "../auth/public.decorator";
+import { actorId, hasPermission, type Actor } from "../reports/utils/actor";
+import { SupportAttachmentsService, type UploadedSupportFile } from "../support/services/support-attachments.service";
+import { ATTACHMENT_MAX_BYTES, HELP_IMAGE_MAX_BYTES } from "../support/support.constants";
+import { SsAdminService } from "./ss-admin.service";
+import { SsPublicService } from "./ss-public.service";
+
+type Body_ = Record<string, any>;
+const files = () => FilesInterceptor("files", 8, { storage: memoryStorage(), limits: { fileSize: ATTACHMENT_MAX_BYTES, files: 8 } });
+const actorOf = (req: Request): Actor | null => ((req as any).user as Actor) ?? null;
+
+/** Multipart forms send their fields as JSON in "data". */
+function bodyOf(b: Body_): Body_ {
+  if (typeof b?.data === "string") {
+    try {
+      const parsed = JSON.parse(b.data);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      throw new BadRequestException("The form could not be read.");
+    }
+  }
+  return b ?? {};
+}
+const fileList = (f: unknown) => (Array.isArray(f) ? (f as UploadedSupportFile[]) : []);
+
+@Controller("services-support")
+export class SsPublicController {
+  constructor(private readonly pub: SsPublicService) {}
+
+  @Public()
+  @UseGuards(OptionalJwtAuthGuard)
+  @Get("page")
+  page(@Query("preview") preview: string | undefined, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    if (preview) res.setHeader("X-Robots-Tag", "noindex");
+    return this.pub.page(actorOf(req), preview === "1");
+  }
+
+  @Public()
+  @Get("services")
+  services() {
+    return this.pub.serviceList();
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Get("search")
+  search(@Query("q") q: string, @Query("category") category: string) {
+    return this.pub.search(q, category);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Get("entities")
+  entities(@Query("q") q: string) {
+    return this.pub.findEntities(q);
+  }
+
+  @Get("prefill")
+  prefill(@Req() req: Request) {
+    return this.pub.prefill(actorId(actorOf(req)));
+  }
+
+  /** kind: service_request | ticket | consultation | contact */
+  @Public()
+  @UseGuards(OptionalJwtAuthGuard)
+  @Throttle({ default: { limit: 20, ttl: 10 * 60_000 } })
+  @Post("submit/:kind")
+  @UseInterceptors(files())
+  submit(@Param("kind") kind: string, @Body() b: Body_, @UploadedFiles() f: unknown, @Req() req: Request) {
+    const a = actorOf(req);
+    return this.pub.submit(kind, bodyOf(b), fileList(f), { userId: a ? actorId(a) : null, ip: req.ip ?? null });
+  }
+
+  /* ---------------------------------------------------------- tracking */
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 15 * 60_000 } })
+  @Post("track/request")
+  trackRequest(@Body() b: Body_) {
+    return this.pub.requestCode(b);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 15 * 60_000 } })
+  @Post("track/verify")
+  trackVerify(@Body() b: Body_) {
+    return this.pub.verifyCode(b);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get("track/case")
+  tracked(@Headers("x-track-token") token: string, @Res({ passthrough: true }) res: Response) {
+    res.setHeader("X-Robots-Tag", "noindex");
+    res.setHeader("Cache-Control", "no-store");
+    return this.pub.tracked(token);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 10 * 60_000 } })
+  @Post("track/case/reply")
+  @UseInterceptors(files())
+  trackedReply(@Headers("x-track-token") token: string, @Body() b: Body_, @UploadedFiles() f: unknown) {
+    return this.pub.trackedReply(token, bodyOf(b), fileList(f));
+  }
+
+  @Public()
+  @Get("track/case/file")
+  trackedFile(@Headers("x-track-token") token: string, @Query("key") key: string) {
+    return this.pub.trackedFile(token, key);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 10 * 60_000 } })
+  @Post("track/case/:action")
+  trackedAction(@Headers("x-track-token") token: string, @Param("action") action: string, @Body() b: Body_) {
+    return this.pub.trackedAction(token, action, b);
+  }
+
+  /* ------------------------------------------ My Services & Support (signed in) */
+
+  @Get("mine")
+  mine(@Req() req: Request, @Query() q: Body_) {
+    return this.pub.mine(actorId(actorOf(req)), q);
+  }
+
+  @Get("mine/:id")
+  mineOne(@Req() req: Request, @Param("id") id: string) {
+    return this.pub.mineOne(actorId(actorOf(req)), id);
+  }
+
+  @Get("mine/:id/file")
+  mineFile(@Req() req: Request, @Param("id") id: string, @Query("key") key: string) {
+    return this.pub.mineFile(actorId(actorOf(req)), id, key);
+  }
+
+  @Throttle({ default: { limit: 30, ttl: 10 * 60_000 } })
+  @Post("mine/:id/reply")
+  @UseInterceptors(files())
+  mineReply(@Req() req: Request, @Param("id") id: string, @Body() b: Body_, @UploadedFiles() f: unknown) {
+    return this.pub.mineReply(actorId(actorOf(req)), id, bodyOf(b), fileList(f));
+  }
+
+  @Post("mine/:id/:action")
+  mineAction(@Req() req: Request, @Param("id") id: string, @Param("action") action: string, @Body() b: Body_) {
+    return this.pub.mineAction(actorId(actorOf(req)), id, action, b);
+  }
+}
+
+const P = Permission;
+
+@Controller("admin/services-support")
+@UseGuards(RbacGuard)
+export class SsAdminController {
+  constructor(
+    private readonly admin: SsAdminService,
+    private readonly attachments: SupportAttachmentsService,
+  ) {}
+
+  /** Which Services & Support permissions the signed-in person has (all false for non-staff). */
+  @Get("me")
+  me(@Req() req: Request) {
+    return this.admin.me(actorOf(req)!);
+  }
+
+  @Get("overview")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  overview(@Req() req: Request, @Query() q: Body_) {
+    return this.admin.overview(actorOf(req)!, q);
+  }
+
+  @Get("cases")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  list(@Req() req: Request, @Query() q: Body_) {
+    return this.admin.list(actorOf(req)!, q);
+  }
+
+  @Get("cases/export")
+  @Permissions(P.SERVICES_SUPPORT_EXPORT)
+  async export(@Req() req: Request, @Query() q: Body_, @Res() res: Response) {
+    const file = await this.admin.exportCsv(actorOf(req)!, q);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.send(file.body);
+  }
+
+  @Post("cases/bulk")
+  @Permissions(P.SERVICES_SUPPORT_MANAGE)
+  bulk(@Req() req: Request, @Body() b: Body_) {
+    return this.admin.bulk(actorOf(req)!, b);
+  }
+
+  @Post("cases/new/:kind")
+  @Permissions(P.SERVICES_SUPPORT_MANAGE)
+  @UseInterceptors(files())
+  create(@Req() req: Request, @Param("kind") kind: string, @Body() b: Body_, @UploadedFiles() f: unknown) {
+    return this.admin.create(actorOf(req)!, kind, bodyOf(b), fileList(f));
+  }
+
+  @Get("cases/:id")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  get(@Req() req: Request, @Param("id") id: string) {
+    return this.admin.get(actorOf(req)!, id);
+  }
+
+  @Patch("cases/:id")
+  @Permissions(P.SERVICES_SUPPORT_MANAGE)
+  update(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
+    return this.admin.update(actorOf(req)!, id, b);
+  }
+
+  @Post("cases/:id/submit")
+  @Permissions(P.SERVICES_SUPPORT_MANAGE)
+  submitDraft(@Req() req: Request, @Param("id") id: string) {
+    return this.admin.submitDraft(actorOf(req)!, id);
+  }
+
+  @Post("cases/:id/replies")
+  @Permissions(P.SERVICES_SUPPORT_REPLY)
+  @UseInterceptors(files())
+  reply(@Req() req: Request, @Param("id") id: string, @Body() b: Body_, @UploadedFiles() f: unknown) {
+    return this.admin.reply(actorOf(req)!, id, bodyOf(b), fileList(f));
+  }
+
+  @Post("cases/:id/notes")
+  @Permissions(P.SERVICES_SUPPORT_NOTES)
+  note(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
+    return this.admin.note(actorOf(req)!, id, b);
+  }
+
+  @Post("cases/:id/files")
+  @Permissions(P.SERVICES_SUPPORT_MANAGE)
+  @UseInterceptors(files())
+  addFiles(@Req() req: Request, @Param("id") id: string, @Body() b: Body_, @UploadedFiles() f: unknown) {
+    return this.admin.addFiles(actorOf(req)!, id, fileList(f), bodyOf(b)?.visibleToCustomer === true);
+  }
+
+  @Get("cases/:id/file")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  file(@Req() req: Request, @Param("id") id: string, @Query("key") key: string) {
+    return this.admin.file(actorOf(req)!, id, key);
+  }
+
+  /* --------------------------------------------------------- customers */
+
+  @Get("customers")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  customers(@Req() req: Request, @Query() q: Body_) {
+    return this.admin.customers(actorOf(req)!, q);
+  }
+
+  @Post("customers")
+  @Permissions(P.SERVICES_SUPPORT_CUSTOMERS)
+  @UseInterceptors(files())
+  createCustomer(@Req() req: Request, @Body() b: Body_, @UploadedFiles() f: unknown) {
+    return this.admin.saveCustomer(actorOf(req)!, null, bodyOf(b), fileList(f));
+  }
+
+  @Get("customers/:id")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  customer(@Req() req: Request, @Param("id") id: string) {
+    return this.admin.customer(actorOf(req)!, id);
+  }
+
+  @Patch("customers/:id")
+  @Permissions(P.SERVICES_SUPPORT_CUSTOMERS)
+  @UseInterceptors(files())
+  updateCustomer(@Req() req: Request, @Param("id") id: string, @Body() b: Body_, @UploadedFiles() f: unknown) {
+    return this.admin.saveCustomer(actorOf(req)!, id, bodyOf(b), fileList(f));
+  }
+
+  @Get("customers/:id/file")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  customerFile(@Req() req: Request, @Param("id") id: string, @Query("key") key: string) {
+    return this.admin.customerFile(actorOf(req)!, id, key);
+  }
+
+  @Post("customers/:id/merge")
+  @Permissions(P.SERVICES_SUPPORT_CUSTOMERS)
+  merge(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
+    return this.admin.mergeCustomer(actorOf(req)!, id, b);
+  }
+
+  /* -------------------------------------------------------------- page */
+
+  @Get("page")
+  @Permissions(P.SERVICES_SUPPORT_PAGE_EDIT)
+  pageGet(@Req() req: Request) {
+    return this.admin.pageGet(actorOf(req)!);
+  }
+
+  @Patch("page/draft")
+  @Permissions(P.SERVICES_SUPPORT_PAGE_EDIT)
+  pageSave(@Req() req: Request, @Body() b: Body_) {
+    return this.admin.pageSave(actorOf(req)!, b);
+  }
+
+  @Post("page/publish")
+  @Permissions(P.SERVICES_SUPPORT_PAGE_PUBLISH)
+  pagePublish(@Req() req: Request, @Body() b: Body_) {
+    return this.admin.pagePublish(actorOf(req)!, b);
+  }
+
+  @Post("page/discard")
+  @Permissions(P.SERVICES_SUPPORT_PAGE_EDIT)
+  pageDiscard(@Req() req: Request) {
+    return this.admin.pageDiscard(actorOf(req)!);
+  }
+
+  @Get("page/versions")
+  @Permissions(P.SERVICES_SUPPORT_PAGE_EDIT)
+  pageVersions(@Req() req: Request) {
+    return this.admin.pageVersions(actorOf(req)!);
+  }
+
+  @Post("page/restore")
+  @Permissions(P.SERVICES_SUPPORT_PAGE_PUBLISH)
+  pageRestore(@Req() req: Request, @Body() b: Body_) {
+    return this.admin.pageRestore(actorOf(req)!, b);
+  }
+
+  /** Public image for the page or a service (served from /uploads/media). */
+  @Post("images")
+  @UseInterceptors(FileInterceptor("file", { storage: memoryStorage(), limits: { fileSize: HELP_IMAGE_MAX_BYTES, files: 1 } }))
+  image(@Req() req: Request, @UploadedFile() file: UploadedSupportFile | undefined) {
+    const a = actorOf(req);
+    // Either permission is enough (RbacGuard would require both if both were listed).
+    if (!hasPermission(a, P.SERVICES_SUPPORT_PAGE_EDIT) && !hasPermission(a, P.SERVICES_SUPPORT_CATALOG)) throw new ForbiddenException("You do not have permission to upload images here.");
+    return this.attachments.uploadHelpImage(file);
+  }
+
+  /* ----------------------------------------------------------- catalog */
+
+  @Get("services")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  catalog(@Req() req: Request) {
+    return this.admin.catalog(actorOf(req)!);
+  }
+
+  @Post("services")
+  @Permissions(P.SERVICES_SUPPORT_CATALOG)
+  createService(@Req() req: Request, @Body() b: Body_) {
+    return this.admin.saveService(actorOf(req)!, null, b);
+  }
+
+  @Post("services/reorder")
+  @Permissions(P.SERVICES_SUPPORT_CATALOG)
+  reorder(@Req() req: Request, @Body() b: Body_) {
+    return this.admin.reorderServices(actorOf(req)!, b);
+  }
+
+  @Patch("services/:id")
+  @Permissions(P.SERVICES_SUPPORT_CATALOG)
+  updateService(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
+    return this.admin.saveService(actorOf(req)!, id, b);
+  }
+}

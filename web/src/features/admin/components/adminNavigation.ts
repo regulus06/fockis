@@ -182,6 +182,23 @@ export const ADMIN_NAV: AdminNavItem[] = [
     ],
   },
   {
+    label: "Platform Services & Support Center",
+    icon: Headset,
+    path: "/admin/services-support",
+    children: [
+      { label: "Overview", path: "/admin/services-support", anyOf: [P.SERVICES_SUPPORT_VIEW] },
+      { label: "Professional Service Requests", path: "/admin/services-support/cases?kind=service_request", anyOf: [P.SERVICES_SUPPORT_VIEW] },
+      { label: "Fockis Support Tickets", path: "/admin/services-support/cases?kind=ticket", anyOf: [P.SERVICES_SUPPORT_VIEW] },
+      { label: "Consultations", path: "/admin/services-support/cases?kind=consultation", anyOf: [P.SERVICES_SUPPORT_VIEW] },
+      { label: "Contact Inquiries", path: "/admin/services-support/cases?kind=contact", anyOf: [P.SERVICES_SUPPORT_VIEW] },
+      { label: "Appointments & Follow-ups", path: "/admin/services-support/follow-ups", anyOf: [P.SERVICES_SUPPORT_VIEW] },
+      { label: "Customer Records & Field Visits", path: "/admin/services-support/customers", anyOf: [P.SERVICES_SUPPORT_VIEW] },
+      { label: "Service Catalog", path: "/admin/services-support/services", anyOf: [P.SERVICES_SUPPORT_VIEW] },
+      { label: "Public Page Editor", path: "/admin/services-support/page-editor", anyOf: [P.SERVICES_SUPPORT_PAGE_EDIT] },
+      { label: "FAQ Management", path: "/admin/services-support/faqs", anyOf: [P.SERVICES_SUPPORT_PAGE_EDIT] },
+    ],
+  },
+  {
     label: "Maps",
     icon: MapPinned,
     path: "/admin/map/addresses",

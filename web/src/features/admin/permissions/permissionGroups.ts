@@ -90,12 +90,18 @@ export const NAV_SECTIONS: NavSection[] = [
       P.SUPPORT_VIEW,
       P.MODERATION_VIEW,
       P.USERS_RECOVERY,
+      P.SERVICES_SUPPORT_VIEW,
     ],
     children: [
       {
         label: "Support & Moderation",
         path: "/admin/support",
         anyOf: [P.SUPPORT_VIEW, P.MODERATION_VIEW],
+      },
+      {
+        label: "Platform Services & Support Center",
+        path: "/admin/services-support",
+        anyOf: [P.SERVICES_SUPPORT_VIEW, P.SERVICES_SUPPORT_PAGE_EDIT],
       },
       {
         label: "Account Recovery",
