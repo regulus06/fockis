@@ -18,6 +18,7 @@ import {
   LayoutGrid,
   LayoutTemplate,
   Lock,
+  MonitorPlay,
   Mail,
   MessageSquareText,
   Paperclip,
@@ -29,6 +30,7 @@ import {
 
 import { Card, Pill, PriorityPill, SmEmpty, SmError, SmLoading, formatDateTime, timeAgo, useAdminQuery, type Tone } from "../support/components/SmParts";
 import { KIND_LABEL, errText, ssAdminApi, type CaseRow } from "../../services-support/ssApi";
+import { SsCaseAccess, SsCaseTeam, SsDashboardTop } from "./SsTeam";
 import "../support/styles/SupportMod.scss";
 import "./ssAdmin.scss";
 
@@ -37,6 +39,7 @@ export type Perms = Record<string, boolean>;
 interface Ctx {
   perms: Perms;
   helpContent: boolean;
+  me: { id: string; superAdmin: boolean };
 }
 export const useSsAdmin = () => useOutletContext<Ctx>();
 
@@ -48,8 +51,10 @@ const NAV: { to: string; label: string; icon: typeof LayoutGrid; perm: string; e
   { to: `${BASE}/cases?kind=consultation`, label: "Consultations", icon: CalendarClock, perm: "view" },
   { to: `${BASE}/cases?kind=contact`, label: "Contact Inquiries", icon: Mail, perm: "view" },
   { to: `${BASE}/follow-ups`, label: "Appointments & Follow-ups", icon: CalendarClock, perm: "view" },
-  { to: `${BASE}/new/service_request`, label: "New Service Request", icon: PenSquare, perm: "manage" },
-  { to: `${BASE}/new/ticket`, label: "New Support Ticket", icon: PenSquare, perm: "manage" },
+  { to: `${BASE}/requests/new`, label: "New Service Request", icon: PenSquare, perm: "create_request" },
+  { to: `${BASE}/tickets/new`, label: "New Support Ticket", icon: PenSquare, perm: "create_ticket" },
+  { to: `${BASE}/drafts`, label: "My Drafts", icon: FileText, perm: "view" },
+  { to: `${BASE}/live`, label: "Live Operations Display", icon: MonitorPlay, perm: "view" },
   { to: `${BASE}/customers/new`, label: "Register Customer Information", icon: UserPlus, perm: "customers" },
   { to: `${BASE}/customers`, label: "Customer Records & Field Visits", icon: Users, perm: "view", end: true },
   { to: `${BASE}/services`, label: "Service Catalog", icon: Briefcase, perm: "view" },
@@ -60,6 +65,7 @@ const NAV: { to: string; label: string; icon: typeof LayoutGrid; perm: string; e
 export function SsAdminLayout() {
   const me = useAdminQuery(() => ssAdminApi.me(), []);
   const [params] = useSearchParams();
+  const [navOpen, setNavOpen] = useState(false);
   if (me.loading && !me.data) return <SmLoading />;
   if (me.error) return <SmError message={me.error} onRetry={me.refetch} />;
   const perms = me.data!.permissions;
@@ -80,7 +86,10 @@ export function SsAdminLayout() {
         </Link>
       </header>
       <div className="fksm-body fkss-body">
-        <nav className="fksm-subnav" aria-label="Services & Support">
+        <button type="button" className="fkss-navtoggle" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>
+          <LayoutGrid size={17} aria-hidden="true" /> {navOpen ? "Hide menu" : "Services & Support menu"}
+        </button>
+        <nav className={`fksm-subnav${navOpen ? " is-open" : ""}`} aria-label="Services & Support" onClick={() => setNavOpen(false)}>
           {NAV.filter((n) => perms[n.perm]).map((n) => {
             const [path, qs] = n.to.split("?");
             const k = qs ? new URLSearchParams(qs).get("kind") : null;
@@ -98,7 +107,7 @@ export function SsAdminLayout() {
           )}
         </nav>
         <main className="fksm-main">
-          <Outlet context={{ perms, helpContent: me.data!.helpContent }} />
+          <Outlet context={{ perms, helpContent: me.data!.helpContent, me: { id: me.data!.id, superAdmin: me.data!.superAdmin } }} />
         </main>
       </div>
     </div>
@@ -251,6 +260,8 @@ export function SsOverviewPage() {
   );
   return (
     <>
+      <SsDashboardTop stats={s} />
+      <h2 className="fkss-h2">Queues &amp; statistics</h2>
       <div className="fksm-filters">
         <label>
           From <input className="fksm-input" type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
@@ -525,7 +536,7 @@ export function SsFollowUpsPage() {
 /* --------------------------------------------------------------- detail */
 
 export function SsCasePage() {
-  const { perms } = useSsAdmin();
+  const { perms, me } = useSsAdmin();
   const { id = "" } = useParams<{ id: string }>();
   const q = useAdminQuery(() => ssAdminApi.get(id), [id]);
   const [err, setErr] = useState("");
@@ -587,6 +598,15 @@ export function SsCasePage() {
       ["Page", t.pageUrl],
       ["Started", t.startedOn],
       ["Customer urgency", c.kind === "ticket" ? c.customerUrgency : ""],
+      ["Affected module", t.module?.replace(/_/g, " ")],
+      ["Affected page", t.affectedPage],
+      ["Frequency / impact", [t.frequency, t.impact && `impact ${t.impact}`].filter(Boolean).join(" · ").replace(/_/g, " ")],
+      ["Device", [t.device, t.os, t.browser, t.appVersion].filter(Boolean).join(" · ").replace(/_/g, " ")],
+      ["Internal platform problem", c.internal ? "Yes — no customer email" : ""],
+      ["Expected delivery", c.details?.deliveryDate],
+      ["Budget currency", c.budget ? c.currency : ""],
+      ["Department", c.department?.replace(/_/g, " ")],
+      ["Follow-up", c.followUp?.timeZone || c.followUp?.consultationRequired ? [c.followUp.method, c.followUp.timeZone, c.followUp.consultationRequired ? "consultation required" : ""].filter(Boolean).join(" · ") : ""],
       ["Affected entity (reference only)", c.affected ? `${c.affected.type} ${c.affected.id}` : ""],
       ["Source", c.source?.replace(/_/g, " ")],
       ["Visit", [c.visit?.date, c.visit?.location].filter(Boolean).join(" · ")],
@@ -632,6 +652,14 @@ export function SsCasePage() {
               ["Expected", c.ticket?.expected],
               ["Actual", c.ticket?.actual],
               ["Error message", c.ticket?.errorMessage],
+              ["Custom service", c.customService],
+              ["Requested features", c.details?.features],
+              ["Design preferences", [c.details?.design, c.details?.colors && `Colors: ${c.details.colors}`].filter(Boolean).join(" · ")],
+              ["Existing website / Fockis page", [c.details?.existingWebsite, c.details?.existingPage].filter(Boolean).join(" · ")],
+              ["Additional instructions", c.details?.instructions],
+              ["Technical observations (staff)", c.technical?.observations],
+              ["Troubleshooting already performed (staff)", c.technical?.troubleshooting],
+              ["Investigation requirements (staff)", c.technical?.investigation],
               ["Resolution", c.resolution],
             ]
               .filter(([, v]) => v)
@@ -759,6 +787,8 @@ export function SsCasePage() {
           </Card>
         </div>
         <aside className="fkss-detail__side">
+          <SsCaseTeam c={c} onChange={() => void q.refetch()} />
+          <SsCaseAccess c={c} me={me} />
           {perms.manage && c.status !== "draft" && (
             <Card title="Status">
               <div className="fksm-stack">
@@ -780,6 +810,7 @@ export function SsCasePage() {
             </Card>
           )}
           {perms.manage && (
+            <div id="handling">
             <Card title="Handling">
               <div className="fksm-stack">
                 <label className="fksm-field">
@@ -837,6 +868,7 @@ export function SsCasePage() {
                 </label>
               </div>
             </Card>
+            </div>
           )}
           {c.kind === "consultation" && perms.manage && (
             <Card title="Appointment">

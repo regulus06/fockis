@@ -96,7 +96,9 @@ export const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 
 export const CUSTOMER_TYPES = ["individual", "business", "church", "organization", "school", "academy", "nonprofit", "seller", "employer", "other"] as const;
 
-export const SOURCES = ["public_website", "fockis_app", "physical_visit", "telephone", "email", "whatsapp", "referral", "admin_registration", "other"] as const;
+export const SOURCES = ["public_website", "fockis_app", "physical_visit", "telephone", "email", "whatsapp", "fockis_message", "online_consultation", "referral", "admin_registration", "other"] as const;
+/** Sources an administrator can choose when registering a request. */
+export const ADMIN_SOURCES = ["physical_visit", "telephone", "email", "whatsapp", "fockis_message", "online_consultation", "referral", "admin_registration", "other"] as const;
 
 export const TICKET_PLATFORMS = [
   "public_pages",
@@ -115,6 +117,10 @@ export const TICKET_PLATFORMS = [
   "subscriptions",
   "account_security",
   "mobile_apps",
+  "smart_checkin",
+  "organization_management",
+  "notifications",
+  "file_uploads",
   "other",
 ] as const;
 
@@ -131,6 +137,67 @@ export const TICKET_CATEGORIES = [
   "security_concern",
   "other",
 ] as const;
+
+/** Issue categories of the administrative ticket form (served by the API). */
+export const ADMIN_TICKET_CATEGORIES = [
+  "login_authentication",
+  "account_access",
+  "website_not_loading",
+  "page_configuration",
+  "organization_management",
+  "business_management",
+  "membership",
+  "smart_checkin",
+  "attendance",
+  "marketplace",
+  "product_upload",
+  "payments_billing",
+  "subscriptions",
+  "academy",
+  "courses_certificates",
+  "meetings",
+  "fockis_live",
+  "messaging",
+  "notifications",
+  "file_uploads",
+  "mobile_application",
+  "security",
+  "performance",
+  "other_technical",
+] as const;
+export const ALL_TICKET_CATEGORIES = [...TICKET_CATEGORIES, ...ADMIN_TICKET_CATEGORIES.filter((c) => !(TICKET_CATEGORIES as readonly string[]).includes(c))] as const;
+export const SECURITY_CATEGORIES = new Set(["security_concern", "security", "login_authentication"]);
+
+export const FREQUENCIES = ["once", "occasionally", "frequently", "every_time", "unknown"] as const;
+export const DEVICES = ["desktop", "laptop", "smartphone", "tablet", "smart_tv", "other"] as const;
+export const IMPACTS = ["none", "low", "moderate", "high", "critical"] as const;
+export const CURRENCIES = ["USD", "HTG", "EUR", "CAD", "DOP", "GBP"] as const;
+
+/** What a ticket is about (step 2 of the administrative ticket form). */
+export const ACCOUNT_TYPES = ["personal", "business", "church", "organization", "school", "academy", "seller", "employer", "creator", "public_page", "platform", "other"] as const;
+
+/** Internal teams a request can be routed to (no people are implied). */
+export const DEPARTMENTS = ["customer_services", "technical_support", "website_services", "design_branding", "marketing", "billing", "security", "academy_education"] as const;
+export const ASSIGN_MODES = ["unassigned", "me", "staff", "department", "specialist", "super_admin"] as const;
+
+/* ------------------------------------------------- delegated specialist access */
+
+export const ACCESS_MODES = ["view_only", "inspect_repair", "module_admin"] as const;
+export const ACCESS_PERMISSIONS = ["view_page", "inspect_configuration", "inspect_error_logs", "inspect_records", "repair_configuration", "test_functionality", "upload_files", "submit_report"] as const;
+/** View-only access can never include changes. */
+export const VIEW_ONLY_PERMISSIONS = new Set(["view_page", "inspect_configuration", "inspect_error_logs", "inspect_records", "submit_report"]);
+export const ACCESS_DURATIONS = [30, 60, 240, 480, 1440] as const;
+/** Longer than this (or module administration) needs a second Super Admin's approval. */
+export const ACCESS_APPROVAL_MINUTES = 480;
+export const ACCESS_MAX_MINUTES = 72 * 60;
+
+/* -------------------------------------------------------------- escalation */
+
+/**
+ * Minutes without acknowledgment before each step: 1 reminder to the team,
+ * 2 support managers, 3 Super Admins, 4 overdue. Urgent requests are faster.
+ */
+export const ESCALATION_MINUTES = { normal: [5, 10, 15, 30], urgent: [2, 5, 8, 15] } as const;
 
 export const CONSULTATION_METHODS = ["telephone", "fockis_meeting", "online", "in_person", "other"] as const;
 export const CONTACT_METHODS = ["email", "phone", "whatsapp", "any"] as const;
@@ -155,4 +222,12 @@ export const SS = {
   CATALOG: "services_support.catalog",
   EXPORT: "services_support.export",
   SETTINGS: "services_support.settings",
+  CREATE_REQUEST: "services_support.requests.create",
+  CREATE_TICKET: "services_support.tickets.create",
+  ACCOUNTS_SEARCH: "services_support.accounts.search",
+  ASSIGN: "services_support.assign",
+  ESCALATE: "services_support.escalate",
+  ACCOUNT_INSPECT: "services_support.accounts.inspect",
+  ACCESS_GRANT: "services_support.access.grant",
+  ACCESS_REVOKE: "services_support.access.revoke",
 } as const;

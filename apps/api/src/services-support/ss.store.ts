@@ -10,10 +10,14 @@ import { InjectConnection, InjectModel } from "@nestjs/mongoose";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { Connection, Model, Types } from "mongoose";
 
+import { EventEmitter2 } from "@nestjs/event-emitter";
+
+import { AdminNotificationsGateway } from "../admin/notifications/admin-notifications.gateway";
+import { ADMIN_NOTIFICATION_EVENT, ADMIN_NOTIFICATION_RESOLVED_EVENT } from "../admin/notifications/admin-notification.types";
 import { RegistrationMailer } from "../events/registrations/registration-mailer";
 import { NotificationsService } from "../notifications/notifications.service";
 import { RolePermissions } from "../admin/rbac/role-permissions";
-import { NOTIFICATION_TYPE, REFERENCE_PREFIX, SS, STATUS_LABEL, type CaseKind } from "./ss.constants";
+import { ESCALATION_MINUTES, FINAL_STATUSES, NOTIFICATION_TYPE, REFERENCE_PREFIX, SS, STATUS_LABEL, type CaseKind } from "./ss.constants";
 import { DEFAULT_FAQS, DEFAULT_SERVICES, cleanPage, defaultPage } from "./ss.page";
 import { SS_MODELS, type Lean } from "./ss.schemas";
 
@@ -65,7 +69,14 @@ export class SsStore implements OnModuleInit, OnModuleDestroy {
     @InjectConnection() readonly connection: Connection,
     @Optional() private readonly notifications?: NotificationsService,
     @Optional() private readonly mailer?: RegistrationMailer,
+    @Optional() private readonly adminSocket?: AdminNotificationsGateway,
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
+
+  /** Specialist access grants (registered with the other collections). */
+  get grants(): Model<any> {
+    return this.model(SS_MODELS.grant) as Model<any>;
+  }
 
   model(name: string): Model<any> | null {
     return (this.connection.models[name] as Model<any>) ?? null;
@@ -113,6 +124,8 @@ export class SsStore implements OnModuleInit, OnModuleDestroy {
   async tick(now = new Date()) {
     await this.retryEmails(now);
     await this.overdueFollowUps(now);
+    await this.escalate(now);
+    await this.expireGrants(now);
   }
 
   /* ----------------------------------------------------------- references */
@@ -180,6 +193,103 @@ export class SsStore implements OnModuleInit, OnModuleDestroy {
   async notifyStaff(c: Lean, title: string, message: string, perm: string = SS.VIEW) {
     const to = c.assignedTo ? [String(c.assignedTo)] : await this.staffWith(perm);
     await this.notify(to, { title, message, link: `/admin/services-support/cases/${String(c._id)}`, entityId: String(c._id) });
+  }
+
+  /** Super Admins only (escalations, privileged-access approvals). */
+  async superAdmins(): Promise<string[]> {
+    const User = this.model("User");
+    if (!User) return [];
+    const rows = (await User.find({ isActive: { $ne: false }, $or: [{ isSuperAdmin: true }, { role: "super_admin" }] }).select("_id").limit(50).lean().exec()) as Lean[];
+    return rows.map((r) => String(r._id));
+  }
+
+  /* ------------------------------------------------- real-time & team alerts */
+
+  /**
+   * "Something changed" signal to every support-team member's open admin
+   * pages (authenticated /admin-notifications socket). Carries no customer
+   * data: the pages re-read through the permission-checked API.
+   */
+  async broadcast(reason: string) {
+    if (!this.adminSocket) return;
+    for (const id of await this.staffWith(SS.VIEW)) this.adminSocket.deliver(id, { kind: "changed", category: "services_support", title: reason.slice(0, 80) });
+  }
+
+  /**
+   * Admin Center notification (stored per recipient, pushed in real time,
+   * re-checked against the reader's permissions). Same case = same
+   * notification, escalated rather than duplicated. Falls back to the
+   * regular notification center when the admin notifications module is absent.
+   */
+  async alertTeam(c: Lean, a: { title: string; message: string; priority: "low" | "medium" | "high" | "critical"; perms?: string[]; users?: string[]; type?: string; group?: string }) {
+    const link = `/admin/services-support/cases/${String(c._id)}`;
+    if (this.events && !a.users) {
+      this.events.emit(ADMIN_NOTIFICATION_EVENT, {
+        type: a.type ?? "services_support.case",
+        category: "support",
+        priority: a.priority,
+        title: a.title.slice(0, 140),
+        message: a.message.slice(0, 280),
+        groupKey: a.group ?? `fockis_service_case:${String(c._id)}`,
+        entityType: "fockis_service_case",
+        entityId: String(c._id),
+        link,
+        requiredPermissions: a.perms ?? [SS.VIEW],
+        actionRequired: true,
+        metadata: { reference: c.reference ?? null, kind: c.kind ?? null },
+      });
+      return;
+    }
+    const to = a.users ?? (await this.staffWith((a.perms ?? [SS.VIEW])[0]));
+    await this.notify(to, { title: a.title, message: a.message, link, entityId: String(c._id) });
+  }
+
+  /** The case needs no further "action required" alert (acknowledged). */
+  resolveAlerts(c: Lean, byId: string) {
+    this.events?.emit(ADMIN_NOTIFICATION_RESOLVED_EVENT, { entityType: "fockis_service_case", entityId: String(c._id), resolvedBy: byId });
+  }
+
+  /**
+   * Unacknowledged requests: 1 reminder to the team, 2 support managers,
+   * 3 Super Admins, 4 overdue. Stops as soon as someone acknowledges.
+   * Each step is claimed atomically (one API instance acts once).
+   */
+  async escalate(now = new Date()) {
+    const rows = (await this.cases
+      .find({ submittedAt: { $ne: null }, "ack.at": null, "escalation.level": { $lt: 4 }, status: { $nin: [...FINAL_STATUSES, "draft"] } })
+      .select("reference kind title priority submittedAt escalation assignedTo")
+      .limit(100)
+      .lean()
+      .exec()) as Lean[];
+    for (const c of rows) {
+      const steps = c.priority === "urgent" ? ESCALATION_MINUTES.urgent : ESCALATION_MINUTES.normal;
+      const waited = (now.getTime() - new Date(c.submittedAt).getTime()) / 60000;
+      const level = Number(c.escalation?.level ?? 0);
+      if (level >= 4 || waited < steps[level]) continue;
+      const next = level + 1;
+      const claimed = await this.cases
+        .updateOne({ _id: c._id, "ack.at": null, "escalation.level": level }, { $set: { "escalation.level": next, "escalation.lastAt": now, ...(next === 4 ? { "escalation.overdue": true } : {}) } })
+        .exec();
+      if (!claimed.modifiedCount) continue;
+      const label = c.kind === "ticket" ? "Support ticket" : c.kind === "service_request" ? "Service request" : "Request";
+      const mins = Math.round(waited);
+      if (next === 1) await this.alertTeam(c, { title: `Reminder: ${c.reference} is waiting`, message: `${label} not acknowledged for ${mins} minutes.`, priority: "high" });
+      if (next === 2) await this.alertTeam(c, { title: `${c.reference} needs a manager`, message: `${label} not acknowledged for ${mins} minutes.`, priority: "high", perms: [SS.MANAGE], group: `fockis_service_case:${String(c._id)}:manager` });
+      if (next === 3) await this.alertTeam(c, { title: `Escalated to Super Admin: ${c.reference}`, message: `${label} not acknowledged for ${mins} minutes.`, priority: "critical", users: await this.superAdmins() });
+      if (next === 4) await this.alertTeam(c, { title: `Overdue: ${c.reference}`, message: `${label} still not acknowledged after ${mins} minutes.`, priority: "critical" });
+      await this.broadcast("escalation");
+    }
+  }
+
+  /** Grants end on time even when nobody revokes them. */
+  async expireGrants(now = new Date()) {
+    const G = this.grants;
+    if (!G) return;
+    const due = (await G.find({ status: "active", expiresAt: { $lte: now } }).select("_id caseId specialistId reference").limit(100).lean().exec()) as Lean[];
+    for (const g of due) {
+      const r = await G.updateOne({ _id: g._id, status: "active" }, { $set: { status: "expired" } }).exec();
+      if (r.modifiedCount) await this.notify([g.specialistId], { title: `Access ended: ${g.reference}`, message: "Your temporary problem-specific access has expired.", link: `/admin/services-support/cases/${String(g.caseId)}`, entityId: String(g.caseId) });
+    }
   }
 
   /* --------------------------------------------------------------- email */
@@ -260,6 +370,30 @@ export class SsStore implements OnModuleInit, OnModuleDestroy {
     const name = fullName(c.contact) || "there";
     const date = new Date(c.createdAt ?? Date.now()).toUTCString().slice(0, 16);
     const link = this.trackLink(c);
+    // Registered by a member of the Fockis team on the customer's behalf.
+    if (c.submittedById && c.kind === "service_request") {
+      return this.email(c, "service_request_received", c.contact.email, `Fockis Service Request Received — ${c.reference}`, [
+        `Hello ${name},`,
+        "Thank you for contacting Fockis.",
+        `We have successfully received your professional service request for ${(c.serviceNames ?? []).join(", ") || c.title}.`,
+        `Your request reference is ${c.reference}.`,
+        "A member of our team will review your information and contact you as soon as possible.",
+        "You can securely track your request using the link below.",
+        "Thank you for choosing Fockis.",
+        "Fockis Services & Support Team",
+      ], { label: "Track My Request", url: link });
+    }
+    if (c.submittedById && c.kind === "ticket") {
+      return this.email(c, "ticket_received", c.contact.email, `Fockis Support Ticket Received — ${c.reference}`, [
+        `Hello ${name},`,
+        "Your technical support ticket has been successfully registered with the Fockis Support Team.",
+        `Ticket reference: ${c.reference}`,
+        `Reported issue: ${c.title}`,
+        "Our team will review the reported problem and contact you with further information or a solution as soon as possible.",
+        "Thank you for your patience.",
+        "Fockis Services & Support Team",
+      ], { label: "Track My Support Ticket", url: link });
+    }
     if (c.kind === "service_request") {
       return this.email(c, "service_request_received", c.contact.email, "We Have Received Your Service Request — Fockis", [
         `Dear ${name},`,

@@ -27,6 +27,8 @@ import {
   SS,
   STATUS_LABEL,
   SUPPORT_SCOPE,
+  ALL_TICKET_CATEGORIES,
+  SECURITY_CATEGORIES,
   TICKET_CATEGORIES,
   TICKET_PLATFORMS,
   type CaseKind,
@@ -35,6 +37,53 @@ import { oid, type Lean } from "./ss.schemas";
 import { SsStore, fullName, sha } from "./ss.store";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/** Word documents accepted from staff (in addition to the Help & Support types). */
+export const OFFICE_TYPES: Record<string, string> = {
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+  "application/msword": ".doc",
+};
+function sniffOffice(buffer: Buffer, mime: string): boolean {
+  if (mime === "application/msword") return buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11 && buffer[3] === 0xe0;
+  return buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04 && buffer.includes("word/");
+}
+
+/**
+ * Removes credentials from text before it is stored or shown: passwords,
+ * bearer / JWT tokens, API keys, one-time codes, cookies and card numbers.
+ */
+export function redactSecrets(v: unknown): string {
+  return String(v ?? "")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [removed]")
+    .replace(/\b(password|passwd|pwd|secret|api[_-]?key|access[_-]?key|client[_-]?secret|mfa|otp|totp|pin|token|refresh[_-]?token|session(?:id)?|cookie|authorization)\b(\s*["']?\s*[:=]\s*)(?!\[|Bearer\b)("[^"]*"|'[^']*'|[^\s,;&]+)/gi, (_m, k, sep, v: string) => `${k}${sep}${/^["']/.test(v) ? `${v[0]}[removed]${v[0]}` : "[removed]"}`)
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "[token removed]")
+    .replace(/\b(?:\d[ -]?){13,19}\b/g, (m) => (luhn(m.replace(/\D/g, "")) ? "[card number removed]" : m))
+    .replace(/\b[A-Fa-f0-9]{40,}\b/g, "[secret removed]");
+}
+function luhn(d: string) {
+  if (d.length < 13 || d.length > 19) return false;
+  let sum = 0;
+  for (let i = 0; i < d.length; i++) {
+    let n = Number(d[d.length - 1 - i]);
+    if (i % 2) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+  }
+  return sum % 10 === 0;
+}
+
+/** A subject safe for shared screens and team alerts: no emails, phone numbers, links or long digit runs. */
+export function safeSubject(v: unknown, max = 90): string {
+  return String(v ?? "")
+    .replace(/[^\s@]+@[^\s@]+/g, "[email]")
+    .replace(/https?:\/\/\S+/gi, "[link]")
+    .replace(/\+?\d[\d\s().-]{6,}\d/g, "[number]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
 export const str = (v: unknown, max: number, d = ""): string => (typeof v === "string" ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, max) : d);
 const pick = <T extends readonly string[]>(v: unknown, list: T, d: T[number]): T[number] => ((list as readonly string[]).includes(String(v)) ? (String(v) as T[number]) : d);
 const ymd = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
@@ -123,8 +172,10 @@ export class SsCasesService {
   /** Builds a validated case document from a form (public or staff). */
   async build(kind: CaseKind, b: Lean, who: Who): Promise<Lean> {
     if (!(CASE_KINDS as readonly string[]).includes(kind)) throw new BadRequestException("Unknown form.");
-    const contact = this.contact(b?.contact ?? b, !who.staff ? "public" : b?.status === "draft" ? "draft" : "staff");
+    const contact = this.contact(b?.contact ?? b, !who.staff ? "public" : b?.status === "draft" || (kind === "ticket" && (b?.internal === true || b?.contactOptional === true)) ? "draft" : "staff");
     const doc: Lean = { kind, contact, entity: this.entity(b?.entity ?? b), supportScope: SUPPORT_SCOPE };
+    // Staff drafts may be incomplete; submission validates everything.
+    const staffDraft = Boolean(who.staff && b?.status === "draft");
     if (kind === "service_request") {
       const svcs = await this.servicesFor(b?.serviceIds);
       doc.serviceIds = svcs.map((x) => x._id);
@@ -145,7 +196,7 @@ export class SsCasesService {
       doc.description = str(b?.description, 5000);
       doc.ticket = {
         platform: pick(b?.platform, TICKET_PLATFORMS, "other"),
-        category: pick(b?.category, TICKET_CATEGORIES, "other"),
+        category: who.staff ? pick(b?.category, ALL_TICKET_CATEGORIES, "other") : pick(b?.category, TICKET_CATEGORIES, "other"),
         pageUrl: sanitizeUrl(b?.pageUrl),
         steps: str(b?.steps, 3000),
         expected: str(b?.expected, 2000),
@@ -161,8 +212,8 @@ export class SsCasesService {
       const eId = oid(b?.affectedEntityId);
       doc.affectedEntityType = eId ? eType : "";
       doc.affectedEntityId = eId && eType ? eId : null;
-      if (doc.title.length < 4) throw new BadRequestException("Enter a short subject for the ticket.");
-      if (doc.description.length < 10) throw new BadRequestException("Describe the problem (at least a sentence).");
+      if (!staffDraft && doc.title.length < 4) throw new BadRequestException("Enter a short subject for the ticket.");
+      if (!staffDraft && doc.description.length < 10) throw new BadRequestException("Describe the problem (at least a sentence).");
     } else if (kind === "consultation") {
       doc.title = str(b?.title, 160) || "Consultation";
       doc.description = str(b?.description, 5000);
@@ -214,11 +265,13 @@ export class SsCasesService {
    * Saves a case. The same submission sent twice within 10 minutes returns
    * the first one (no second record, no second email).
    */
-  async create(kind: CaseKind, b: Lean, who: Who, files: UploadedSupportFile[] = [], extra: Lean = {}): Promise<{ c: Lean; duplicate: boolean }> {
+  async create(kind: CaseKind, b: Lean, who: Who, files: UploadedSupportFile[] = [], extraIn: Lean = {}): Promise<{ c: Lean; duplicate: boolean }> {
+    // The administrative forms run their own notifications after submission.
+    const { __skipAnnounce: skipAnnounce, ...extra } = extraIn;
     const doc = await this.build(kind, b, who);
     const draft = who.staff && b?.status === "draft";
     const bucket = Math.floor(Date.now() / 600000);
-    const dedupeKey = draft ? null : `${kind}:${sha([doc.contact.email, doc.title, String(doc.description).slice(0, 300)].join("|"))}:${bucket}`;
+    const dedupeKey = extra.dedupeKey !== undefined ? extra.dedupeKey : draft ? null : `${kind}:${sha([doc.contact.email, doc.title, String(doc.description).slice(0, 300)].join("|"))}:${bucket}`;
     if (dedupeKey) {
       const existing = (await this.s.cases.findOne({ dedupeKey }).lean().exec()) as Lean | null;
       if (existing) return { c: existing, duplicate: true };
@@ -247,6 +300,9 @@ export class SsCasesService {
       customerUnread: false,
       dedupeKey,
       formVersion: 1,
+      submittedAt: draft ? null : now,
+      ack: { at: null, byId: null, byName: "" },
+      escalation: { level: 0, lastAt: null, overdue: false },
       ...extra,
     };
     try {
@@ -259,7 +315,7 @@ export class SsCasesService {
       throw e;
     }
     const c = (await this.s.cases.findById(_id).lean().exec()) as Lean;
-    if (!draft) await this.announce(c, who);
+    if (!draft && !skipAnnounce) await this.announce(c, who);
     return { c, duplicate: false };
   }
 
@@ -279,8 +335,10 @@ export class SsCasesService {
       });
     }
     if (!who.staff) {
-      const urgent = c.kind === "ticket" && (c.customerUrgency === "urgent" || c.ticket?.category === "security_concern");
-      await this.s.notifyStaff(c, urgent ? `Urgent ticket ${c.reference}` : `New ${label.toLowerCase()} ${c.reference}`, `${fullName(c.contact) || c.contact?.email}: ${c.title}`.slice(0, 200));
+      const urgent = c.kind === "ticket" && (c.customerUrgency === "urgent" || SECURITY_CATEGORIES.has(c.ticket?.category));
+      // Team alert without customer details (the case page shows them to authorized staff).
+      await this.s.alertTeam(c, { title: urgent ? `Urgent ticket ${c.reference}` : `New ${label.toLowerCase()} ${c.reference}`, message: safeSubject(c.title), priority: urgent ? "critical" : "medium", type: `services_support.new_${c.kind}` });
+      await this.s.broadcast("new");
     }
   }
 
@@ -288,8 +346,25 @@ export class SsCasesService {
 
   async upload(caseId: string, files: UploadedSupportFile[], by: "customer" | "staff", visible: boolean) {
     const out: Lean[] = [];
-    for (const f of files) {
+    for (const original of files) {
+      let f = original;
       if (!f?.buffer?.length) continue;
+      if (by === "staff" && OFFICE_TYPES[f.mimetype]) {
+        // Word documents from staff: checked by content, stored privately like every other file.
+        if (f.size > ATTACHMENT_MAX_BYTES) throw new BadRequestException("Files can be up to 25 MB each.");
+        if (!sniffOffice(f.buffer, f.mimetype)) throw new BadRequestException("That file's contents don't match its type.");
+        const ext = OFFICE_TYPES[f.mimetype];
+        const key = `support/staff/ss-${caseId}/${randomUUID()}${ext}`;
+        await this.storage.uploadBuffer(f.buffer, key, f.mimetype);
+        const base = String(f.originalname ?? "document").replace(/[^\w.\- ()]/g, "_").slice(0, 150) || "document";
+        out.push({ key, name: base.toLowerCase().endsWith(ext) ? base : `${base}${ext}`, mimeType: f.mimetype, size: f.size, visibleToCustomer: visible, uploadedBy: by, createdAt: new Date() });
+        continue;
+      }
+      // Technical logs are cleaned of passwords, tokens and secrets before they are stored.
+      if (f.mimetype === "text/plain") {
+        const clean = Buffer.from(redactSecrets(f.buffer.toString("utf8")), "utf8");
+        f = { ...f, buffer: clean, size: clean.length };
+      }
       if (!ATTACHMENT_TYPES[f.mimetype]) throw new BadRequestException("Attach images (PNG, JPG, GIF, WebP), videos (MP4, WebM, MOV), PDFs or text files.");
       if (f.size > ATTACHMENT_MAX_BYTES) throw new BadRequestException("Files can be up to 25 MB each.");
       // Same checks as Help & Support (type sniffing), private storage under this case only.
@@ -297,6 +372,19 @@ export class SsCasesService {
       out.push({ ...stored, visibleToCustomer: visible, uploadedBy: by, createdAt: new Date() });
     }
     return out;
+  }
+
+  /** Deletes stored files that were removed from a draft (private storage only). */
+  async removeStored(list: Lean[]) {
+    for (const a of list ?? []) {
+      const key = String(a?.key ?? "");
+      if (!key.startsWith("support/") || key.includes("..")) continue;
+      try {
+        await this.storage.deleteObject(key);
+      } catch {
+        /* a file that cannot be deleted now stays private and unreferenced */
+      }
+    }
   }
 
   async fileLink(c: Lean, key: string, staff: boolean) {

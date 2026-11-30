@@ -9,6 +9,7 @@
  *   fockis_service_counters     reference number sequences
  *   fockis_service_email_log    confirmation emails (dedupe, retries, status)
  *   fockis_service_track_codes  one-time tracking verification codes (TTL)
+ *   fockis_service_access_grants  temporary, problem-specific specialist access (never deleted)
  */
 
 import { Schema, Types } from "mongoose";
@@ -139,7 +140,71 @@ export const SsCaseSchema = new Schema(
       startedOn: { type: String, default: "" },
       errorMessage: { type: String, default: "" },
       diagnostics: { type: Schema.Types.Mixed, default: null },
+      module: { type: String, default: "" },
+      affectedPage: { type: String, default: "" },
+      frequency: { type: String, default: "" },
+      device: { type: String, default: "" },
+      os: { type: String, default: "" },
+      browser: { type: String, default: "" },
+      appVersion: { type: String, default: "" },
+      impact: { type: String, default: "" },
     },
+    /** Administrative forms: what the request is about in more detail. */
+    currency: { type: String, default: "USD" },
+    customService: { type: String, default: "" },
+    details: {
+      features: { type: String, default: "" },
+      design: { type: String, default: "" },
+      colors: { type: String, default: "" },
+      existingWebsite: { type: String, default: "" },
+      existingPage: { type: String, default: "" },
+      instructions: { type: String, default: "" },
+      deliveryDate: { type: String, default: "" },
+    },
+    /** The exact account / entity the ticket is about (reference only — grants nothing). */
+    affectedAccount: {
+      type: { type: String, default: "" },
+      refType: { type: String, default: "" },
+      refId: { type: OID, default: null },
+      name: { type: String, default: "" },
+      ref: { type: String, default: "" },
+      resource: { type: String, default: "" },
+    },
+    /** Internal platform problem without a customer (no customer email is ever sent). */
+    internal: { type: Boolean, default: false },
+    /** Staff-only technical information (sanitized: no passwords, tokens or secrets). */
+    technical: {
+      observations: { type: String, default: "" },
+      troubleshooting: { type: String, default: "" },
+      investigation: { type: String, default: "" },
+    },
+    department: { type: String, default: "" },
+    assignMode: { type: String, default: "unassigned" },
+    specialistRequested: { type: Boolean, default: false },
+    followUp: {
+      timeZone: { type: String, default: "" },
+      method: { type: String, default: "" },
+      responsibleId: { type: OID, default: null },
+      reminder: { type: Boolean, default: true },
+      consultationRequired: { type: Boolean, default: false },
+    },
+    /** Notification choices made at submission (administrative forms). */
+    notify: {
+      email: { type: Boolean, default: true },
+      inApp: { type: Boolean, default: true },
+      assignee: { type: Boolean, default: true },
+      team: { type: Boolean, default: true },
+      superAdmin: { type: Boolean, default: false },
+      display: { type: Boolean, default: true },
+    },
+    /** When the request really entered the queue (drafts have none). */
+    submittedAt: { type: Date, default: null, index: true },
+    /** Acknowledgment is tracked apart from the status. */
+    ack: { at: { type: Date, default: null }, byId: { type: OID, default: null }, byName: { type: String, default: "" } },
+    escalation: { level: { type: Number, default: 0 }, lastAt: { type: Date, default: null }, overdue: { type: Boolean, default: false } },
+    views: { type: [new Schema({ byId: { type: OID, required: true }, at: { type: Date, default: () => new Date() } }, { _id: false })], default: [] },
+    collaborators: { type: [OID], default: [] },
+    draftStep: { type: Number, default: 1 },
     consultation: {
       type: { type: String, default: "" },
       preferredDate: { type: String, default: "" },
@@ -178,6 +243,7 @@ export const SsCaseSchema = new Schema(
 );
 SsCaseSchema.index({ kind: 1, status: 1, lastActivityAt: -1 });
 SsCaseSchema.index({ "contact.email": 1, createdAt: -1 });
+SsCaseSchema.index({ "ack.at": 1, submittedAt: 1 });
 SsCaseSchema.index({ dedupeKey: 1 }, { unique: true, partialFilterExpression: { dedupeKey: { $type: "string" } } });
 
 export const SsCustomerSchema = new Schema(
@@ -292,6 +358,41 @@ export const SsTrackCodeSchema = new Schema(
 );
 SsTrackCodeSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
+/**
+ * Temporary, problem-specific access for a specialist, granted by a Super
+ * Admin for one ticket. Records are never deleted (revocation is recorded).
+ */
+export const SsAccessGrantSchema = new Schema(
+  {
+    caseId: { type: OID, required: true, index: true },
+    reference: { type: String, default: "" },
+    specialistId: { type: OID, required: true, index: true },
+    grantedById: { type: OID, required: true },
+    approvedById: { type: OID, default: null },
+    target: {
+      type: { type: String, default: "" },
+      refType: { type: String, default: "" },
+      refId: { type: OID, default: null },
+      name: { type: String, default: "" },
+      module: { type: String, default: "" },
+      resource: { type: String, default: "" },
+    },
+    reason: { type: String, required: true },
+    instructions: { type: String, default: "" },
+    mode: { type: String, required: true },
+    permissions: { type: [String], default: [] },
+    minutes: { type: Number, required: true },
+    justification: { type: String, default: "" },
+    status: { type: String, enum: ["pending_approval", "active", "revoked", "expired", "declined"], required: true, index: true },
+    startsAt: { type: Date, default: null },
+    expiresAt: { type: Date, default: null, index: true },
+    revokedAt: { type: Date, default: null },
+    revokedById: { type: OID, default: null },
+    revokeReason: { type: String, default: "" },
+  },
+  { timestamps: true, collection: "fockis_service_access_grants" },
+);
+
 export const SS_MODELS = {
   case: "FockisServiceCase",
   customer: "FockisServiceCustomer",
@@ -301,6 +402,7 @@ export const SS_MODELS = {
   counter: "FockisServiceCounter",
   email: "FockisServiceEmailLog",
   track: "FockisServiceTrackCode",
+  grant: "FockisServiceAccessGrant",
 } as const;
 
 export const SS_SCHEMAS = [
@@ -312,6 +414,7 @@ export const SS_SCHEMAS = [
   { name: SS_MODELS.counter, schema: SsCounterSchema },
   { name: SS_MODELS.email, schema: SsEmailLogSchema },
   { name: SS_MODELS.track, schema: SsTrackCodeSchema },
+  { name: SS_MODELS.grant, schema: SsAccessGrantSchema },
 ];
 
 export const oid = (v: unknown): Types.ObjectId | null => (Types.ObjectId.isValid(String(v ?? "")) && String(v).length === 24 ? new Types.ObjectId(String(v)) : null);

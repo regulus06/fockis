@@ -94,6 +94,14 @@ export const PERMISSIONS = {
   SERVICES_SUPPORT_CATALOG: "services_support.catalog",
   SERVICES_SUPPORT_EXPORT: "services_support.export",
   SERVICES_SUPPORT_SETTINGS: "services_support.settings",
+  SERVICES_SUPPORT_CREATE_REQUEST: "services_support.requests.create",
+  SERVICES_SUPPORT_CREATE_TICKET: "services_support.tickets.create",
+  SERVICES_SUPPORT_ACCOUNTS_SEARCH: "services_support.accounts.search",
+  SERVICES_SUPPORT_ASSIGN: "services_support.assign",
+  SERVICES_SUPPORT_ESCALATE: "services_support.escalate",
+  SERVICES_SUPPORT_ACCOUNT_INSPECT: "services_support.accounts.inspect",
+  SERVICES_SUPPORT_ACCESS_GRANT: "services_support.access.grant",
+  SERVICES_SUPPORT_ACCESS_REVOKE: "services_support.access.revoke",
 
   // ============================================================
   // MAPS

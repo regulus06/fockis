@@ -240,7 +240,7 @@ describe("staff registration and consultations", () => {
     expect(r.status).toBe("draft");
     expect(t.mails).toHaveLength(0);
     await t.admin.submitDraft(staff, r.id);
-    expect(t.mails.map((m) => m.subject)).toEqual(["We Have Received Your Service Request — Fockis"]);
+    expect(t.mails.map((m) => m.subject)).toEqual(["Fockis Service Request Received — FK-SR-000001"]);
     const c = rows(t.store.cases)[0];
     expect(c).toMatchObject({ status: "new", source: "physical_visit" });
   });

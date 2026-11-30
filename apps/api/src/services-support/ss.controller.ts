@@ -7,7 +7,7 @@
  * The existing Help & Support routes (/support/..., /admin/support/...) are unchanged.
  */
 
-import { BadRequestException, Body, ForbiddenException, Controller, Get, Headers, Param, Patch, Post, Query, Req, Res, UploadedFile, UploadedFiles, UseGuards, UseInterceptors } from "@nestjs/common";
+import { BadRequestException, Body, ForbiddenException, Controller, Delete, Get, Headers, Param, Patch, Post, Query, Req, Res, UploadedFile, UploadedFiles, UseGuards, UseInterceptors } from "@nestjs/common";
 import { FileInterceptor, FilesInterceptor } from "@nestjs/platform-express";
 import { Throttle } from "@nestjs/throttler";
 import type { Request, Response } from "express";
@@ -22,6 +22,7 @@ import { actorId, hasPermission, type Actor } from "../reports/utils/actor";
 import { SupportAttachmentsService, type UploadedSupportFile } from "../support/services/support-attachments.service";
 import { ATTACHMENT_MAX_BYTES, HELP_IMAGE_MAX_BYTES } from "../support/support.constants";
 import { SsAdminService } from "./ss-admin.service";
+import { SsDeskService, type ReqInfo } from "./ss-desk.service";
 import { SsPublicService } from "./ss-public.service";
 
 type Body_ = Record<string, any>;
@@ -174,6 +175,7 @@ export class SsAdminController {
   constructor(
     private readonly admin: SsAdminService,
     private readonly attachments: SupportAttachmentsService,
+    private readonly desk: SsDeskService,
   ) {}
 
   /** Which Services & Support permissions the signed-in person has (all false for non-staff). */
@@ -219,8 +221,10 @@ export class SsAdminController {
 
   @Get("cases/:id")
   @Permissions(P.SERVICES_SUPPORT_VIEW)
-  get(@Req() req: Request, @Param("id") id: string) {
-    return this.admin.get(actorOf(req)!, id);
+  async get(@Req() req: Request, @Param("id") id: string) {
+    const out = await this.admin.get(actorOf(req)!, id);
+    await this.desk.viewed(actorOf(req)!, id);
+    return out;
   }
 
   @Patch("cases/:id")
@@ -373,5 +377,158 @@ export class SsAdminController {
   @Permissions(P.SERVICES_SUPPORT_CATALOG)
   updateService(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
     return this.admin.saveService(actorOf(req)!, id, b);
+  }
+}
+
+/** Request details needed for privileged actions (reauthentication, audit). */
+function reqInfo(req: Request, desk: SsDeskService): ReqInfo {
+  const fwd = req.headers?.["x-forwarded-for"];
+  return {
+    reauthenticated: desk.reauthenticated(req, actorId(actorOf(req))),
+    ip: (typeof fwd === "string" && fwd.split(",")[0]?.trim()) || req.ip || null,
+    userAgent: typeof req.headers?.["user-agent"] === "string" ? req.headers["user-agent"] : null,
+  };
+}
+
+/**
+ * New Service Request / New Support Ticket (drafts, submission, searches),
+ * team collaboration, the live queue and specialist access. Each method also
+ * checks its own permission in the service (some accept one of several).
+ */
+@Controller("admin/services-support")
+@UseGuards(RbacGuard)
+export class SsDeskController {
+  constructor(private readonly desk: SsDeskService) {}
+
+  @Get("desk/options")
+  options(@Req() req: Request) {
+    return this.desk.options(actorOf(req)!);
+  }
+
+  @Get("desk/customers")
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  customers(@Req() req: Request, @Query("q") q: string) {
+    return this.desk.searchCustomers(actorOf(req)!, q);
+  }
+
+  @Get("desk/accounts")
+  @Permissions(P.SERVICES_SUPPORT_ACCOUNTS_SEARCH)
+  @Throttle({ default: { limit: 40, ttl: 60_000 } })
+  accounts(@Req() req: Request, @Query("q") q: string, @Query("type") type: string) {
+    return this.desk.searchAccounts(actorOf(req)!, q, type);
+  }
+
+  @Get("desk/drafts")
+  drafts(@Req() req: Request, @Query() q: Body_) {
+    return this.desk.drafts(actorOf(req)!, q);
+  }
+
+  @Get("desk/drafts/:id")
+  draft(@Req() req: Request, @Param("id") id: string) {
+    return this.desk.getDraft(actorOf(req)!, id);
+  }
+
+  @Post("desk/drafts/:kind")
+  @UseInterceptors(files())
+  createDraft(@Req() req: Request, @Param("kind") kind: string, @Body() b: Body_, @UploadedFiles() f: unknown) {
+    return this.desk.saveDraft(actorOf(req)!, kind, null, bodyOf(b), fileList(f));
+  }
+
+  @Post("desk/drafts/:kind/:id")
+  @UseInterceptors(files())
+  updateDraft(@Req() req: Request, @Param("kind") kind: string, @Param("id") id: string, @Body() b: Body_, @UploadedFiles() f: unknown) {
+    return this.desk.saveDraft(actorOf(req)!, kind, id, bodyOf(b), fileList(f));
+  }
+
+  @Delete("desk/drafts/:id")
+  deleteDraft(@Req() req: Request, @Param("id") id: string) {
+    return this.desk.deleteDraft(actorOf(req)!, id);
+  }
+
+  @Post("desk/submit/:kind")
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @UseInterceptors(files())
+  submit(@Req() req: Request, @Param("kind") kind: string, @Body() b: Body_, @UploadedFiles() f: unknown) {
+    return this.desk.submit(actorOf(req)!, kind, bodyOf(b), fileList(f));
+  }
+
+  @Get("desk/confirmation/:id")
+  confirmation(@Req() req: Request, @Param("id") id: string) {
+    return this.desk.confirmation(actorOf(req)!, id);
+  }
+
+  @Get("live")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  live(@Req() req: Request, @Query() q: Body_) {
+    return this.desk.live(actorOf(req)!, q);
+  }
+
+  @Post("cases/:id/ack")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  ack(@Req() req: Request, @Param("id") id: string) {
+    return this.desk.acknowledge(actorOf(req)!, id);
+  }
+
+  @Post("cases/:id/claim")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  claim(@Req() req: Request, @Param("id") id: string) {
+    return this.desk.claim(actorOf(req)!, id);
+  }
+
+  @Get("cases/:id/team")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  team(@Param("id") id: string) {
+    return this.desk.team(id);
+  }
+
+  @Post("cases/:id/collaborators")
+  collaborators(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
+    return this.desk.collaborators(actorOf(req)!, id, b);
+  }
+
+  @Post("cases/:id/notify-team")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  notifyTeam(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
+    return this.desk.notifyTeam(actorOf(req)!, id, b);
+  }
+
+  @Post("cases/:id/escalate")
+  @Permissions(P.SERVICES_SUPPORT_ESCALATE)
+  escalate(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
+    return this.desk.escalate(actorOf(req)!, id, b);
+  }
+
+  @Get("cases/:id/account")
+  account(@Req() req: Request, @Param("id") id: string) {
+    return this.desk.accountSummary(actorOf(req)!, id, reqInfo(req, this.desk));
+  }
+
+  @Get("cases/:id/access")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  grants(@Req() req: Request, @Param("id") id: string) {
+    return this.desk.grants(actorOf(req)!, id);
+  }
+
+  @Post("cases/:id/access")
+  @Permissions(P.SERVICES_SUPPORT_ACCESS_GRANT)
+  grant(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
+    return this.desk.grantAccess(actorOf(req)!, id, b, reqInfo(req, this.desk));
+  }
+
+  @Post("access/:grantId/decide")
+  @Permissions(P.SERVICES_SUPPORT_ACCESS_GRANT)
+  decide(@Req() req: Request, @Param("grantId") grantId: string, @Body() b: Body_) {
+    return this.desk.decideAccess(actorOf(req)!, grantId, b, reqInfo(req, this.desk));
+  }
+
+  @Post("access/:grantId/revoke")
+  revoke(@Req() req: Request, @Param("grantId") grantId: string, @Body() b: Body_) {
+    return this.desk.revokeAccess(actorOf(req)!, grantId, b, reqInfo(req, this.desk));
+  }
+
+  @Get("access/mine")
+  @Permissions(P.SERVICES_SUPPORT_VIEW)
+  mine(@Req() req: Request) {
+    return this.desk.myAccess(actorOf(req)!);
   }
 }

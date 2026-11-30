@@ -187,6 +187,9 @@ export const ADMIN_NAV: AdminNavItem[] = [
     path: "/admin/services-support",
     children: [
       { label: "Overview", path: "/admin/services-support", anyOf: [P.SERVICES_SUPPORT_VIEW] },
+      { label: "New Service Request", path: "/admin/services-support/requests/new", anyOf: [P.SERVICES_SUPPORT_CREATE_REQUEST] },
+      { label: "New Support Ticket", path: "/admin/services-support/tickets/new", anyOf: [P.SERVICES_SUPPORT_CREATE_TICKET] },
+      { label: "Live Operations Display", path: "/admin/services-support/live", anyOf: [P.SERVICES_SUPPORT_VIEW] },
       { label: "Professional Service Requests", path: "/admin/services-support/cases?kind=service_request", anyOf: [P.SERVICES_SUPPORT_VIEW] },
       { label: "Fockis Support Tickets", path: "/admin/services-support/cases?kind=ticket", anyOf: [P.SERVICES_SUPPORT_VIEW] },
       { label: "Consultations", path: "/admin/services-support/cases?kind=consultation", anyOf: [P.SERVICES_SUPPORT_VIEW] },

@@ -233,7 +233,7 @@ export function hasReauth(): boolean {
   return Boolean(reauth && reauth.expiresAt > Date.now() + 5_000);
 }
 
-function reauthHeaders(): Record<string, string> {
+export function reauthHeaders(): Record<string, string> {
   return hasReauth() ? { "X-Fockis-Reauth": reauth!.token } : {};
 }
 

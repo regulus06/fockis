@@ -814,6 +814,54 @@ export const ADMIN_PERMISSION_CATALOG: AdminPermissionDefinition[] = [
     description: "Change Services & Support settings.",
     module: "services_support",
   },
+  {
+    key: "services_support.requests.create",
+    label: "Create Service Requests",
+    description: "Register professional service requests for customers (drafts, files, submission).",
+    module: "services_support",
+  },
+  {
+    key: "services_support.tickets.create",
+    label: "Create Support Tickets",
+    description: "Register official Fockis support tickets (drafts, files, submission).",
+    module: "services_support",
+  },
+  {
+    key: "services_support.accounts.search",
+    label: "Search Fockis Accounts",
+    description: "Find the Fockis account, organization or business a request is about (identification only).",
+    module: "services_support",
+  },
+  {
+    key: "services_support.assign",
+    label: "Assign Representatives & Specialists",
+    description: "Assign requests, add collaborators and request specialist assistance.",
+    module: "services_support",
+  },
+  {
+    key: "services_support.escalate",
+    label: "Escalate Requests",
+    description: "Escalate requests and tickets to Super Admins.",
+    module: "services_support",
+  },
+  {
+    key: "services_support.accounts.inspect",
+    label: "Inspect Affected Accounts",
+    description: "See the status summary of the account a ticket is about. Every look is recorded.",
+    module: "services_support",
+  },
+  {
+    key: "services_support.access.grant",
+    label: "Grant Delegated Specialist Access",
+    description: "Give a specialist temporary, problem-specific access for one ticket (password and two-factor confirmation required).",
+    module: "services_support",
+  },
+  {
+    key: "services_support.access.revoke",
+    label: "Revoke Delegated Specialist Access",
+    description: "End a specialist's temporary access immediately.",
+    module: "services_support",
+  },
 
   // ============================================================
   // MAPS

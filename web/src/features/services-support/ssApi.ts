@@ -164,7 +164,7 @@ export interface CaseRow {
 
 const A = "/admin/services-support";
 export const ssAdminApi = {
-  me: async () => (await api.get<{ permissions: Record<string, boolean>; helpContent: boolean }>(`${A}/me`)).data,
+  me: async () => (await api.get<{ permissions: Record<string, boolean>; helpContent: boolean; superAdmin: boolean; id: string }>(`${A}/me`)).data,
   overview: async (q: Cfg = {}) => (await api.get<Cfg>(`${A}/overview`, { params: q })).data,
   cases: async (q: Cfg) => (await api.get<{ page: number; pageSize: number; total: number; items: CaseRow[]; staff: { id: string; name: string }[] }>(`${A}/cases`, { params: q })).data,
   exportCases: async (q: Cfg) => {
@@ -207,6 +207,152 @@ export const ssAdminApi = {
   catalog: async () => (await api.get<{ items: Cfg[]; icons: string[] }>(`${A}/services`)).data,
   saveService: async (id: string | null, data: Cfg) => (id ? (await api.patch<Cfg>(`${A}/services/${id}`, data)).data : (await api.post<Cfg>(`${A}/services`, data)).data),
   reorderServices: async (ids: string[]) => (await api.post<Cfg>(`${A}/services/reorder`, { ids })).data,
+};
+
+/* ---------------------- New Service Request / New Support Ticket, team & access */
+
+export type DeskKind = "service_request" | "ticket";
+export interface Opt {
+  id: string;
+  label: string;
+}
+export interface StaffMember {
+  id: string;
+  name: string;
+  photo: string | null;
+  online: boolean;
+  lastSeen: string | null;
+  superAdmin: boolean;
+  active: number;
+}
+export interface DeskOptions {
+  me: { id: string; name: string; superAdmin: boolean };
+  can: { createRequest: boolean; createTicket: boolean; customers: boolean; searchAccounts: boolean; assign: boolean; notes: boolean; grantAccess: boolean };
+  services: { id: string; name: string; slug: string; icon: string; available: boolean }[];
+  staff: StaffMember[];
+  departments: Opt[];
+  categories: Opt[];
+  modules: Opt[];
+  sources: Opt[];
+  priorities: Opt[];
+  frequencies: Opt[];
+  devices: Opt[];
+  impacts: Opt[];
+  currencies: Opt[];
+  accountTypes: Opt[];
+  customerTypes: Opt[];
+  languages: Opt[];
+  contactMethods: Opt[];
+  access: { modes: Opt[]; permissions: Opt[]; viewOnly: string[]; durations: number[]; approvalMinutes: number; maxMinutes: number };
+}
+export interface AccountHit {
+  refType: "user" | "organization" | "business";
+  id: string;
+  type: string;
+  name: string;
+  photo: string | null;
+  status: string;
+  ref: string;
+  email?: string;
+  contact: { firstName: string; lastName: string; email: string } | null;
+}
+export interface CustomerHit {
+  id: string;
+  reference: string;
+  name: string;
+  email: string;
+  phone: string;
+  organization: string;
+  customerType: string;
+  linkedUserId: string | null;
+  contact: Cfg;
+  entity: Cfg;
+}
+export interface DraftOut {
+  id: string;
+  kind: DeskKind;
+  reference: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  draftStep: number;
+  data: Cfg;
+  files: { key: string; name: string; mimeType: string; size: number; visibleToCustomer: boolean }[];
+}
+export interface LiveItem {
+  id: string;
+  reference: string;
+  kind: string;
+  type: string;
+  subject: string;
+  priority: string;
+  status: string;
+  statusLabel: string;
+  submittedAt: string;
+  acknowledged: boolean;
+  assigned: boolean;
+  assignedName?: string;
+  overdue: boolean;
+}
+export interface Grant {
+  id: string;
+  reference: string;
+  specialist: { id: string; name: string };
+  grantedBy: string;
+  approvedBy: string;
+  target: Cfg;
+  reason: string;
+  instructions: string;
+  mode: string;
+  modeLabel: string;
+  permissions: Opt[];
+  minutes: number;
+  status: "pending_approval" | "active" | "revoked" | "expired" | "declined";
+  createdAt: string;
+  startsAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  revokedBy: string;
+  revokeReason: string;
+  caseId?: string;
+}
+
+const multipart = { headers: { "Content-Type": "multipart/form-data" } };
+export const ssDeskApi = {
+  options: async () => (await api.get<DeskOptions>(`${A}/desk/options`)).data,
+  customers: async (q: string) => (await api.get<{ items: CustomerHit[] }>(`${A}/desk/customers`, { params: { q } })).data.items,
+  accounts: async (q: string, type = "") => (await api.get<{ items: AccountHit[] }>(`${A}/desk/accounts`, { params: { q, type } })).data.items,
+  drafts: async (q: Cfg = {}) => (await api.get<{ items: Cfg[] }>(`${A}/desk/drafts`, { params: q })).data.items,
+  draft: async (id: string) => (await api.get<DraftOut>(`${A}/desk/drafts/${id}`)).data,
+  saveDraft: async (kind: DeskKind, id: string | null, data: Cfg, files: File[], onProgress?: (pct: number) => void) =>
+    (
+      await api.post<DraftOut>(id ? `${A}/desk/drafts/${kind}/${id}` : `${A}/desk/drafts/${kind}`, form(data, files), {
+        ...multipart,
+        onUploadProgress: (e: { loaded: number; total?: number }) => onProgress?.(e.total ? Math.round((e.loaded / e.total) * 100) : 0),
+      })
+    ).data,
+  deleteDraft: async (id: string) => (await api.delete(`${A}/desk/drafts/${id}`)).data,
+  submit: async (kind: DeskKind, data: Cfg, files: File[], onProgress?: (pct: number) => void) =>
+    (
+      await api.post<{ id: string; reference: string; status: string; duplicate: boolean }>(`${A}/desk/submit/${kind}`, form(data, files), {
+        ...multipart,
+        onUploadProgress: (e: { loaded: number; total?: number }) => onProgress?.(e.total ? Math.round((e.loaded / e.total) * 100) : 0),
+      })
+    ).data,
+  confirmation: async (id: string) => (await api.get<Cfg>(`${A}/desk/confirmation/${id}`)).data,
+  live: async (display = false) => (await api.get<{ now: string; items: LiveItem[]; waiting: number; team?: StaffMember[] }>(`${A}/live`, { params: display ? { display: 1 } : {} })).data,
+  ack: async (id: string) => (await api.post<Cfg>(`${A}/cases/${id}/ack`, {})).data,
+  claim: async (id: string) => (await api.post<Cfg>(`${A}/cases/${id}/claim`, {})).data,
+  team: async (id: string) => (await api.get<Cfg>(`${A}/cases/${id}/team`)).data,
+  collaborator: async (id: string, userId: string, remove = false) => (await api.post<Cfg>(`${A}/cases/${id}/collaborators`, { userId, remove })).data,
+  notifyTeam: async (id: string, data: { message?: string; userId?: string; assistance?: boolean }) => (await api.post(`${A}/cases/${id}/notify-team`, data)).data,
+  escalate: async (id: string, reason: string) => (await api.post(`${A}/cases/${id}/escalate`, { reason })).data,
+  account: async (id: string) => (await api.get<Cfg>(`${A}/cases/${id}/account`)).data,
+  grants: async (id: string) => (await api.get<{ items: Grant[] }>(`${A}/cases/${id}/access`)).data.items,
+  grant: async (id: string, data: Cfg, headers: Record<string, string>) => (await api.post<{ items: Grant[] }>(`${A}/cases/${id}/access`, data, { headers })).data.items,
+  decide: async (grantId: string, approve: boolean, headers: Record<string, string>, reason = "") => (await api.post<{ items: Grant[] }>(`${A}/access/${grantId}/decide`, { approve, reason }, { headers })).data.items,
+  revoke: async (grantId: string, reason: string) => (await api.post<{ items: Grant[] }>(`${A}/access/${grantId}/revoke`, { reason })).data.items,
+  myAccess: async () => (await api.get<{ items: Grant[] }>(`${A}/access/mine`)).data.items,
 };
 
 export function errText(e: unknown, fallback: string): string {

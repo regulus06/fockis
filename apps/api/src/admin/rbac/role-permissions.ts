@@ -159,6 +159,13 @@ export const RolePermissions: Record<Role, Permission[]> = {
     Permission.SERVICES_SUPPORT_PAGE_EDIT,
     Permission.SERVICES_SUPPORT_CATALOG,
     Permission.SERVICES_SUPPORT_EXPORT,
+    Permission.SERVICES_SUPPORT_CREATE_REQUEST,
+    Permission.SERVICES_SUPPORT_CREATE_TICKET,
+    Permission.SERVICES_SUPPORT_ACCOUNTS_SEARCH,
+    Permission.SERVICES_SUPPORT_ASSIGN,
+    Permission.SERVICES_SUPPORT_ESCALATE,
+    // Inspecting accounts and granting / revoking specialist access stay
+    // with Super Admins (or a custom role given them explicitly).
 
     // Maps: review Smart Addresses people add
     Permission.MAP_ADDRESSES_VIEW,

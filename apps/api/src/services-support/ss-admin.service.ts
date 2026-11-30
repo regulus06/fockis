@@ -9,7 +9,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { Types } from "mongoose";
 
 import { buildCsv } from "../events/registrations/xlsx-lite";
-import { actorId, hasPermission, type Actor } from "../reports/utils/actor";
+import { actorId, hasPermission, isSuperAdmin, type Actor } from "../reports/utils/actor";
 import type { UploadedSupportFile } from "../support/services/support-attachments.service";
 import {
   AWAITING_CUSTOMER,
@@ -55,7 +55,7 @@ export class SsAdminService {
   me(actor: Actor) {
     const out: Record<string, boolean> = {};
     for (const [k, v] of Object.entries(SS)) out[k.toLowerCase()] = hasPermission(actor, v);
-    return { permissions: out, helpContent: hasPermission(actor, "help.content.manage") };
+    return { permissions: out, helpContent: hasPermission(actor, "help.content.manage"), superAdmin: isSuperAdmin(actor), id: actorId(actor) };
   }
 
   /* ============================================================ overview */
@@ -80,6 +80,21 @@ export class SsAdminService {
       count({ ...inRange, kind: "ticket", status: { $in: ["resolved", "closed"] } }),
       count({ kind: "consultation", status: { $in: ["confirmed", "rescheduled"] }, "consultation.startsAt": { $gte: new Date() } }),
       count({ followUpAt: { $lte: new Date() }, status: open }),
+    ]);
+    // Same-length previous period, for the trend arrows (real counts only).
+    const span = to.getTime() - from.getTime();
+    const prevRange = { createdAt: { $gte: new Date(from.getTime() - span), $lt: from }, status: { $ne: "draft" } };
+    const pct = (now: number, before: number) => (before > 0 ? Math.round(((now - before) / before) * 100) : null);
+    const [ticketsInRange, ticketsPrev, srPrev, completedPrev, customersTotal, customersInRange, customersPrev, followUpsUpcoming, drafts] = await Promise.all([
+      count({ ...inRange, kind: "ticket" }),
+      count({ ...prevRange, kind: "ticket" }),
+      count({ ...prevRange, kind: "service_request" }),
+      count({ ...prevRange, kind: "service_request", status: "completed" }),
+      this.s.customers.countDocuments({ mergedInto: null }).then(Number),
+      this.s.customers.countDocuments({ mergedInto: null, createdAt: { $gte: from, $lte: to } }).then(Number),
+      this.s.customers.countDocuments({ mergedInto: null, createdAt: { $gte: new Date(from.getTime() - span), $lt: from } }).then(Number),
+      count({ followUpAt: { $gte: new Date() }, status: open }),
+      count({ status: "draft", submittedById: new Types.ObjectId(actorId(actor)) }),
     ]);
     const timing = (await C.aggregate([
       { $match: { ...inRange } },
@@ -121,6 +136,16 @@ export class SsAdminService {
         avgResolutionHours: t.resolution ? Math.round((t.resolution / 3600000) * 10) / 10 : null,
         satisfaction: t.ratings ? Math.round(t.rating * 10) / 10 : null,
         ratings: t.ratings ?? 0,
+        ticketsInRange,
+        registeredCustomers: customersTotal,
+        upcomingFollowUps: followUpsUpcoming,
+        myDrafts: drafts,
+        trends: {
+          serviceRequests: pct(srTotal, srPrev),
+          tickets: pct(ticketsInRange, ticketsPrev),
+          customers: pct(customersInRange, customersPrev),
+          completedServices: pct(completed, completedPrev),
+        },
       },
       recentRequests: brief(recentRequests as Lean[]),
       recentTickets: brief(recentTickets as Lean[]),
@@ -248,6 +273,19 @@ export class SsAdminService {
       emails: emails.map((e) => ({ template: e.template, to: e.to, status: e.status, attempts: e.attempts, error: e.lastError, sentAt: e.sentAt, createdAt: e.createdAt })),
       firstResponseAt: c.firstResponseAt,
       resolvedAt: c.resolvedAt,
+      submittedAt: c.submittedAt ?? null,
+      acknowledged: c.ack?.at ? { at: c.ack.at, by: c.ack.byName } : null,
+      escalation: c.escalation ?? { level: 0, overdue: false },
+      currency: c.currency ?? "USD",
+      customService: c.customService ?? "",
+      details: c.details ?? null,
+      affectedAccount: c.affectedAccount?.name || c.affectedAccount?.type ? { ...c.affectedAccount, refId: c.affectedAccount?.refId ? String(c.affectedAccount.refId) : null } : null,
+      internal: Boolean(c.internal),
+      technical: c.technical ?? null,
+      department: c.department ?? "",
+      specialistRequested: Boolean(c.specialistRequested),
+      followUp: c.followUp ?? null,
+      collaborators: (c.collaborators ?? []).map(String),
     };
   }
 
@@ -287,7 +325,7 @@ export class SsAdminService {
     if (c.status !== "draft") throw new BadRequestException("This request was already submitted.");
     await this.cases.build(c.kind, { ...c, ...c.contact, ...c.entity, serviceIds: c.serviceIds, subject: c.title, consent: c.consent?.contact }, { userId: me, staff: true });
     const to = c.kind === "service_request" ? "new" : c.kind === "ticket" ? "open" : c.kind === "consultation" ? "requested" : "new";
-    const r = await this.s.cases.updateOne({ _id: c._id, status: "draft" }, { $set: { status: to, lastActivityAt: new Date() }, $push: { history: { from: "draft", to, byId: new Types.ObjectId(me), byName: await this.name(me), at: new Date() } } }).exec();
+    const r = await this.s.cases.updateOne({ _id: c._id, status: "draft" }, { $set: { status: to, lastActivityAt: new Date(), submittedAt: new Date(), ack: { at: null, byId: null, byName: "" }, escalation: { level: 0, lastAt: null, overdue: false } }, $push: { history: { from: "draft", to, byId: new Types.ObjectId(me), byName: await this.name(me), at: new Date() } } }).exec();
     if (!r.modifiedCount) throw new BadRequestException("This request was already submitted.");
     const fresh = await this.must(id);
     await this.cases.announce(fresh, { userId: me, staff: true });

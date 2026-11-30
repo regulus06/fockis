@@ -139,7 +139,9 @@ function connect() {
     }
   });
 
-  socket.on("admin-notification", (signal: { kind?: string; alert?: boolean; priority?: string; title?: string }) => {
+  socket.on("admin-notification", (signal: { kind?: string; alert?: boolean; priority?: string; title?: string; category?: string }) => {
+    for (const fn of signalListeners) fn(signal ?? {});
+    if (signal?.kind === "changed" && signal.category === "services_support") return;
     scheduleRefresh();
 
     if (signal?.kind === "notification" && signal.alert && toastsEnabled && (signal.priority === "high" || signal.priority === "critical")) {
@@ -186,6 +188,25 @@ export function startAdminNotifications(): () => void {
       useAdminNotificationFeed.setState({ connected: false });
     }
   };
+}
+
+/** Pages that refresh themselves on "something changed" signals (they re-read through the API). */
+export type AdminSignal = { kind?: string; alert?: boolean; priority?: string; title?: string; category?: string };
+const signalListeners = new Set<(s: AdminSignal) => void>();
+
+/** Listen to admin socket signals; the socket is started (and stopped) with the listener. */
+export function onAdminSignal(fn: (s: AdminSignal) => void): () => void {
+  signalListeners.add(fn);
+  const stop = startAdminNotifications();
+  return () => {
+    signalListeners.delete(fn);
+    stop();
+  };
+}
+
+/** Whether the real-time connection is up (pages poll as a safety net while it is down). */
+export function adminSocketConnected(): boolean {
+  return useAdminNotificationFeed.getState().connected;
 }
 
 export function setRealtimeToasts(enabled: boolean) {

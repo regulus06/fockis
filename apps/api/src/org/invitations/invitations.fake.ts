@@ -104,6 +104,8 @@ export function fakeModel(unique: string[][] = []) {
     create: async (d: Doc) => {
       const doc = { _id: new Types.ObjectId(), createdAt: new Date(), ...clone(d) };
       for (const keys of unique) {
+        // Like a partial unique index: missing / null values never collide.
+        if (keys.some((k) => get(doc, k) == null)) continue;
         if (rows.some((r) => keys.every((k) => same(get(r, k), get(doc, k))))) throw Object.assign(new Error('dup'), { code: 11000 });
       }
       rows.push(doc);
