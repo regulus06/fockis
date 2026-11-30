@@ -280,7 +280,16 @@ export class SchedulesService implements OnModuleInit, OnModuleDestroy {
       opensMinutesBefore: int(at.opensMinutesBefore, 30, 0, 600) as number,
       closesMinutesAfter: int(at.closesMinutesAfter, 60, 0, 1440) as number,
       lateTracking: bool(at.lateTracking, false),
+      graceMinutes: int(at.graceMinutes, 0, 0, 240) as number,
+      eligible: ['all', 'branch', 'department', 'group'].includes(at.eligible) ? at.eligible : 'all',
+      groupId: null as Types.ObjectId | null,
     };
+    if (attendance.eligible === 'group') {
+      attendance.groupId = this.s.oid(at.groupId, 'group');
+      if (!(await this.s.model('ChurchGroup')?.exists({ _id: attendance.groupId, organizationId: orgId }))) throw new BadRequestException('That group was not found.');
+    }
+    if (attendance.eligible === 'department' && !departmentId) throw new BadRequestException('Choose the department or ministry whose members are expected.');
+    if (attendance.eligible === 'branch' && !branchId) throw new BadRequestException('Choose the location whose members are expected.');
 
     const pb = { ...(prev?.publication ?? {}), ...(body?.publication ?? {}) };
     const publication = {

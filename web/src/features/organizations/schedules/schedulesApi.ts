@@ -150,7 +150,21 @@ export interface ServiceDetail extends ServiceSummary {
   adminNote: string;
   online: { source: "none" | "fockis_live" | "meeting" | "external"; liveEventId: string | null; url: string; label: string };
   registration: { mode: "none" | "optional" | "required"; guests: boolean; members: boolean; capacity: number | null; opensHoursBefore: number | null; closesMinutesBefore: number };
-  attendance: { enabled: boolean; members: boolean; visitors: boolean; qr: boolean; manual: boolean; online: boolean; opensMinutesBefore: number; closesMinutesAfter: number; lateTracking: boolean };
+  attendance: {
+    enabled: boolean;
+    members: boolean;
+    visitors: boolean;
+    qr: boolean;
+    manual: boolean;
+    online: boolean;
+    opensMinutesBefore: number;
+    closesMinutesAfter: number;
+    lateTracking: boolean;
+    /** Smart Check-in (older services: defaults apply). */
+    graceMinutes?: number;
+    eligible?: "all" | "branch" | "department" | "group";
+    groupId?: string | null;
+  };
   publication: { status: PubStatus; publishAt: string | null; publishedAt: string | null; visibility: Visibility; showOnSchedule: boolean; showOnCalendar: boolean; allowVisitorRegistration: boolean; allowInvites: boolean; featured: boolean };
 }
 

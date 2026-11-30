@@ -184,6 +184,37 @@ export class AttendanceEntry {
   occurredAt!: Date;
 
   /* ==========================================================================
+     SMART CHECK-IN (optional; older records keep working without them)
+     ========================================================================== */
+
+  /** Services & Schedules occurrence this entry belongs to. */
+  @Prop({ type: Types.ObjectId, default: null, index: true })
+  occurrenceId?: Types.ObjectId | null;
+
+  /** Minutes late, calculated by the server from the scheduled start (null = not calculated). */
+  @Prop({ type: Number, default: null })
+  lateMinutes?: number | null;
+
+  /** qr | self_service | manual | correction | online */
+  @Prop({ type: String, default: null })
+  method?: string | null;
+
+  /** The presentation screen whose QR code was scanned. */
+  @Prop({ type: Types.ObjectId, default: null })
+  displayId?: Types.ObjectId | null;
+
+  /** Absence reports: false = recorded absent by staff (not excused). */
+  @Prop({ type: Boolean, default: null })
+  excused?: boolean | null;
+
+  /** Needs an administrator's review (suspicious submission). */
+  @Prop({ type: Boolean, default: false })
+  flagged?: boolean;
+
+  @Prop({ type: String, default: '' })
+  flagReason?: string;
+
+  /* ==========================================================================
      MONGOOSE TIMESTAMPS
      ========================================================================== */
 

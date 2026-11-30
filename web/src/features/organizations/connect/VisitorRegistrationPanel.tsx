@@ -172,7 +172,7 @@ export default function VisitorRegistrationPanel({ organizationId, source, branc
         ) : done ? (
           <section className="fcn-done" role="status" aria-live="polite">
             <CircleCheck className="fcn-done__icon" aria-hidden="true" />
-            <h3>{done.duplicate ? "We already have your registration" : "Registration received"}</h3>
+            <h3>{done.duplicate ? "We already have your registration" : occurrence ? "Thank you for visiting us today. We are happy to have you here!" : "Registration received"}</h3>
             <p>{done.message}</p>
             <p className="fcn-ref">
               Confirmation <strong>{done.reference}</strong>

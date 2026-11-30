@@ -59,6 +59,19 @@ export const PERMISSION_MODULES: PermissionModule[] = [
     ],
   },
   { id: "attendance", label: "Attendance", permissions: [{ id: "view_attendance", label: "View", action: "view" }, { id: "manage_attendance", label: "Manage", action: "manage" }] },
+  {
+    id: "checkin",
+    label: "Smart Check-in",
+    note: "Presentation screens, the shared QR code, live attendance, corrections and attendance reports. Names in attendance lists also need “Attendance → View”.",
+    permissions: [
+      { id: "view_checkin", label: "View Smart Check-in", action: "view" },
+      { id: "manage_checkin_displays", label: "Manage screens & links", action: "manage" },
+      { id: "control_checkin_displays", label: "Control screens & open / close attendance", action: "manage" },
+      { id: "manage_attendance_corrections", label: "Review corrections", action: "approve" },
+      { id: "export_attendance_reports", label: "Export attendance reports", action: "view" },
+      { id: "manage_checkin_settings", label: "Smart Check-in settings", action: "manage" },
+    ],
+  },
   { id: "communication", label: "Communication", permissions: [{ id: "view_communication", label: "View", action: "view" }, { id: "manage_communication", label: "Manage", action: "manage" }] },
   { id: "media", label: "Media & Documents", permissions: [{ id: "view_media", label: "View", action: "view" }, { id: "manage_media", label: "Manage", action: "manage" }] },
   {

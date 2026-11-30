@@ -133,6 +133,14 @@ export function fakeModel(unique: string[][] = []) {
         return { deletedCount: i >= 0 ? 1 : 0 };
       },
     }),
+    deleteMany: (f: Doc) => ({
+      exec: async () => {
+        const keep = rows.filter((r) => !matches(r, f));
+        const n = rows.length - keep.length;
+        rows.splice(0, rows.length, ...keep);
+        return { deletedCount: n };
+      },
+    }),
     findOneAndUpdate: (f: Doc, u: Doc) => {
       const run = async () => {
         const doc = rows.find((r) => matches(r, f));

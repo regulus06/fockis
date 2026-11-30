@@ -13,6 +13,7 @@ import { DAY_NAMES, DAY_SHORT, PARTICIPATION_LABEL, range } from "../../schedule
 import { iconFor } from "../../schedules/serviceIcons";
 import { schedulesApi, type Options, type RecurrenceType, type ServiceDetail } from "../../schedules/schedulesApi";
 import { errorMessage } from "../../ui/orgUi";
+import { listGroups } from "../../api/groupsApi";
 
 const STEPS = ["Basic Information", "Schedule", "Location & Participation", "Registration", "Attendance", "Publication", "Preview & Publish"] as const;
 
@@ -46,7 +47,7 @@ type Form = {
   location: { name: string; address: string };
   online: { source: "none" | "fockis_live" | "meeting" | "external"; liveEventId: string; url: string; label: string };
   registration: { mode: "none" | "optional" | "required"; guests: boolean; members: boolean; capacity: string; opensHoursBefore: string; closesMinutesBefore: string };
-  attendance: { enabled: boolean; members: boolean; visitors: boolean; qr: boolean; manual: boolean; online: boolean; opensMinutesBefore: string; closesMinutesAfter: string; lateTracking: boolean };
+  attendance: { enabled: boolean; members: boolean; visitors: boolean; qr: boolean; manual: boolean; online: boolean; opensMinutesBefore: string; closesMinutesAfter: string; lateTracking: boolean; graceMinutes: string; eligible: string; groupId: string };
   publication: { visibility: "public" | "members" | "private"; showOnSchedule: boolean; showOnCalendar: boolean; allowVisitorRegistration: boolean; allowInvites: boolean; featured: boolean };
   publish: "draft" | "now" | "schedule";
   publishAt: string;
@@ -81,7 +82,7 @@ function initial(o: Options, s?: ServiceDetail | null): Form {
       location: s.location,
       online: { ...s.online, liveEventId: s.online.liveEventId ?? "" },
       registration: { ...s.registration, capacity: s.registration.capacity ? String(s.registration.capacity) : "", opensHoursBefore: s.registration.opensHoursBefore ? String(s.registration.opensHoursBefore) : "", closesMinutesBefore: String(s.registration.closesMinutesBefore ?? 0) },
-      attendance: { ...s.attendance, opensMinutesBefore: String(s.attendance.opensMinutesBefore), closesMinutesAfter: String(s.attendance.closesMinutesAfter) },
+      attendance: { ...s.attendance, opensMinutesBefore: String(s.attendance.opensMinutesBefore), closesMinutesAfter: String(s.attendance.closesMinutesAfter), graceMinutes: String(s.attendance.graceMinutes ?? 0), eligible: s.attendance.eligible ?? "all", groupId: s.attendance.groupId ?? "" },
       publication: s.publication,
       publish: "draft",
       publishAt: "",
@@ -114,7 +115,7 @@ function initial(o: Options, s?: ServiceDetail | null): Form {
     location: { name: "", address: "" },
     online: { source: "none", liveEventId: "", url: "", label: "" },
     registration: { mode: "none", guests: o.settings.guestRegistration, members: true, capacity: "", opensHoursBefore: "", closesMinutesBefore: "0" },
-    attendance: { enabled: true, members: true, visitors: true, qr: true, manual: true, online: false, opensMinutesBefore: String(o.settings.checkInOpensMinutes), closesMinutesAfter: String(o.settings.checkInClosesMinutes), lateTracking: false },
+    attendance: { enabled: true, members: true, visitors: true, qr: true, manual: true, online: false, opensMinutesBefore: String(o.settings.checkInOpensMinutes), closesMinutesAfter: String(o.settings.checkInClosesMinutes), lateTracking: false, graceMinutes: String(o.settings.lateAfterMinutes ?? 0), eligible: "all", groupId: "" },
     publication: { visibility: o.settings.defaultVisibility, showOnSchedule: true, showOnCalendar: true, allowVisitorRegistration: true, allowInvites: o.settings.memberInvitations, featured: false },
     publish: "draft",
     publishAt: "",
@@ -139,6 +140,16 @@ export default function ServiceWizard({ organizationId, options, serviceId, onDo
   const [scope, setScope] = useState<"series" | "future">("series");
   const [fromDate, setFromDate] = useState(options.today);
   const editing = Boolean(serviceId);
+  const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
+
+  useEffect(() => {
+    if (f.attendance.eligible !== "group" || groups.length) return;
+    const c = new AbortController();
+    listGroups(organizationId, { pageSize: 100 }, c.signal)
+      .then((r) => !c.signal.aborted && setGroups(r.items.map((g) => ({ id: g.id, name: g.name }))))
+      .catch(() => undefined);
+    return () => c.abort();
+  }, [organizationId, f.attendance.eligible, groups.length]);
 
   useEffect(() => {
     if (!serviceId) return;
@@ -221,7 +232,7 @@ export default function ServiceWizard({ organizationId, options, serviceId, onDo
         opensHoursBefore: f.registration.opensHoursBefore ? Number(f.registration.opensHoursBefore) : null,
         closesMinutesBefore: Number(f.registration.closesMinutesBefore || 0),
       },
-      attendance: { ...f.attendance, opensMinutesBefore: Number(f.attendance.opensMinutesBefore || 0), closesMinutesAfter: Number(f.attendance.closesMinutesAfter || 0) },
+      attendance: { ...f.attendance, opensMinutesBefore: Number(f.attendance.opensMinutesBefore || 0), closesMinutesAfter: Number(f.attendance.closesMinutesAfter || 0), graceMinutes: Number(f.attendance.graceMinutes || 0), groupId: f.attendance.eligible === "group" ? f.attendance.groupId || null : null },
       publishAt: f.publish === "schedule" ? new Date(f.publishAt).toISOString() : undefined,
     };
     try {
@@ -613,6 +624,38 @@ export default function ServiceWizard({ organizationId, options, serviceId, onDo
                   <span>Check-in closes (minutes after the end)</span>
                   <input type="number" min={0} value={f.attendance.closesMinutesAfter} onChange={(e) => set("attendance", { ...f.attendance, closesMinutesAfter: e.target.value })} />
                 </label>
+                {f.attendance.lateTracking && (
+                  <label className="fsa-field">
+                    <span>Grace period (minutes after the start before an arrival is late)</span>
+                    <input type="number" min={0} max={240} value={f.attendance.graceMinutes} onChange={(e) => set("attendance", { ...f.attendance, graceMinutes: e.target.value })} />
+                  </label>
+                )}
+                <label className="fsa-field">
+                  <span>Members expected (Smart Check-in)</span>
+                  <select value={f.attendance.eligible} onChange={(e) => set("attendance", { ...f.attendance, eligible: e.target.value })}>
+                    <option value="all">All members</option>
+                    <option value="branch" disabled={!f.branchId}>
+                      Members of this location
+                    </option>
+                    <option value="department" disabled={!f.departmentId}>
+                      Members of this department / ministry
+                    </option>
+                    <option value="group">Members of a group</option>
+                  </select>
+                </label>
+                {f.attendance.eligible === "group" && (
+                  <label className="fsa-field">
+                    <span>Group</span>
+                    <select value={f.attendance.groupId} onChange={(e) => set("attendance", { ...f.attendance, groupId: e.target.value })}>
+                      <option value="">Choose a group</option>
+                      {groups.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </>
             )}
           </div>

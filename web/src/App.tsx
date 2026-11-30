@@ -117,6 +117,10 @@ import ServicesSchedulesPage from "./features/organizations/admin/schedules/Serv
 import PublicSchedulePage from "./features/organizations/schedules/public/PublicSchedulePage";
 import PublicServicePage from "./features/organizations/schedules/public/PublicServicePage";
 import ServiceCheckInPage from "./features/organizations/schedules/public/ServiceCheckInPage";
+import SmartCheckinPage from "./features/organizations/admin/checkin/SmartCheckinPage";
+import CheckinDisplayPage from "./features/organizations/checkin/display/CheckinDisplayPage";
+import CheckInScanPage from "./features/organizations/checkin/scan/CheckInScanPage";
+import MyAttendancePage from "./features/organizations/checkin/MyAttendancePage";
 import InviteLandingPage from "./features/organizations/invitations/InviteLandingPage";
 import CertificateVerifyPage from "./features/organizations/invitations/CertificateVerifyPage";
 import MyInvitationsPage from "./features/organizations/invitations/MyInvitationsPage";
@@ -1333,6 +1337,17 @@ function FockisApp(): React.JSX.Element {
         path="/organizations/:organizationId/services/check-in/:occurrenceId"
         element={<ServiceCheckInPage />}
       />
+
+      {/* Smart Check-in — presentation screen (reusable link), shared QR code, member page. */}
+      <Route
+        path="/organizations/:organizationId/smart-check-in/display/:token"
+        element={<CheckinDisplayPage />}
+      />
+      <Route path="/check-in/:qrToken" element={<CheckInScanPage />} />
+      <Route
+        path="/organizations/:organizationId/my-attendance"
+        element={<MyAttendancePage />}
+      />
       <Route
         path="/organizations/:organizationId/services/:serviceId"
         element={<PublicServicePage />}
@@ -1514,6 +1529,16 @@ function FockisApp(): React.JSX.Element {
       <Route
         path="/organizations/:organizationId/admin/schedules/:tab"
         element={<RequireOrgAdmin><ServicesSchedulesPage /></RequireOrgAdmin>}
+      />
+
+      {/* Smart Check-in (tabs in step with the sidebar sub-menu). */}
+      <Route
+        path="/organizations/:organizationId/admin/smart-check-in"
+        element={<RequireOrgAdmin><SmartCheckinPage /></RequireOrgAdmin>}
+      />
+      <Route
+        path="/organizations/:organizationId/admin/smart-check-in/:tab"
+        element={<RequireOrgAdmin><SmartCheckinPage /></RequireOrgAdmin>}
       />
 
       {/* Invitations & Recognition (tabs in step with the sidebar sub-menu). */}

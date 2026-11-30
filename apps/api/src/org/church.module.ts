@@ -309,6 +309,12 @@ import { SchedulesService } from './schedules/schedules.service';
 import { PublicScheduleService } from './schedules/schedules-public.service';
 import { ScheduleStore } from './schedules/schedules.store';
 import { SCHEDULE_SCHEMAS } from './schedules/schedules.schemas';
+import { CheckinController, PublicCheckinController } from './checkin/checkin.controller';
+import { CheckinService } from './checkin/checkin.service';
+import { CheckinPublicService } from './checkin/checkin-public.service';
+import { CheckinRealtime } from './checkin/checkin.realtime';
+import { CheckinStore } from './checkin/checkin.store';
+import { CHECKIN_SCHEMAS } from './checkin/checkin.schemas';
 import { MessagesModule } from '../messages/messages.module';
 import { RegistrationMailer } from '../events/registrations/registration-mailer';
 
@@ -569,6 +575,7 @@ import { PageBrandingController } from './page-branding/page-branding.controller
       { name: INVITE_MODELS.prefs, schema: InviteMemberPrefsSchema },
       { name: INVITE_MODELS.otp, schema: InviteOtpSchema },
       ...SCHEDULE_SCHEMAS,
+      ...CHECKIN_SCHEMAS,
     ]),
 
     // ------------------------------------------------------------------------
@@ -625,6 +632,8 @@ import { PageBrandingController } from './page-branding/page-branding.controller
     PublicInvitationsController,
     SchedulesController,
     PublicScheduleController,
+    CheckinController,
+    PublicCheckinController,
   ],
 
   // ==========================================================================
@@ -657,6 +666,10 @@ import { PageBrandingController } from './page-branding/page-branding.controller
     ScheduleStore,
     SchedulesService,
     PublicScheduleService,
+    CheckinStore,
+    CheckinRealtime,
+    CheckinService,
+    CheckinPublicService,
     MemberHistoryService,
     OrganizationDashboardService,
     OrganizationFollowService,

@@ -170,4 +170,18 @@ export enum ChurchPermission {
   ExportScheduleReports = 'export_schedule_reports',
   /** Change the Services & Schedules settings (public page section included). */
   ManageScheduleSettings = 'manage_schedule_settings',
+
+  /* ---------------- Smart Check-in ---------------- */
+  /** Open the Smart Check-in section: sessions, live attendance, reports. */
+  ViewCheckin = 'view_checkin',
+  /** Create, edit, regenerate, disable and revoke presentation screens. */
+  ManageCheckinDisplays = 'manage_checkin_displays',
+  /** Remote-control screens and open / close attendance for a session. */
+  ControlCheckinDisplays = 'control_checkin_displays',
+  /** Review attendance correction requests and suspicious check-ins. */
+  ManageAttendanceCorrections = 'manage_attendance_corrections',
+  /** Export attendance reports (CSV / PDF). */
+  ExportAttendanceReports = 'export_attendance_reports',
+  /** Change Smart Check-in settings (QR rotation, verification, notifications). */
+  ManageCheckinSettings = 'manage_checkin_settings',
 }

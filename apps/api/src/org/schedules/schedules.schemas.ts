@@ -138,6 +138,11 @@ export const OrgServiceSchema = new Schema(
       opensMinutesBefore: { type: Number, default: 30 },
       closesMinutesAfter: { type: Number, default: 60 },
       lateTracking: { type: Boolean, default: false },
+      /** Smart Check-in: minutes after the start before an arrival counts as late. */
+      graceMinutes: { type: Number, default: 0 },
+      /** Who is expected: all | branch | department | group. */
+      eligible: { type: String, default: 'all' },
+      groupId: { type: OID, default: null },
     },
     publication: {
       status: { type: String, enum: ['draft', 'scheduled', 'published', 'paused', 'archived'], default: 'draft', index: true },
@@ -188,6 +193,11 @@ export const ServiceOccurrenceSchema = new Schema(
     liveEventId: { type: OID, default: null },
     recordingUrl: { type: String, default: '' },
     reminderSentAt: { type: Date, default: null },
+    /** Smart Check-in: opened / closed by an administrator. */
+    checkinOverride: { type: String, default: null },
+    checkinOverrideAt: { type: Date, default: null },
+    checkinOpenNotifiedAt: { type: Date, default: null },
+    checkinClosingNotifiedAt: { type: Date, default: null },
   },
   { timestamps: true, collection: 'organization_service_occurrences' },
 );

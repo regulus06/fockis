@@ -31,6 +31,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { ChevronDown, LogOut, PanelLeftClose, PanelLeftOpen, UserCog } from "lucide-react";
 import { Award, BarChart3, CalendarClock, CalendarPlus, CalendarRange, Clock, Gift, LayoutGrid, ListChecks, Mail, Trophy } from "lucide-react";
+import { Activity, ClipboardEdit, KeyRound, MessageSquareWarning, Monitor, PlayCircle, QrCode } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
   Bell,
@@ -156,6 +157,29 @@ function adminNav(org: ShellOrganization): { main: NavItem[]; modules: NavItem[]
       { to: sch("/settings"), label: "Settings", icon: Settings },
     ],
   });
+  // Smart Check-in: below Services & Schedules (sessions come from there).
+  const sc = (s = "") => p(`/admin/smart-check-in${s}`);
+  const schAt = main.findIndex((m) => m.to === sch());
+  main.splice(schAt >= 0 ? schAt + 1 : main.length, 0, {
+    to: sc(),
+    label: "Smart Check-in",
+    icon: QrCode,
+    children: [
+      { to: sc(), label: "Overview", icon: LayoutGrid, end: true },
+      { to: sc("/sessions"), label: "Active Sessions", icon: PlayCircle },
+      { to: sc("/schedules"), label: "Attendance Schedules", icon: CalendarClock },
+      { to: sc("/displays"), label: "Display Management", icon: Monitor },
+      { to: sc("/customize"), label: "Display Customization", icon: Palette },
+      { to: sc("/live"), label: "Live Attendance", icon: Activity },
+      { to: sc("/members"), label: "Member Attendance", icon: Users },
+      { to: sc("/visitors"), label: "Visitor Check-ins", icon: UserPlus },
+      { to: sc("/manual"), label: "Manual Attendance", icon: ClipboardEdit },
+      { to: sc("/corrections"), label: "Attendance Corrections", icon: MessageSquareWarning },
+      { to: sc("/reports"), label: "Attendance Reports", icon: BarChart3 },
+      { to: sc("/settings"), label: "Settings", icon: Settings },
+      { to: sc("/permissions"), label: "Permissions", icon: KeyRound },
+    ],
+  });
   const inv = (s = "") => p(`/admin/invitations${s}`);
   main.splice(3, 0, {
     to: inv(),
@@ -192,7 +216,15 @@ function memberNav(org: ShellOrganization, viewer?: ShellViewer): NavItem[] {
     { to: platformCategoryOf(org.organizationType) === "faith" ? p("/ministries") : p("/departments"), label: `My ${t.departments}`, icon: Network },
     { to: p("/events"), label: "My Events", icon: CalendarDays },
     { to: p("/live"), label: "Livestreams", icon: Radio },
-    { to: p("/attendance"), label: "My Attendance", icon: ClipboardCheck },
+    {
+      to: p("/my-attendance"),
+      label: "My Attendance",
+      icon: ClipboardCheck,
+      children: [
+        { to: p("/my-attendance"), label: "Check-ins & History", icon: QrCode, end: true },
+        { to: p("/attendance"), label: "Ministry Attendance", icon: ClipboardCheck },
+      ],
+    },
     { to: p("/my-history"), label: "My History", icon: History },
     {
       to: p("/my-invitations"),
