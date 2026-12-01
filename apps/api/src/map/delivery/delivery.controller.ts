@@ -36,7 +36,8 @@ const UPLOAD = { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024,
  *   POST /delivery/courier/location
  *   GET  /delivery/face                    which steps need a face photo, notice, consent
  *   POST /delivery/face/consent             { version }
- *   POST /delivery/face?step=order|accept|pickup|deliver   live photo (multipart "photo")
+ *   POST /delivery/face/start?step=…        the app opened the camera (photo must follow within 2 min)
+ *   POST /delivery/face?step=order|accept|pickup|deliver   live photo (multipart "photo" + challengeId)
  */
 @Controller("delivery")
 @UseGuards(JwtAuthGuard)
@@ -56,11 +57,17 @@ export class DeliveryController {
     return this.faces.consent(uid(req), String(b?.version ?? ""));
   }
 
-  @Throttle({ default: { limit: 20, ttl: 60 * 60_000 } })
+  @Throttle({ default: { limit: 40, ttl: 60 * 60_000 } })
+  @Post("face/start")
+  faceStart(@Req() req: Request, @Query("step") step: string) {
+    return this.faces.start(uid(req), String(step ?? ""));
+  }
+
+  @Throttle({ default: { limit: 40, ttl: 60 * 60_000 } })
   @Post("face")
   @UseInterceptors(FileInterceptor("photo", { storage: memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } }))
-  faceCapture(@Req() req: Request, @Query("step") step: string, @UploadedFile() file: UploadedSupportFile) {
-    return this.faces.capture(uid(req), String(step ?? ""), file);
+  faceCapture(@Req() req: Request, @Query("step") step: string, @Body() b: Body_, @UploadedFile() file: UploadedSupportFile) {
+    return this.faces.capture(uid(req), String(step ?? ""), b?.challengeId, file);
   }
 
   @Get("options")

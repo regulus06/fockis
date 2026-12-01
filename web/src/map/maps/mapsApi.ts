@@ -513,8 +513,10 @@ export interface FaceStatus {
 export const deliveryApi = {
   face: () => api<FaceStatus>("/delivery/face"),
   faceConsent: (version: string) => api<FaceStatus>("/delivery/face/consent", { method: "POST", json: { version } }),
-  faceCapture: (step: FaceStep, photo: Blob) => {
+  faceStart: (step: FaceStep) => api<{ challengeId: string; expiresAt: string }>(`/delivery/face/start?step=${enc(step)}`, { method: "POST" }),
+  faceCapture: (step: FaceStep, challengeId: string, photo: Blob) => {
     const fd = new FormData();
+    fd.append("challengeId", challengeId);
     fd.append("photo", photo, "face.jpg");
     return api<{ photoId: string; step: FaceStep; expiresAt: string }>(`/delivery/face?step=${enc(step)}`, { method: "POST", body: fd });
   },

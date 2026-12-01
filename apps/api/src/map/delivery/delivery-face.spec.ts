@@ -22,12 +22,16 @@ const FAR = { lat: 18.5944, lon: -72.3074 }; // Port-au-Prince
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 const file = (mimetype = "image/png") => ({ buffer: PNG, mimetype, size: PNG.length, originalname: "doc.png" });
 
-import { DeliveryIdentityService, FACE_CONSENT_VERSION } from "./delivery-identity.service";
+import { randomBytes } from "crypto";
+import { DeliveryIdentityService, FACE_CONSENT_VERSION, hasExif } from "./delivery-identity.service";
 
 const MANAGER = { id: id(), role: "admin", permissions: ["map.delivery.manage"] } as any;
 const SECURITY = { id: id(), role: "admin", permissions: ["map.delivery.identity.view"] } as any;
-const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(60)]);
-const face = () => ({ buffer: JPEG, mimetype: "image/jpeg", size: JPEG.length, originalname: "face.jpg" });
+// A canvas JPEG: SOI, JFIF APP0, then image data (unique bytes each time, like a real new photo).
+const jfif = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), Buffer.from("JFIF\0", "latin1"), Buffer.alloc(9), Buffer.from([0xff, 0xda]), randomBytes(48)]);
+const face = (buffer = jfif()) => ({ buffer, mimetype: "image/jpeg", size: buffer.length, originalname: "face.jpg" });
+// What a phone camera app saves: SOI + APP1 "Exif" block.
+const galleryJpeg = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x10]), Buffer.from("Exif\0\0", "latin1"), Buffer.alloc(8), Buffer.from([0xff, 0xda]), randomBytes(32)]);
 
 async function setup() {
   const availability = new MapAvailabilityService(new InMemoryModel("MapFeatureAvailability", [["countryCode", "region", "feature"]]) as any);
@@ -39,7 +43,7 @@ async function setup() {
   const files = { upload: async (owner: string, f: any) => ({ key: `support/staff/${owner}/${++n}.png`, name: f.originalname, mimeType: f.mimetype, size: f.size }), link: async () => ({ url: "https://signed" }) } as any;
   const stored = new Set<string>();
   const storage = { uploadBuffer: async (_b: Buffer, key: string) => void stored.add(key), deleteObject: async (key: string) => void stored.delete(key), getSignedUrl: async (key: string) => `https://signed/${key}` } as any;
-  const faces = new DeliveryIdentityService(new InMemoryModel("DeliverySettings") as any, new InMemoryModel("DeliveryFacePhoto") as any, new InMemoryModel("DeliveryFaceConsent", [["userId", "version"]]) as any, storage);
+  const faces = new DeliveryIdentityService(new InMemoryModel("DeliverySettings") as any, new InMemoryModel("DeliveryFacePhoto") as any, new InMemoryModel("DeliveryFaceConsent", [["userId", "version"]]) as any, new InMemoryModel("DeliveryFaceChallenge") as any, storage);
   const d = new DeliveryService(
     new InMemoryModel("DeliveryZone") as any,
     new InMemoryModel("DeliveryCourier", [["userId"]]) as any,
@@ -77,7 +81,8 @@ const order = (over: any = {}) => ({
 
 async function photo(t: Awaited<ReturnType<typeof setup>>, user: string, step: string, at?: Date) {
   await t.faces.consent(user, FACE_CONSENT_VERSION);
-  return (await t.faces.capture(user, step, face(), at)).photoId;
+  const { challengeId } = await t.faces.start(user, step, at);
+  return (await t.faces.capture(user, step, challengeId, face(), at)).photoId;
 }
 
 describe("delivery face photos", () => {
@@ -92,17 +97,37 @@ describe("delivery face photos", () => {
     expect((await t.faces.status(C1)).required).toEqual({ order: true, accept: false, pickup: true, deliver: true });
   });
 
-  it("need the notice accepted and a real photo", async () => {
+  it("need the notice accepted and a new photo from the in-app camera", async () => {
     const t = await setup();
-    await expect(t.faces.capture(CUSTOMER, "order", face())).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(t.faces.start(CUSTOMER, "order")).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(t.faces.capture(CUSTOMER, "order", id(), face())).rejects.toBeInstanceOf(ForbiddenException);
     await expect(t.faces.consent(CUSTOMER, "old")).rejects.toBeInstanceOf(BadRequestException);
     await t.faces.consent(CUSTOMER, FACE_CONSENT_VERSION);
-    await expect(t.faces.capture(CUSTOMER, "order", { ...face(), buffer: Buffer.from("not a jpeg at all....") })).rejects.toBeInstanceOf(BadRequestException);
-    await expect(t.faces.capture(CUSTOMER, "selfie", face())).rejects.toBeInstanceOf(BadRequestException);
-    const r = await t.faces.capture(CUSTOMER, "order", face());
+    await expect(t.faces.start(CUSTOMER, "selfie")).rejects.toBeInstanceOf(BadRequestException);
+    const ch = async () => (await t.faces.start(CUSTOMER, "order")).challengeId;
+    // Gallery and other-app pictures are refused.
+    expect(hasExif(galleryJpeg())).toBe(true);
+    expect(hasExif(jfif())).toBe(false);
+    await expect(t.faces.capture(CUSTOMER, "order", await ch(), face(galleryJpeg()))).rejects.toThrow("gallery");
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    await expect(t.faces.capture(CUSTOMER, "order", await ch(), { buffer: png, mimetype: "image/png", size: png.length })).rejects.toThrow("gallery");
+    await expect(t.faces.capture(CUSTOMER, "order", await ch(), { ...face(), buffer: Buffer.from("not a photo") })).rejects.toThrow("gallery");
+    // The camera has to be opened in the app shortly before: no challenge, someone else's, the wrong step, or older than 2 minutes.
+    await expect(t.faces.capture(CUSTOMER, "order", id(), face())).rejects.toThrow("opened too long ago");
+    await t.faces.consent(C1, FACE_CONSENT_VERSION);
+    await expect(t.faces.capture(CUSTOMER, "order", (await t.faces.start(C1, "order")).challengeId, face())).rejects.toThrow("opened too long ago");
+    await expect(t.faces.capture(CUSTOMER, "order", (await t.faces.start(CUSTOMER, "accept")).challengeId, face())).rejects.toThrow("opened too long ago");
+    const early = (await t.faces.start(CUSTOMER, "order", new Date(Date.now() - 3 * 60_000))).challengeId;
+    await expect(t.faces.capture(CUSTOMER, "order", early, face())).rejects.toThrow("opened too long ago");
+    // A good photo is stored privately; the same picture or the same camera session can't be used again.
+    const c = await ch();
+    const pic = jfif();
+    const r = await t.faces.capture(CUSTOMER, "order", c, face(pic));
+    expect(r.photoId).toBeTruthy();
     expect(t.stored.size).toBe(1);
     expect([...t.stored][0]).toMatch(new RegExp(`^delivery/faces/${CUSTOMER}/`));
-    expect(r.photoId).toBeTruthy();
+    await expect(t.faces.capture(CUSTOMER, "order", await ch(), face(pic))).rejects.toThrow("already used");
+    await expect(t.faces.capture(CUSTOMER, "order", c, face())).rejects.toThrow("opened too long ago");
   });
 
   it("customers can't order without their own fresh, unused photo", async () => {

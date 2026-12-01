@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { Model, Schema, Types } from "mongoose";
 
 import { actorId, hasPermission, isSuperAdmin, type Actor } from "../../reports/utils/actor";
@@ -33,12 +33,15 @@ export const FACE_CONSENT_TEXT =
   "If you don't agree, you can't use Fockis Delivery.";
 
 const MAX_BYTES = 8 * 1024 * 1024;
-const TYPES: Record<string, string> = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" };
+/** The in-app camera produces JPEG only. */
+const TYPES: Record<string, string> = { "image/jpeg": ".jpg" };
+/** The camera must be opened in the app (server challenge) no more than this long before the photo arrives. */
+const CHALLENGE_MS = 2 * 60_000;
+const MAX_CHALLENGES_PER_HOUR = 40;
 /** A photo must be used within this time of being taken. */
 const FRESH_MS = 15 * 60_000;
 /** Unused photos are deleted after this time. */
 const UNUSED_MS = 60 * 60_000;
-const MAX_UNUSED_PER_HOUR = 20;
 export const RETENTION_MIN = 7;
 export const RETENTION_MAX = 730;
 
@@ -50,14 +53,29 @@ const oid = (v: unknown) => (Types.ObjectId.isValid(String(v ?? "")) && String(v
 const iso = (d?: Date | string | null) => (d ? new Date(d).toISOString() : null);
 const clean = (v: unknown, max: number) => String(v ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max);
 
-function looksLike(buf: Buffer, mime: string) {
-  if (mime === "image/jpeg") return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
-  if (mime === "image/png") return buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  if (mime === "image/webp") return buf.subarray(0, 4).toString("latin1") === "RIFF" && buf.subarray(8, 12).toString("latin1") === "WEBP";
+function isJpeg(buf: Buffer) {
+  return buf.length > 4 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+}
+
+/**
+ * Photos saved by a phone's camera app carry EXIF data (camera, date taken).
+ * The Fockis camera draws the live video on a canvas, which never writes EXIF,
+ * so a JPEG with EXIF came from the gallery or another app.
+ */
+export function hasExif(buf: Buffer) {
+  let i = 2;
+  while (i + 4 <= buf.length) {
+    if (buf[i] !== 0xff) return false;
+    const marker = buf[i + 1];
+    if (marker === 0xd9 || marker === 0xda) return false; // end of image / start of picture data
+    const len = buf.readUInt16BE(i + 2);
+    if (marker === 0xe1 && buf.subarray(i + 4, i + 10).toString("latin1") === "Exif\0\0") return true;
+    i += 2 + len;
+  }
   return false;
 }
 
-export const IDENTITY_MODELS = { settings: "DeliverySettings", photo: "DeliveryFacePhoto", consent: "DeliveryFaceConsent" } as const;
+export const IDENTITY_MODELS = { settings: "DeliverySettings", photo: "DeliveryFacePhoto", consent: "DeliveryFaceConsent", challenge: "DeliveryFaceChallenge" } as const;
 
 const SettingsSchema = new Schema(
   {
@@ -80,6 +98,8 @@ const PhotoSchema = new Schema(
     role: { type: String, enum: ["customer", "courier"], required: true },
     step: { type: String, enum: FACE_STEPS, required: true },
     file: { key: { type: String, default: null }, mimeType: String, size: Number },
+    /** SHA-256 of the image: the same picture can't be sent twice. */
+    hash: { type: String, default: null, index: true },
     takenAt: { type: Date, required: true, index: true },
     orderId: { type: Schema.Types.ObjectId, default: null, index: true },
     usedAt: { type: Date, default: null },
@@ -100,10 +120,23 @@ const ConsentSchema = new Schema(
 );
 ConsentSchema.index({ userId: 1, version: 1 }, { unique: true });
 
+const ChallengeSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, required: true, index: true },
+    step: { type: String, enum: FACE_STEPS, required: true },
+    createdAt: { type: Date, required: true },
+    usedAt: { type: Date, default: null },
+  },
+  { collection: "delivery_face_challenges" },
+);
+// Old camera sessions disappear on their own after a day.
+ChallengeSchema.index({ createdAt: 1 }, { expireAfterSeconds: 86_400 });
+
 export const IDENTITY_SCHEMAS = [
   { name: IDENTITY_MODELS.settings, schema: SettingsSchema },
   { name: IDENTITY_MODELS.photo, schema: PhotoSchema },
   { name: IDENTITY_MODELS.consent, schema: ConsentSchema },
+  { name: IDENTITY_MODELS.challenge, schema: ChallengeSchema },
 ];
 
 @Injectable()
@@ -115,6 +148,7 @@ export class DeliveryIdentityService implements OnModuleInit, OnModuleDestroy {
     @InjectModel(IDENTITY_MODELS.settings) readonly settingsModel: Model<any>,
     @InjectModel(IDENTITY_MODELS.photo) readonly photos: Model<any>,
     @InjectModel(IDENTITY_MODELS.consent) readonly consents: Model<any>,
+    @InjectModel(IDENTITY_MODELS.challenge) readonly challenges: Model<any>,
     @Optional() private readonly storage?: CloudStorageService,
   ) {}
 
@@ -217,21 +251,41 @@ export class DeliveryIdentityService implements OnModuleInit, OnModuleDestroy {
     return this.status(userId);
   }
 
-  /** Stores a live photo for one step. It has to be used within 15 minutes. */
-  async capture(userId: string, step: string, file: Upload | undefined, now = new Date()) {
+  /** The app opened the camera: the photo must follow within 2 minutes. */
+  async start(userId: string, step: string, now = new Date()) {
     const uid = oid(userId);
     if (!uid) throw new ForbiddenException("Sign in first.");
     if (!(FACE_STEPS as readonly string[]).includes(step)) throw new BadRequestException("Unknown step.");
     if (!(await this.consents.countDocuments({ userId: uid, version: FACE_CONSENT_VERSION }))) throw new ForbiddenException("Accept the photo notice first.");
-    if (!file?.buffer?.length || !TYPES[file.mimetype]) throw new BadRequestException("Take a photo of your face (JPG, PNG or WebP).");
+    const recent = await this.challenges.countDocuments({ userId: uid, createdAt: { $gte: new Date(now.getTime() - 60 * 60_000) } });
+    if (Number(recent) >= MAX_CHALLENGES_PER_HOUR) throw new BadRequestException("Too many attempts. Try again in a while.");
+    const doc = await this.challenges.create({ userId: uid, step, createdAt: now });
+    return { challengeId: String(doc._id), expiresAt: iso(new Date(now.getTime() + CHALLENGE_MS)) };
+  }
+
+  /**
+   * Stores a live photo for one step. Refuses gallery pictures and old
+   * photos: JPEG from the in-app camera only, no EXIF, taken within 2 minutes
+   * of opening the camera, never sent before. It has to be used within 15 minutes.
+   */
+  async capture(userId: string, step: string, challengeId: unknown, file: Upload | undefined, now = new Date()) {
+    const uid = oid(userId);
+    if (!uid) throw new ForbiddenException("Sign in first.");
+    if (!(FACE_STEPS as readonly string[]).includes(step)) throw new BadRequestException("Unknown step.");
+    if (!(await this.consents.countDocuments({ userId: uid, version: FACE_CONSENT_VERSION }))) throw new ForbiddenException("Accept the photo notice first.");
+    if (!file?.buffer?.length || !TYPES[file.mimetype] || !isJpeg(file.buffer)) throw new BadRequestException("Take the photo with the camera in Fockis. Photos from the gallery aren't accepted.");
     if (file.size > MAX_BYTES) throw new BadRequestException("The photo is too large (8 MB maximum).");
-    if (!looksLike(file.buffer, file.mimetype)) throw new BadRequestException("That file isn't a photo.");
-    const recent = await this.photos.countDocuments({ userId: uid, usedAt: null, takenAt: { $gte: new Date(now.getTime() - UNUSED_MS) } });
-    if (Number(recent) >= MAX_UNUSED_PER_HOUR) throw new BadRequestException("Too many photos. Try again in a while.");
+    if (hasExif(file.buffer)) throw new BadRequestException("This photo comes from the gallery or another app. Take a new photo with the camera in Fockis.");
+    const hash = createHash("sha256").update(file.buffer).digest("hex");
+    if (await this.photos.countDocuments({ hash })) throw new BadRequestException("This photo was already used. Take a new one.");
+    const c = await this.challenges
+      .updateOne({ _id: oid(challengeId), userId: uid, step, usedAt: null, createdAt: { $gte: new Date(now.getTime() - CHALLENGE_MS) } }, { $set: { usedAt: now } })
+      .exec();
+    if (!c.modifiedCount) throw new BadRequestException("The camera was opened too long ago. Open it again and take a new photo.");
     if (!this.storage) throw new BadRequestException("Photo storage isn't available right now.");
     const key = `delivery/faces/${String(uid)}/${randomUUID()}${TYPES[file.mimetype]}`;
     await this.storage.uploadBuffer(file.buffer, key, file.mimetype);
-    const doc = await this.photos.create({ userId: uid, role: step === "order" ? "customer" : "courier", step, file: { key, mimeType: file.mimetype, size: file.size }, takenAt: now });
+    const doc = await this.photos.create({ userId: uid, role: step === "order" ? "customer" : "courier", step, file: { key, mimeType: file.mimetype, size: file.size }, hash, takenAt: now });
     return { photoId: String(doc._id), step, expiresAt: iso(new Date(now.getTime() + FRESH_MS)) };
   }
 

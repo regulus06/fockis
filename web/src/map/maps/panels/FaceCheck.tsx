@@ -9,6 +9,9 @@ import { deliveryApi, type FaceStatus, type FaceStep } from "../mapsApi";
    takes a live photo before ordering and the courier before accepting,
    picking up and delivering. First use shows the notice to accept. The photo
    goes straight to private storage; nobody else in the delivery sees it.
+   Only the live camera is accepted: no gallery or file picker. The server
+   also refuses photos with gallery metadata (EXIF), photos sent more than
+   2 minutes after the camera opened, and pictures sent before.
 ============================================================================ */
 
 export class FaceCancelled extends Error {
@@ -49,12 +52,14 @@ function FaceDialog({ pending, onDone, onCancel }: { pending: Pending; onDone: (
   const [status, setStatus] = useState(pending.status);
   const [stage, setStage] = useState<"consent" | "camera" | "preview">(pending.status.consented ? "camera" : "consent");
   const [camError, setCamError] = useState("");
+  const [camTry, setCamTry] = useState(0);
+  const challenge = useRef<string>("");
+  const [ready, setReady] = useState(false);
   const [shot, setShot] = useState<{ blob: Blob; url: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
 
   const stop = () => {
     stream.current?.getTracks().forEach((t) => t.stop());
@@ -65,26 +70,35 @@ function FaceDialog({ pending, onDone, onCancel }: { pending: Pending; onDone: (
     if (stage !== "camera") return;
     let gone = false;
     setCamError("");
+    challenge.current = "";
+    setReady(false);
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCamError("This browser can't open the camera here. Use the button below to take the photo.");
+      setCamError("This browser can't open the camera. Open Fockis in Chrome or Safari, or update the Fockis app. Photos from the gallery aren't accepted.");
       return;
     }
     navigator.mediaDevices
       .getUserMedia({ video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 720 } }, audio: false })
-      .then((s) => {
+      .then(async (s) => {
         if (gone) return s.getTracks().forEach((t) => t.stop());
         stream.current = s;
         if (video.current) {
           video.current.srcObject = s;
           void video.current.play().catch(() => undefined);
         }
+        // Tell Fockis the camera is open: the photo must be sent within 2 minutes.
+        try {
+          challenge.current = (await deliveryApi.faceStart(pending.step)).challengeId;
+          if (!gone) setReady(true);
+        } catch (e) {
+          setCamError(e instanceof Error ? e.message : "Couldn't start the camera session.");
+        }
       })
-      .catch(() => setCamError("The camera isn't available. Allow camera access for Fockis, or use the button below to take the photo."));
+      .catch(() => setCamError("The camera isn't available. Allow camera access for Fockis in your phone settings, then tap Try again. Photos from the gallery aren't accepted."));
     return () => {
       gone = true;
       stop();
     };
-  }, [stage]);
+  }, [stage, camTry, pending.step]);
 
   useEffect(() => () => (shot ? URL.revokeObjectURL(shot.url) : undefined), [shot]);
 
@@ -103,7 +117,7 @@ function FaceDialog({ pending, onDone, onCancel }: { pending: Pending; onDone: (
 
   const take = () => {
     const v = video.current;
-    if (!v || !v.videoWidth) return;
+    if (!v || !v.videoWidth || !challenge.current) return;
     const size = Math.min(v.videoWidth, v.videoHeight);
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = Math.min(size, 720);
@@ -123,10 +137,10 @@ function FaceDialog({ pending, onDone, onCancel }: { pending: Pending; onDone: (
     setBusy(true);
     setErr("");
     try {
-      const r = await deliveryApi.faceCapture(pending.step, shot.blob);
+      const r = await deliveryApi.faceCapture(pending.step, challenge.current, shot.blob);
       onDone(r.photoId);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "The photo couldn't be saved.");
+      setErr(`${e instanceof Error ? e.message : "The photo couldn't be saved."} Tap Retake.`);
     } finally {
       setBusy(false);
     }
@@ -167,18 +181,18 @@ function FaceDialog({ pending, onDone, onCancel }: { pending: Pending; onDone: (
             {stage === "camera" ? (
               <div className="fkm-row">
                 {camError ? (
-                  <button type="button" className="fkm-btn fkm-btn--primary" onClick={() => fileRef.current?.click()}>
-                    <Camera size={18} /> Open the camera
+                  <button type="button" className="fkm-btn fkm-btn--primary" onClick={() => setCamTry((n) => n + 1)}>
+                    <RefreshCw size={18} /> Try again
                   </button>
                 ) : (
-                  <button type="button" className="fkm-btn fkm-btn--primary" onClick={take}>
-                    <Camera size={18} /> Take photo
+                  <button type="button" className="fkm-btn fkm-btn--primary" onClick={take} disabled={!ready}>
+                    {ready ? <Camera size={18} /> : <Loader2 size={18} className="fkm-spin" />} Take photo
                   </button>
                 )}
               </div>
             ) : (
               <div className="fkm-row">
-                <button type="button" className="fkm-btn fkm-btn--outline" onClick={() => (setShot(null), setStage("camera"))} disabled={busy}>
+                <button type="button" className="fkm-btn fkm-btn--outline" onClick={() => (setShot(null), setErr(""), setStage("camera"), setCamTry((n) => n + 1))} disabled={busy}>
                   <RefreshCw size={16} /> Retake
                 </button>
                 <button type="button" className="fkm-btn fkm-btn--primary" onClick={() => void send()} disabled={busy}>
@@ -186,21 +200,7 @@ function FaceDialog({ pending, onDone, onCancel }: { pending: Pending; onDone: (
                 </button>
               </div>
             )}
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              capture="user"
-              hidden
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (!f) return;
-                setShot({ blob: f, url: URL.createObjectURL(f) });
-                setStage("preview");
-              }}
-            />
-            <p className="fkm-muted fkm-small">Private: only authorised Fockis security staff can see it. Kept {status.retentionDays} days.</p>
+            <p className="fkm-muted fkm-small">Live camera only — photos from the gallery aren't accepted. Private: only authorised Fockis security staff can see it. Kept {status.retentionDays} days.</p>
           </>
         )}
       </div>
