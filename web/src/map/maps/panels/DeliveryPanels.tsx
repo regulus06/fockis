@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowLeft, Bike, CheckCircle2, Copy, Crosshair, FileUp, 
 
 import { deliveryApi, mapsApi, type CourierJob, type CourierProfile, type DeliveryOptions, type DeliveryOrder, type DeliveryQuote, type DeliveryStop, type DeliveryTracking, type OpenJob, type SavedLocation } from "../mapsApi";
 import { getMap, useMaps } from "../mapsStore";
+import { COUNTRIES } from "../geo";
 import { FaceCancelled, useFaceCheck } from "./FaceCheck";
 import { directionsTo, startGps } from "../navigation";
 
@@ -747,7 +748,9 @@ function Application({ me, onSaved }: { me: CourierProfile | null; onSaved: (c: 
     emergencyContact: me?.emergencyContact ?? { name: "", phone: "" },
     availability: me?.availability ?? "",
     payoutMethod: me?.payoutMethod ?? "cash",
+    countryCode: me?.countryCode || st().country || "HT",
   }));
+  const haiti = f.countryCode === "HT";
   const [busy, setBusy] = useState("");
   const [e, setE] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -756,7 +759,7 @@ function Application({ me, onSaved }: { me: CourierProfile | null; onSaved: (c: 
     setBusy("save");
     setE("");
     try {
-      onSaved((await deliveryApi.saveCourier({ ...f, countryCode: "HT" })).courier);
+      onSaved((await deliveryApi.saveCourier(f)).courier);
       st().toast("Application saved.", "success");
     } catch (x) {
       setE(err(x, "Couldn't save."));
@@ -768,7 +771,7 @@ function Application({ me, onSaved }: { me: CourierProfile | null; onSaved: (c: 
     setBusy("upload");
     setE("");
     try {
-      if (!me) await deliveryApi.saveCourier({ ...f, countryCode: "HT" });
+      if (!me) await deliveryApi.saveCourier(f);
       onSaved((await deliveryApi.uploadDocument(kind, file)).courier);
     } catch (x) {
       setE(err(x, "Couldn't upload the document."));
@@ -780,7 +783,7 @@ function Application({ me, onSaved }: { me: CourierProfile | null; onSaved: (c: 
     setBusy("submit");
     setE("");
     try {
-      await deliveryApi.saveCourier({ ...f, countryCode: "HT" });
+      await deliveryApi.saveCourier(f);
       onSaved((await deliveryApi.submitCourier()).courier);
       st().toast("Application sent for review.", "success");
     } catch (x) {
@@ -812,17 +815,31 @@ function Application({ me, onSaved }: { me: CourierProfile | null; onSaved: (c: 
           <input type="email" value={f.email} maxLength={120} onChange={(ev) => setF({ ...f, email: ev.target.value })} />
         </label>
         <label className="fkm-field">
-          Department
-          <select value={f.department} onChange={(ev) => setF({ ...f, department: ev.target.value })}>
-            <option value="">Choose…</option>
-            {["Ouest", "Nord", "Nord-Est", "Nord-Ouest", "Artibonite", "Centre", "Sud", "Sud-Est", "Grand'Anse", "Nippes"].map((d) => (
-              <option key={d}>{d}</option>
+          Country
+          <select value={f.countryCode} onChange={(ev) => setF({ ...f, countryCode: ev.target.value, department: "" })}>
+            {COUNTRIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.name}
+              </option>
             ))}
           </select>
         </label>
         <label className="fkm-field">
-          Commune
-          <input value={f.commune} maxLength={80} onChange={(ev) => setF({ ...f, commune: ev.target.value })} placeholder="Ouanaminthe" />
+          {haiti ? "Department" : "State / region"}
+          {haiti ? (
+            <select value={f.department} onChange={(ev) => setF({ ...f, department: ev.target.value })}>
+              <option value="">Choose…</option>
+              {["Ouest", "Nord", "Nord-Est", "Nord-Ouest", "Artibonite", "Centre", "Sud", "Sud-Est", "Grand'Anse", "Nippes"].map((d) => (
+                <option key={d}>{d}</option>
+              ))}
+            </select>
+          ) : (
+            <input value={f.department} maxLength={80} onChange={(ev) => setF({ ...f, department: ev.target.value })} placeholder="Florida" />
+          )}
+        </label>
+        <label className="fkm-field">
+          {haiti ? "Commune" : "City"}
+          <input value={f.commune} maxLength={80} onChange={(ev) => setF({ ...f, commune: ev.target.value })} placeholder={haiti ? "Ouanaminthe" : "Miami"} />
         </label>
         <label className="fkm-field">
           Vehicle

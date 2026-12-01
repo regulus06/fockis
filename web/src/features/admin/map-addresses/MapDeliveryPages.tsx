@@ -664,8 +664,8 @@ function ZoneEditor({ d, id, initial, onDone }: { d: ZonesResponse; id: string |
         <label className="fksm-field">
           <span>Area defined by</span>
           <select className="fksm-select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as ZoneKind })}>
-            <option value="commune">Commune</option>
-            <option value="department">Department</option>
+            <option value="commune">Commune / city</option>
+            <option value="department">Department / state</option>
             <option value="radius">Distance around a point</option>
             <option value="polygon">Drawn polygon (coordinates)</option>
             <option value="country">Whole country</option>
@@ -677,18 +677,22 @@ function ZoneEditor({ d, id, initial, onDone }: { d: ZonesResponse; id: string |
         </label>
         {(f.kind === "department" || f.kind === "commune") && (
           <label className="fksm-field">
-            <span>Department</span>
-            <select className="fksm-select" value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })}>
-              <option value="">{f.kind === "commune" ? "Any" : "Choose…"}</option>
-              {DEPARTMENTS.map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
+            <span>{f.countryCode === "HT" ? "Department" : "State / region"}</span>
+            {f.countryCode === "HT" ? (
+              <select className="fksm-select" value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })}>
+                <option value="">{f.kind === "commune" ? "Any" : "Choose…"}</option>
+                {DEPARTMENTS.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            ) : (
+              <input className="fksm-input" maxLength={80} value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })} placeholder="Florida" />
+            )}
           </label>
         )}
         {f.kind === "commune" && (
           <label className="fksm-field">
-            <span>Commune</span>
+            <span>{f.countryCode === "HT" ? "Commune" : "City"}</span>
             <input className="fksm-input" maxLength={80} value={f.commune} onChange={(e) => setF({ ...f, commune: e.target.value })} />
           </label>
         )}
@@ -743,6 +747,15 @@ function ZoneEditor({ d, id, initial, onDone }: { d: ZonesResponse; id: string |
           ))}
         </fieldset>
 
+        <label className="fksm-field">
+          <span>Time zone (for delivery hours)</span>
+          <input className="fksm-input" maxLength={60} value={f.timeZone} onChange={(e) => setF({ ...f, timeZone: e.target.value.trim() })} placeholder="America/New_York" list="fkdl-tz" />
+          <datalist id="fkdl-tz">
+            {["America/Port-au-Prince", "America/Santo_Domingo", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Toronto", "Europe/Paris"].map((z) => (
+              <option key={z} value={z} />
+            ))}
+          </datalist>
+        </label>
         <label className="fksm-field">
           <span>Currency</span>
           <select className="fksm-select" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}>

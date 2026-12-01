@@ -917,7 +917,11 @@ export class DeliveryService {
     this.need(a, COURIERS_REVIEW, DELIVERY_VIEW, DELIVERY_MANAGE);
     const c = (await this.couriers.findOne({ _id: oid(id) }).lean().exec()) as Lean | null;
     if (!c) throw new NotFoundException("Courier not found.");
-    const zones = ((await this.zones.find({ countryCode: c.countryCode }).select("name active").lean().exec()) as Lean[]).map((z) => ({ id: String(z._id), name: z.name, active: Boolean(z.active) }));
+    // The courier's own country first, then the others (a courier may work across a border).
+    const zones = ((await this.zones.find({}).select("name active countryCode").sort({ name: 1 }).lean().exec()) as Lean[])
+      .map((z) => ({ id: String(z._id), name: z.countryCode && z.countryCode !== c.countryCode ? `${z.name} (${z.countryCode})` : z.name, active: Boolean(z.active), home: z.countryCode === c.countryCode }))
+      .sort((a, b) => Number(b.home) - Number(a.home))
+      .map(({ home: _h, ...z }) => z);
     const delivered = await this.orders.countDocuments({ courierId: c._id, status: "delivered" });
     return { ...this.courierView(c, new Map(zones.map((z) => [z.id, z.name]))), allZones: zones, delivered: Number(delivered), history: (c.history ?? []).map((h: Lean) => ({ action: h.action, note: h.note, at: iso(h.at) })), canReview: this.can(a, COURIERS_REVIEW) };
   }
