@@ -211,6 +211,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
       { label: "Overview", path: "/admin/map", anyOf: [P.MAP_ADMIN_VIEW, P.MAP_REPORTS_VIEW, P.MAP_ADDRESSES_VIEW] },
       { label: "Address Verification", path: "/admin/map/addresses", anyOf: [P.MAP_ADDRESSES_VIEW] },
       { label: "Places Added", path: "/admin/map/places", anyOf: [P.MAP_ADDRESSES_VIEW] },
+      { label: "Place Change Requests", path: "/admin/map/places/changes", anyOf: [P.MAP_ADDRESSES_VIEW] },
       { label: "Road & Map Reports", path: "/admin/map/reports", anyOf: [P.MAP_REPORTS_VIEW, P.MAP_REPORTS_MODERATE] },
       { label: "Deliveries", path: "/admin/map/delivery", anyOf: [P.MAP_DELIVERY_VIEW, P.MAP_DELIVERY_MANAGE, P.MAP_DELIVERY_IDENTITY_VIEW] },
       { label: "Delivery Zones", path: "/admin/map/delivery/zones", anyOf: [P.MAP_DELIVERY_VIEW, P.MAP_DELIVERY_MANAGE] },

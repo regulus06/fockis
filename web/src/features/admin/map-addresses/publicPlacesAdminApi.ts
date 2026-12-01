@@ -40,7 +40,39 @@ export interface PublicPlaceDetail extends PublicPlaceItem {
 
 export type PublicPlaceCounts = Record<PublicPlaceStatus, number>;
 
+export type ChangeStatus = "submitted" | "received" | "in_progress" | "applied" | "declined" | "cancelled";
+export type PlaceFields = { name: string; category: string; description: string; phone: string; website: string; openingHours: string; addressText: string; department: string; commune: string; neighborhood: string; latitude: number; longitude: number };
+
+export interface PlaceChangeRequest {
+  id: string;
+  reference: string;
+  placeId: string;
+  placeName: string;
+  kind: "change" | "remove";
+  changes: Partial<PlaceFields>;
+  fields: string;
+  message: string;
+  status: ChangeStatus;
+  statusLabel: string;
+  staffNote: string;
+  open: boolean;
+  createdAt: string | null;
+  updatedAt: string | null;
+  history: { status: string; label: string; note: string; at: string | null }[];
+}
+export interface PlaceChangeDetail extends PlaceChangeRequest {
+  current: PlaceFields | null;
+  placeStatus: string;
+}
+
 export const publicPlacesAdminApi = {
+  changes: async (status?: string) =>
+    (await api.get<{ items: PlaceChangeRequest[]; counts: Record<ChangeStatus | "open", number> }>("/admin/map/public-places/change-requests", { params: { status: status || undefined } })).data,
+  change: async (id: string) => (await api.get<PlaceChangeDetail>(`/admin/map/public-places/change-requests/${encodeURIComponent(id)}`)).data,
+  actOnChange: async (id: string, body: { action: "receive" | "start" | "apply" | "decline"; note?: string; changes?: Partial<PlaceFields> }) =>
+    (await api.post<PlaceChangeDetail>(`/admin/map/public-places/change-requests/${encodeURIComponent(id)}/action`, body)).data,
+  staffEdit: async (id: string, body: { changes: Partial<PlaceFields>; note: string }) =>
+    (await api.post<{ changed: string[] }>(`/admin/map/public-places/${encodeURIComponent(id)}/edit`, body)).data,
   list: async (params: { status?: PublicPlaceStatus | ""; q?: string; country?: string; page?: number }) =>
     (
       await api.get<{ items: PublicPlaceItem[]; page: number; total: number; hasMore: boolean; counts: PublicPlaceCounts }>("/admin/map/public-places", {

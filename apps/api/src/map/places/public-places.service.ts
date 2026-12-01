@@ -26,7 +26,7 @@ const iso = (d?: Date | string | null) => (d ? new Date(d).toISOString() : null)
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Website must be http(s). A bare "bellbakery.ht" gets https://. */
-function cleanWebsite(value?: string) {
+export function cleanWebsite(value?: string) {
   const v = String(value ?? "").trim();
   if (!v) return "";
   const url = /^https?:\/\//i.test(v) ? v : `https://${v}`;
@@ -114,7 +114,7 @@ export class PublicPlacesService {
     }
   }
 
-  private async reviewerIds(): Promise<string[]> {
+  async reviewerIds(): Promise<string[]> {
     if (this.reviewerCache && Date.now() - this.reviewerCache.at < 5 * 60_000) return this.reviewerCache.ids;
     const userModel = this.connection?.models["User"];
     if (!userModel) return [];
@@ -222,6 +222,8 @@ export class PublicPlacesService {
     const doc = await this.findDoc(id);
     if (String(doc.createdBy) !== userId) throw new ForbiddenException("Only the person who added this place can change it.");
     if (doc.status === "removed") throw new BadRequestException("This place was removed from the map.");
+    // Once on the map, changes go through a request that Fockis staff handle.
+    if (doc.status === "approved") throw new ForbiddenException("This place is on the map. Send a change request and Fockis will update it.");
     const set: Record<string, unknown> = {};
     for (const key of ["name", "category", "description", "phone", "openingHours", "addressText", "department", "commune", "neighborhood"] as const) {
       if (dto[key] !== undefined) set[key] = dto[key];
@@ -244,6 +246,8 @@ export class PublicPlacesService {
   async withdraw(userId: string, id: string) {
     const doc = await this.findDoc(id);
     if (String(doc.createdBy) !== userId) throw new ForbiddenException("Only the person who added this place can remove it.");
+    if (doc.status === "approved") throw new ForbiddenException("This place is on the map. Send a removal request and Fockis will handle it.");
+    if (doc.status === "removed") return { removed: true };
     doc.status = "removed";
     doc.history.push({ action: "withdrawn", by: new Types.ObjectId(userId), at: new Date(), note: "" });
     await doc.save();

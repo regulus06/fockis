@@ -388,3 +388,29 @@
     }
   }
 }
+
+/* Places: change requests and staff corrections (PlaceChangePages) */
+.fkav {
+  .fkdl-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+  }
+  .fkdl-wide {
+    grid-column: 1 / -1;
+  }
+  .fkpc-quote {
+    margin: 8px 0;
+    padding: 10px 14px;
+    border-left: 4px solid var(--sm-blue);
+    border-radius: 8px;
+    background: var(--sm-line-soft);
+    white-space: pre-wrap;
+  }
+  .fkpc-diff td {
+    vertical-align: middle;
+  }
+  .fkpc-num {
+    max-width: 150px;
+  }
+}

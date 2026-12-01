@@ -9,6 +9,7 @@ import { RbacGuard } from "../../admin/rbac/rbac.guard";
 import type { Actor } from "../../reports/utils/actor";
 import { ReviewPublicPlaceDto, SavePublicPlaceDto, UpdatePublicPlaceDto } from "./public-places.dto";
 import { PublicPlacesService } from "./public-places.service";
+import { PlaceChangesService } from "./place-changes.service";
 
 function userIdOf(req: Request): string {
   const user = (req as any).user ?? {};
@@ -24,12 +25,33 @@ const num = (v?: string) => (v === undefined || v === "" ? NaN : Number(v));
  *   GET    /map/public-places/:id                                   approved (or mine)
  *   POST   /map/public-places                                       add (goes to review)
  *   PATCH  /map/public-places/:id                                   edit mine (back to review)
- *   DELETE /map/public-places/:id                                   remove mine
+ *   DELETE /map/public-places/:id                                   remove mine (not once approved)
+ *   POST   /map/public-places/:id/change-requests                    { kind: change|remove, changes, message }
+ *   GET    /map/public-places/change-requests/mine
+ *   POST   /map/public-places/change-requests/:id/cancel
  */
 @Controller("map/public-places")
 @UseGuards(JwtAuthGuard)
 export class PublicPlacesController {
-  constructor(private readonly publicPlaces: PublicPlacesService) {}
+  constructor(
+    private readonly publicPlaces: PublicPlacesService,
+    private readonly changes: PlaceChangesService,
+  ) {}
+
+  @Get("change-requests/mine")
+  myChangeRequests(@Req() req: Request) {
+    return this.changes.mine(userIdOf(req));
+  }
+
+  @Post("change-requests/:id/cancel")
+  cancelChangeRequest(@Req() req: Request, @Param("id") id: string) {
+    return this.changes.cancel(userIdOf(req), id);
+  }
+
+  @Post(":id/change-requests")
+  requestChange(@Req() req: Request, @Param("id") id: string, @Body() body: Record<string, any>) {
+    return this.changes.request(userIdOf(req), id, body);
+  }
 
   @Public()
   @Get()
@@ -69,11 +91,41 @@ export class PublicPlacesController {
  *   GET  /admin/map/public-places/counts
  *   GET  /admin/map/public-places/:id
  *   POST /admin/map/public-places/:id/review   { action: approve|reject|remove, note }
+ *   POST /admin/map/public-places/:id/edit     { changes, note }   staff correction
+ *   GET  /admin/map/public-places/change-requests(?status=)  and  /:id
+ *   POST /admin/map/public-places/change-requests/:id/action  { action: receive|start|apply|decline, note, changes? }
  */
 @Controller("admin/map/public-places")
 @UseGuards(RbacGuard)
 export class PublicPlacesAdminController {
-  constructor(private readonly publicPlaces: PublicPlacesService) {}
+  constructor(
+    private readonly publicPlaces: PublicPlacesService,
+    private readonly changes: PlaceChangesService,
+  ) {}
+
+  @Get("change-requests")
+  @Permissions(Permission.MAP_ADDRESSES_VIEW)
+  changeRequests(@Query() query: Record<string, any>) {
+    return this.changes.adminList(query);
+  }
+
+  @Get("change-requests/:id")
+  @Permissions(Permission.MAP_ADDRESSES_VIEW)
+  changeRequest(@Param("id") id: string) {
+    return this.changes.adminDetail(id);
+  }
+
+  @Post("change-requests/:id/action")
+  @Permissions(Permission.MAP_ADDRESSES_VERIFY)
+  actOnChange(@Req() req: { user: Actor }, @Param("id") id: string, @Body() body: Record<string, any>) {
+    return this.changes.act(req.user, id, body);
+  }
+
+  @Post(":id/edit")
+  @Permissions(Permission.MAP_ADDRESSES_VERIFY)
+  staffEdit(@Req() req: { user: Actor }, @Param("id") id: string, @Body() body: Record<string, any>) {
+    return this.changes.staffEdit(req.user, id, body);
+  }
 
   @Get()
   @Permissions(Permission.MAP_ADDRESSES_VIEW)

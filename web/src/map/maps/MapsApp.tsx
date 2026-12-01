@@ -562,12 +562,14 @@ export default function MapsApp() {
     const track = params.get("track");
     const delivery = params.get("delivery");
     const courier = params.get("courier");
-    if (!track && !delivery && !courier) return;
+    const contributions = params.get("contributions");
+    if (!track && !delivery && !courier && !contributions) return;
     if (track) st().set({ trackToken: track.slice(0, 200), view: "track" });
     else if (delivery) st().set({ deliveryOpen: delivery.slice(0, 40), view: "delivery" });
+    else if (contributions) st().set({ view: "contributions" });
     else st().set({ view: "couriers" });
     const next = new URLSearchParams(params);
-    ["track", "delivery", "courier"].forEach((k) => next.delete(k));
+    ["track", "delivery", "courier", "contributions"].forEach((k) => next.delete(k));
     setParams(next, { replace: true });
   }, [params, setParams]);
 

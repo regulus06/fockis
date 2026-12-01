@@ -298,6 +298,25 @@ export interface PublicPlace {
   mine: boolean;
 }
 
+export type PlaceChangeStatus = "submitted" | "received" | "in_progress" | "applied" | "declined" | "cancelled";
+export interface PlaceChangeRequest {
+  id: string;
+  reference: string;
+  placeId: string;
+  placeName: string;
+  kind: "change" | "remove";
+  changes: Record<string, unknown>;
+  fields: string;
+  message: string;
+  status: PlaceChangeStatus;
+  statusLabel: string;
+  staffNote: string;
+  open: boolean;
+  createdAt: string | null;
+  updatedAt: string | null;
+  history: { status: string; label: string; note: string; at: string | null }[];
+}
+
 export type SavePublicPlaceInput = Omit<PublicPlace, "id" | "status" | "reviewNote" | "submittedAt" | "reviewedAt" | "mine">;
 
 export const categoryLabel = (c: string) => PUBLIC_CATEGORIES.find(([v]) => v === c)?.[1] ?? "Place";
@@ -594,6 +613,10 @@ export const mapsApi = {
   myPublicPlaces: () => api<PublicPlace[]>("/map/public-places/mine"),
   addPublicPlace: (input: SavePublicPlaceInput) => api<PublicPlace>("/map/public-places", { method: "POST", json: input }),
   updatePublicPlace: (id: string, input: Partial<SavePublicPlaceInput>) => api<PublicPlace>(`/map/public-places/${enc(id)}`, { method: "PATCH", json: input }),
+  requestPlaceChange: (id: string, body: { kind: "change" | "remove"; changes?: Partial<SavePublicPlaceInput>; message: string }) =>
+    api<PlaceChangeRequest>(`/map/public-places/${enc(id)}/change-requests`, { method: "POST", json: body }),
+  myPlaceChanges: () => api<{ items: PlaceChangeRequest[] }>("/map/public-places/change-requests/mine"),
+  cancelPlaceChange: (id: string) => api<PlaceChangeRequest>(`/map/public-places/change-requests/${enc(id)}/cancel`, { method: "POST" }),
   removePublicPlace: (id: string) => api<{ removed: boolean }>(`/map/public-places/${enc(id)}`, { method: "DELETE" }),
 
   savedRoutes: () => api<SavedRoute[]>("/map/saved-routes"),

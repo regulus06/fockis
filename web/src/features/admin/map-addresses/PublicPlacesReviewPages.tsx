@@ -10,13 +10,15 @@ import { adminError } from "../support/supportAdminApi";
 import { categoryLabel } from "../../../map/maps/mapsApi";
 import { publicPlacesAdminApi, type PublicPlaceDetail, type PublicPlaceStatus, type PublicReviewAction } from "./publicPlacesAdminApi";
 import AddressReviewMap from "./AddressReviewMap";
+import { ChangeDetailPage, ChangeQueuePage, StaffEditCard } from "./PlaceChangePages";
 import "../support/styles/SupportMod.scss";
 import "./AddressVerification.scss";
 
 /* ============================================================================
    ADMIN · MAPS · PLACES PEOPLE ADDED
    /admin/map/places        queue (waiting first, oldest first)
-   /admin/map/places/:id    review one place
+   /admin/map/places/:id    review one place (staff can also correct it)
+   /admin/map/places/changes(/:id)  change requests for places on the map
    Approved places show on everyone's map and in search.
 ============================================================================ */
 
@@ -65,9 +67,19 @@ function QueuePage() {
 
   const list = useAdminQuery(() => publicPlacesAdminApi.list({ status, q, country, page }), [status, q, country, page]);
   const counts = list.data?.counts;
+  const changes = useAdminQuery(() => publicPlacesAdminApi.changes("open").catch(() => null), []);
+  const openChanges = changes.data?.counts.open ?? 0;
 
   return (
-    <Card title="Places added to the map" icon={<MapPinPlus size={20} />}>
+    <Card
+      title="Places added to the map"
+      icon={<MapPinPlus size={20} />}
+      action={
+        <Link to="/admin/map/places/changes" className="fksm-btn fksm-btn--secondary fksm-btn--sm">
+          Change requests{openChanges ? ` (${openChanges})` : ""}
+        </Link>
+      }
+    >
       <p className="fksm-muted fkav-intro">
         Shops, churches, schools, clinics and landmarks people add. Check the pin against the satellite view, the name and the details, then approve it (everyone sees it on the map
         and in search) or reject it with a reason. The person who added it is notified. <Link className="fksm-link" to="/admin/map/addresses">Smart Address verification →</Link>
@@ -378,6 +390,7 @@ function DetailPage() {
               )}
             </Card>
 
+            <StaffEditCard place={p} onSaved={detail.refetch} />
             <Card title="Within 80 m" icon={<Building2 size={18} />}>
               {p.nearby.length ? (
                 <ul className="fkav-nearby">
@@ -416,6 +429,8 @@ export default function PublicPlacesReviewRoutes() {
           </div>
         }
       />
+      <Route path="changes" element={<ChangeQueuePage />} />
+      <Route path="changes/:id" element={<ChangeDetailPage />} />
       <Route path=":id" element={<DetailPage />} />
     </Routes>
   );

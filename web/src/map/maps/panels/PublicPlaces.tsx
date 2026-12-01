@@ -3,7 +3,7 @@ import { BadgeCheck, Check, Clock3, Crosshair, Globe, Loader2, MapPin, MapPinPlu
 
 import { categoryGlyph, refreshPublicPlaces, selectPublicPlace } from "../MapCanvas";
 import { HAITI_DEPARTMENTS, plusCode } from "../geo";
-import { categoryLabel, mapsApi, PUBLIC_CATEGORIES, type PublicCategory, type PublicPlace, type PublicPlaceStatus } from "../mapsApi";
+import { categoryLabel, mapsApi, PUBLIC_CATEGORIES, type PlaceChangeRequest, type PublicCategory, type PublicPlace, type PublicPlaceStatus } from "../mapsApi";
 import { getMap, useMaps } from "../mapsStore";
 import { startGps } from "../navigation";
 
@@ -65,6 +65,9 @@ export function PublicPlaceEditor() {
   const country = useMaps((s) => s.country);
   const draft = editor.draft ?? {};
   const editing = Boolean(draft.id);
+  // A place already on the map can't be changed directly: the edit becomes a request for Fockis.
+  const asRequest = editing && draft.status === "approved";
+  const [why, setWhy] = useState("");
   const [name, setName] = useState(draft.name ?? "");
   const [category, setCategory] = useState<PublicCategory | "">(draft.category ?? "");
   const [description, setDescription] = useState(draft.description ?? "");
@@ -131,8 +134,15 @@ export function PublicPlaceEditor() {
       commune: commune.trim(),
       neighborhood: neighborhood.trim(),
     };
+    if (asRequest && why.trim().length < 5) return setError("Explain what is wrong and why it should change.");
     setSaving(true);
     try {
+      if (asRequest) {
+        const r = await mapsApi.requestPlaceChange(draft.id!, { kind: "change", changes: payload, message: why.trim() });
+        st().set({ editor: null, view: "contributions" });
+        st().toast(`Change request ${r.reference} sent. Follow it in “Places I added”.`, "success");
+        return;
+      }
       const saved = draft.id ? await mapsApi.updatePublicPlace(draft.id, payload) : await mapsApi.addPublicPlace(payload);
       st().set({ editor: null, view: "contributions" });
       st().toast(draft.id ? "Changes sent for review" : `“${saved.name}” sent for review. You'll get a notification.`, "success");
@@ -148,13 +158,22 @@ export function PublicPlaceEditor() {
     <section className="fkm-card fkm-editor fkm-contrib" aria-label="Add a place to the map">
       <header className="fkm-card__head">
         <MapPinPlus size={22} className="fkm-accent" />
-        <h2>{editing ? "Edit place" : "Add a place to the map"}</h2>
+        <h2>{asRequest ? "Ask Fockis to change this place" : editing ? "Edit place" : "Add a place to the map"}</h2>
         <button type="button" className="fkm-icon" onClick={close} aria-label="Cancel">
           <X size={20} />
         </button>
       </header>
 
       <div className="fkm-editor__scroll">
+        {asRequest && (
+          <div className="fkm-reqbox">
+            <p>This place is on the map, so changes are made by Fockis. Correct what is wrong below, say why, and send the request. You can follow it in “Places I added”.</p>
+            <label className="fkm-field fkm-field--wide">
+              What is wrong, and why?
+              <textarea rows={3} maxLength={1000} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="The pin is on the wrong street — the entrance is on Rue 4, next to the school." />
+            </label>
+          </div>
+        )}
         <div className="fkm-step">
           <b>1</b>
           <div>
@@ -257,7 +276,9 @@ export function PublicPlaceEditor() {
 
       <p className="fkm-editor__review">
         <BadgeCheck size={16} aria-hidden="true" />
-        {editing
+        {asRequest
+          ? "Nothing changes on the map until Fockis applies your request. You'll get a notification at each step."
+          : editing
           ? "Changes are checked again by Fockis before they show on the map."
           : "Fockis checks every new place. Once approved, everyone sees it on the map and in search. You'll get a notification."}
       </p>
@@ -271,7 +292,7 @@ export function PublicPlaceEditor() {
           Cancel
         </button>
         <button type="button" className="fkm-btn fkm-btn--primary" onClick={() => void save()} disabled={saving}>
-          {saving ? <Loader2 size={18} className="fkm-spin" /> : <Check size={18} />} {editing ? "Send changes" : "Send for review"}
+          {saving ? <Loader2 size={18} className="fkm-spin" /> : <Check size={18} />} {asRequest ? "Send change request" : editing ? "Send changes" : "Send for review"}
         </button>
       </div>
     </section>
@@ -282,13 +303,35 @@ export function PublicPlaceEditor() {
 
 export function ContributionsPanel() {
   const [items, setItems] = useState<PublicPlace[] | null>(null);
+  const [requests, setRequests] = useState<PlaceChangeRequest[]>([]);
   const [error, setError] = useState("");
 
   const load = () =>
-    mapsApi
-      .myPublicPlaces()
-      .then((r) => (setItems(r), setError("")))
+    Promise.all([mapsApi.myPublicPlaces(), mapsApi.myPlaceChanges().catch(() => ({ items: [] as PlaceChangeRequest[] }))])
+      .then(([r, c]) => (setItems(r), setRequests(c.items), setError("")))
       .catch((e) => setError(e instanceof Error ? e.message : "Couldn't load your places."));
+
+  const askRemoval = async (p: PublicPlace) => {
+    const why = window.prompt(`“${p.name}” is on the map. Why should Fockis remove it?`, "");
+    if (why === null) return;
+    try {
+      const r = await mapsApi.requestPlaceChange(p.id, { kind: "remove", message: why.trim() });
+      st().toast(`Removal request ${r.reference} sent.`, "success");
+      void load();
+    } catch (e) {
+      st().toast(e instanceof Error ? e.message : "Couldn't send the request.", "error");
+    }
+  };
+
+  const cancelRequest = async (r: PlaceChangeRequest) => {
+    if (!window.confirm(`Cancel request ${r.reference}?`)) return;
+    try {
+      await mapsApi.cancelPlaceChange(r.id);
+      void load();
+    } catch (e) {
+      st().toast(e instanceof Error ? e.message : "Couldn't cancel it.", "error");
+    }
+  };
 
   useEffect(() => {
     void load();
@@ -349,13 +392,56 @@ export function ContributionsPanel() {
                     {[p.neighborhood, p.commune].filter(Boolean).length ? ` · ${[p.neighborhood, p.commune].filter(Boolean).join(", ")}` : ""}
                   </small>
                 </button>
-                <button type="button" className="fkm-icon" onClick={() => editPublicPlace(p)} aria-label={`Edit ${p.name}`}>
-                  <Pencil size={17} />
-                </button>
-                <button type="button" className="fkm-icon" onClick={() => void remove(p)} aria-label={`Remove ${p.name}`}>
-                  <Trash2 size={17} />
-                </button>
+                {p.status !== "removed" && (
+                  <button
+                    type="button"
+                    className="fkm-icon"
+                    onClick={() => editPublicPlace(p)}
+                    disabled={p.status === "approved" && requests.some((r) => r.placeId === p.id && r.open)}
+                    aria-label={p.status === "approved" ? `Ask Fockis to change ${p.name}` : `Edit ${p.name}`}
+                    title={p.status === "approved" ? "Ask Fockis to change it" : "Edit"}
+                  >
+                    <Pencil size={17} />
+                  </button>
+                )}
+                {p.status !== "removed" && (
+                  <button
+                    type="button"
+                    className="fkm-icon"
+                    onClick={() => void (p.status === "approved" ? askRemoval(p) : remove(p))}
+                    disabled={p.status === "approved" && requests.some((r) => r.placeId === p.id && r.open)}
+                    aria-label={p.status === "approved" ? `Ask Fockis to remove ${p.name}` : `Remove ${p.name}`}
+                  >
+                    <Trash2 size={17} />
+                  </button>
+                )}
               </div>
+              {requests
+                .filter((r) => r.placeId === p.id)
+                .slice(0, 1)
+                .map((r) => (
+                  <div key={r.id} className={`fkm-reqstatus is-${r.status}`}>
+                    <div>
+                      <strong>
+                        {r.reference} · {r.kind === "remove" ? "Removal" : r.fields}
+                      </strong>
+                      <span>{r.statusLabel}</span>
+                    </div>
+                    <ol>
+                      {r.history.map((h, i) => (
+                        <li key={i}>
+                          {h.label} <small>{h.at ? new Date(h.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""}</small>
+                          {h.note && <em> — {h.note}</em>}
+                        </li>
+                      ))}
+                    </ol>
+                    {(r.status === "submitted" || r.status === "received") && (
+                      <button type="button" className="fkm-btn fkm-btn--outline fkm-btn--sm" onClick={() => void cancelRequest(r)}>
+                        Cancel request
+                      </button>
+                    )}
+                  </div>
+                ))}
               {p.status === "rejected" && p.reviewNote && (
                 <p className="fkm-contrib__note">
                   <Ban size={14} aria-hidden="true" /> {p.reviewNote} — edit the place to send it again.

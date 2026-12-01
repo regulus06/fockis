@@ -28,6 +28,7 @@ import { AddressVerificationController } from "./places/address-verification.con
 import { AddressVerificationService } from "./places/address-verification.service";
 import { PublicPlacesAdminController, PublicPlacesController } from "./places/public-places.controller";
 import { PublicPlacesService } from "./places/public-places.service";
+import { CHANGE_REQUEST_MODEL, ChangeRequestSchema, PlaceChangesService } from "./places/place-changes.service";
 import { PublicPlace, PublicPlaceSchema } from "./places/public-place.schema";
 import { NotificationsModule } from "../notifications/notifications.module";
 import { MapAvailabilityService } from "./ops/availability.service";
@@ -66,6 +67,7 @@ import {
       { name: MapCounter.name, schema: MapCounterSchema },
       { name: SavedRoute.name, schema: SavedRouteSchema },
       { name: PublicPlace.name, schema: PublicPlaceSchema },
+      { name: CHANGE_REQUEST_MODEL, schema: ChangeRequestSchema },
       ...MAP_OPS_SCHEMAS,
       ...DELIVERY_SCHEMAS,
       ...IDENTITY_SCHEMAS,
@@ -92,6 +94,7 @@ import {
     PlacesService,
     AddressVerificationService,
     PublicPlacesService,
+    PlaceChangesService,
     MapAvailabilityService,
     RoadReportsService,
     MapOpsOverviewService,
