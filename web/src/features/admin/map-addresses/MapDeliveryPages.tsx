@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Bike, FileText, MapPinned, Package, Plus, Save, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Bike, Camera, FileText, MapPinned, Package, Plus, Save, ShieldCheck } from "lucide-react";
 
 import { useAdminNotificationStore } from "../store/adminNotificationStore";
 import { Card, Pager, Pill, SmEmpty, SmError, SmLoading, formatDateTime, timeAgo, useAdminQuery, type Tone } from "../support/components/SmParts";
 import { adminError } from "../support/supportAdminApi";
-import { deliveryAdminApi, type AdminCourier, type AdminOrder, type DeliveryZone, type ZoneKind, type ZonesResponse } from "./mapDeliveryAdminApi";
+import { deliveryAdminApi, type AdminCourier, type AdminOrder, type DeliveryZone, type FaceSettings, type OrderFaces, type ZoneKind, type ZonesResponse } from "./mapDeliveryAdminApi";
 
 /* ============================================================================
    ADMIN · FOCKIS DELIVERY
@@ -13,6 +13,7 @@ import { deliveryAdminApi, type AdminCourier, type AdminOrder, type DeliveryZone
    /admin/map/delivery/orders/:id      one delivery: confirm, assign, cancel…
    /admin/map/delivery/zones           zones, pricing, hours, activation
    /admin/map/delivery/couriers(/:id)  applications, documents, review
+   /admin/map/delivery/security        face photo rules and retention period
 ============================================================================ */
 
 const ORDER_TONE: Record<string, Tone> = {
@@ -49,6 +50,7 @@ function Tabs() {
       <Link to="/admin/map/delivery">Deliveries</Link>
       <Link to="/admin/map/delivery/zones">Zones &amp; pricing</Link>
       <Link to="/admin/map/delivery/couriers">Couriers</Link>
+      <Link to="/admin/map/delivery/security">Security photos</Link>
     </nav>
   );
 }
@@ -327,6 +329,7 @@ function OrderPage() {
       ) : (
         <p className="fksm-muted">You can view deliveries but not dispatch them (needs “Manage Deliveries”).</p>
       )}
+      <OrderFacesCard orderId={d.id} />
       <Card title="History">
         <ul className="fkmo-history">
           {d.fullHistory.map((h, i) => (
@@ -337,6 +340,175 @@ function OrderPage() {
             </li>
           ))}
         </ul>
+      </Card>
+    </div>
+  );
+}
+
+function OrderFacesCard({ orderId }: { orderId: string }) {
+  const q = useAdminQuery(() => deliveryAdminApi.orderFaces(orderId), [orderId]);
+  const toast = useAdminNotificationStore((s) => s.pushToast);
+  const [data, setData] = useState<OrderFaces | null>(null);
+  const [note, setNote] = useState("");
+  const d = data ?? q.data;
+  if (q.error) return null;
+  if (!d) return null;
+  const open = async (pid: string) => {
+    try {
+      window.open((await deliveryAdminApi.openFace(orderId, pid)).url, "_blank", "noopener");
+      setData(await deliveryAdminApi.orderFaces(orderId));
+    } catch (e) {
+      toast("error", adminError(e, "Couldn't open the photo."));
+    }
+  };
+  const hold = async (pid: string, on: boolean) => {
+    try {
+      setData(await deliveryAdminApi.holdFace(orderId, pid, { hold: on, note: note.trim() || undefined }));
+      setNote("");
+      toast("success", on ? "The photo will be kept until you release it." : "Released — it will be deleted at the end of the retention period.");
+    } catch (e) {
+      toast("error", adminError(e, "That didn't work."));
+    }
+  };
+  return (
+    <Card title="Security photos" icon={<Camera size={20} />}>
+      <p className="fksm-muted fkav-intro">
+        Face photos taken during this delivery. Deleted automatically after {d.retentionDays} days unless kept for an investigation.
+        {d.canView ? " Every time you open one, it is recorded." : " Opening them needs the “View Delivery Face Photos” permission."}
+      </p>
+      {!d.items.length ? (
+        <p className="fksm-muted">No photos for this delivery.</p>
+      ) : (
+        <>
+          <ul className="fkdl-docs">
+            {d.items.map((p) => (
+              <li key={p.id}>
+                <span>
+                  <b>{p.stepLabel}</b> <span className="fksm-muted">· {formatDateTime(p.takenAt)}</span>
+                  <br />
+                  <span className="fksm-muted">
+                    {p.deleted
+                      ? `Deleted ${formatDateTime(p.deletedAt)}`
+                      : p.held
+                        ? `Kept for investigation: ${p.holdNote}`
+                        : `Will be deleted on ${formatDateTime(p.deletesAt)}`}
+                    {p.views ? ` · opened ${p.views}×` : ""}
+                  </span>
+                </span>
+                {d.canView && !p.deleted && (
+                  <span className="fksm-row">
+                    <button type="button" className="fksm-btn fksm-btn--secondary fksm-btn--sm" onClick={() => void open(p.id)}>
+                      Open
+                    </button>
+                    {p.held ? (
+                      <button type="button" className="fksm-btn fksm-btn--secondary fksm-btn--sm" onClick={() => void hold(p.id, false)}>
+                        Release
+                      </button>
+                    ) : (
+                      <button type="button" className="fksm-btn fksm-btn--secondary fksm-btn--sm" disabled={note.trim().length < 3} onClick={() => void hold(p.id, true)}>
+                        Keep
+                      </button>
+                    )}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          {d.canView && d.items.some((p) => !p.deleted && !p.held) && (
+            <label className="fksm-field">
+              <span>Reason to keep a photo past the retention period (e.g. complaint or police request)</span>
+              <input className="fksm-input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+/* ---------------------------------------------------------------- security settings */
+
+function SecurityPage() {
+  const q = useAdminQuery(() => deliveryAdminApi.faceSettings(), []);
+  const toast = useAdminNotificationStore((s) => s.pushToast);
+  const [form, setForm] = useState<FaceSettings | null>(null);
+  const [busy, setBusy] = useState(false);
+  const f = form ?? q.data;
+  if (q.loading && !f) return <SmLoading />;
+  if (q.error) return <SmError message={q.error} onRetry={q.refetch} />;
+  if (!f) return null;
+  const set = (patch: Partial<FaceSettings>) => setForm({ ...f, ...patch });
+  const save = async () => {
+    setBusy(true);
+    try {
+      setForm(await deliveryAdminApi.saveFaceSettings({ enabled: f.enabled, customerOnOrder: f.customerOnOrder, courierSteps: f.courierSteps, retentionDays: f.retentionDays }));
+      toast("success", "Saved. The new retention period applies to all stored photos.");
+    } catch (e) {
+      toast("error", adminError(e, "Couldn't save."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const dis = !f.canManage;
+  return (
+    <div className="fksm-stack">
+      <Tabs />
+      <Card title="Security photos" icon={<ShieldCheck size={20} />}>
+        <p className="fksm-muted fkav-intro">
+          Customers and couriers take a live face photo at the steps below. Photos are private: never shown to the other person, opened only by staff with “View Delivery Face Photos”, and every view
+          is recorded. Fockis doesn't compare faces automatically. Photos older than the retention period are deleted every hour, except those kept for an investigation.
+        </p>
+        <div className="fkmo-stats">
+          <div className="fkmo-stat fkmo-stat--blue">
+            <b>{f.stored.toLocaleString()}</b>
+            <span>Photos stored now</span>
+          </div>
+          <div className="fkmo-stat fkmo-stat--amber">
+            <b>{f.held.toLocaleString()}</b>
+            <span>Kept for an investigation</span>
+          </div>
+        </div>
+        <div className="fkdl-form fkdl-form--spaced">
+          <label className="fksm-check fkdl-wide">
+            <input type="checkbox" checked={f.enabled} disabled={dis} onChange={(e) => set({ enabled: e.target.checked })} /> Require security photos
+          </label>
+          <fieldset className="fkdl-wide fkdl-checks">
+            <legend>When</legend>
+            <label className="fksm-check">
+              <input type="checkbox" checked={f.customerOnOrder} disabled={dis || !f.enabled} onChange={(e) => set({ customerOnOrder: e.target.checked })} /> Customer — placing the order
+            </label>
+            {f.steps
+              .filter((s) => s.value !== "order")
+              .map((s) => (
+                <label key={s.value} className="fksm-check">
+                  <input
+                    type="checkbox"
+                    checked={f.courierSteps.includes(s.value)}
+                    disabled={dis || !f.enabled}
+                    onChange={() => set({ courierSteps: f.courierSteps.includes(s.value) ? f.courierSteps.filter((x) => x !== s.value) : [...f.courierSteps, s.value] })}
+                  />{" "}
+                  {s.label}
+                </label>
+              ))}
+          </fieldset>
+          <label className="fksm-field">
+            <span>
+              Keep photos for (days, {f.limits.min}–{f.limits.max})
+            </span>
+            <input className="fksm-input" type="number" min={f.limits.min} max={f.limits.max} step={1} disabled={dis} value={f.retentionDays} onChange={(e) => set({ retentionDays: Number(e.target.value) })} />
+          </label>
+        </div>
+        {f.canManage ? (
+          <button type="button" className="fksm-btn fksm-btn--primary" onClick={() => void save()} disabled={busy}>
+            <Save size={16} /> Save
+          </button>
+        ) : (
+          <p className="fksm-muted">Only staff with “Manage Deliveries” can change these settings.</p>
+        )}
+        {f.updatedAt && <p className="fksm-muted">Last changed {formatDateTime(f.updatedAt)}.</p>}
+      </Card>
+      <Card title={`Notice people accept (version ${f.consentVersion})`}>
+        <p>{f.consentText}</p>
       </Card>
     </div>
   );
@@ -912,6 +1084,7 @@ export default function MapDeliveryRoutes() {
       <Route path="zones" element={<ZonesPage />} />
       <Route path="couriers" element={<CouriersPage />} />
       <Route path="couriers/:id" element={<CourierPage />} />
+      <Route path="security" element={<SecurityPage />} />
     </Routes>
   );
 }

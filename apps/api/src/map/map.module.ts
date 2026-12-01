@@ -37,6 +37,7 @@ import { RoadReportsService } from "./ops/road-reports.service";
 import { DeliveryAdminController, DeliveryController } from "./delivery/delivery.controller";
 import { DELIVERY_SCHEMAS } from "./delivery/delivery.schemas";
 import { DeliveryService } from "./delivery/delivery.service";
+import { DeliveryIdentityService, IDENTITY_SCHEMAS } from "./delivery/delivery-identity.service";
 import { SupportAttachmentsService } from "../support/services/support-attachments.service";
 import { UploadsModule } from "../uploads/uploads.module";
 import {
@@ -67,6 +68,7 @@ import {
       { name: PublicPlace.name, schema: PublicPlaceSchema },
       ...MAP_OPS_SCHEMAS,
       ...DELIVERY_SCHEMAS,
+      ...IDENTITY_SCHEMAS,
     ]),
   ],
 
@@ -94,6 +96,7 @@ import {
     RoadReportsService,
     MapOpsOverviewService,
     DeliveryService,
+    DeliveryIdentityService,
     SupportAttachmentsService,
   ],
 

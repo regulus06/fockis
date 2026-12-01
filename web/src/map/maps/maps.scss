@@ -3507,3 +3507,67 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Delivery security photo */
+.fkm-face {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(7, 27, 64, 0.55);
+  &__card {
+    width: min(420px, 100%);
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 18px;
+    border-radius: 18px;
+    background: var(--fkm-surface);
+    color: var(--fkm-ink);
+    box-shadow: var(--fkm-shadow-lg);
+    header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      h3 {
+        flex: 1;
+        margin: 0;
+        font-size: 17px;
+        color: var(--fkm-heading);
+      }
+    }
+    p {
+      margin: 0;
+    }
+    .fkm-row .fkm-btn {
+      flex: 1;
+    }
+  }
+  &__notice {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  &__frame {
+    position: relative;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    overflow: hidden;
+    width: min(280px, 80%);
+    align-self: center;
+    background: #0b1730;
+    border: 4px solid var(--fkm-blue);
+    video,
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    video {
+      transform: scaleX(-1);
+    }
+  }
+}

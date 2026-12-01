@@ -927,6 +927,12 @@ export const ADMIN_PERMISSION_CATALOG: AdminPermissionDefinition[] = [
     description: "Open courier documents, approve, reject, suspend, deactivate or reactivate couriers.",
     module: "maps",
   },
+  {
+    key: "map.delivery.identity.view",
+    label: "View Delivery Face Photos",
+    description: "Open the face photos taken of customers and couriers during deliveries, and keep them for an investigation. Every view is recorded. Sensitive: give only to security staff.",
+    module: "maps",
+  },
 
   // ============================================================
   // ACADEMY

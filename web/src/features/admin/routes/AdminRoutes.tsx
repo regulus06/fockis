@@ -379,7 +379,7 @@ export function AdminRoutes(): React.ReactElement {
           {/* Maps: overview, road & map reports, feature availability (map.admin.view / map.reports.*). */}
           <Route
             path="map/*"
-            element={guarded([P.MAP_ADMIN_VIEW, P.MAP_REPORTS_VIEW, P.MAP_ADDRESSES_VIEW, P.MAP_DELIVERY_VIEW, P.MAP_DELIVERY_MANAGE, P.MAP_COURIERS_REVIEW], <MapOpsRoutes />)}
+            element={guarded([P.MAP_ADMIN_VIEW, P.MAP_REPORTS_VIEW, P.MAP_ADDRESSES_VIEW, P.MAP_DELIVERY_VIEW, P.MAP_DELIVERY_MANAGE, P.MAP_COURIERS_REVIEW, P.MAP_DELIVERY_IDENTITY_VIEW], <MapOpsRoutes />)}
           />
 
           {/* Maps: places people add for everyone's map (same map.addresses.* permissions). */}

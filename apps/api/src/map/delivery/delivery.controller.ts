@@ -10,6 +10,7 @@ import { Public } from "../../auth/public.decorator";
 import type { Actor } from "../../reports/utils/actor";
 import type { UploadedSupportFile } from "../../support/services/support-attachments.service";
 import { DeliveryService } from "./delivery.service";
+import { DeliveryIdentityService } from "./delivery-identity.service";
 
 type Body_ = Record<string, any>;
 const actorOf = (req: Request): Actor | null => ((req as any).user as Actor) ?? null;
@@ -33,11 +34,34 @@ const UPLOAD = { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024,
  *   GET  /delivery/courier/jobs | /active | /earnings
  *   POST /delivery/courier/jobs/:id/accept | /decline | /status | /proof
  *   POST /delivery/courier/location
+ *   GET  /delivery/face                    which steps need a face photo, notice, consent
+ *   POST /delivery/face/consent             { version }
+ *   POST /delivery/face?step=order|accept|pickup|deliver   live photo (multipart "photo")
  */
 @Controller("delivery")
 @UseGuards(JwtAuthGuard)
 export class DeliveryController {
-  constructor(private readonly d: DeliveryService) {}
+  constructor(
+    private readonly d: DeliveryService,
+    private readonly faces: DeliveryIdentityService,
+  ) {}
+
+  @Get("face")
+  faceStatus(@Req() req: Request) {
+    return this.faces.status(uid(req));
+  }
+
+  @Post("face/consent")
+  faceConsent(@Req() req: Request, @Body() b: Body_) {
+    return this.faces.consent(uid(req), String(b?.version ?? ""));
+  }
+
+  @Throttle({ default: { limit: 20, ttl: 60 * 60_000 } })
+  @Post("face")
+  @UseInterceptors(FileInterceptor("photo", { storage: memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } }))
+  faceCapture(@Req() req: Request, @Query("step") step: string, @UploadedFile() file: UploadedSupportFile) {
+    return this.faces.capture(uid(req), String(step ?? ""), file);
+  }
 
   @Get("options")
   options() {
@@ -127,8 +151,8 @@ export class DeliveryController {
   }
 
   @Post("courier/jobs/:id/accept")
-  accept(@Req() req: Request, @Param("id") id: string) {
-    return this.d.accept(uid(req), id);
+  accept(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
+    return this.d.accept(uid(req), id, b ?? {});
   }
 
   @Post("courier/jobs/:id/decline")
@@ -159,7 +183,35 @@ export class DeliveryController {
 @Controller("admin/map/delivery")
 @UseGuards(RbacGuard)
 export class DeliveryAdminController {
-  constructor(private readonly d: DeliveryService) {}
+  constructor(
+    private readonly d: DeliveryService,
+    private readonly faces: DeliveryIdentityService,
+  ) {}
+
+  @Get("face-settings")
+  faceSettings(@Req() req: Request) {
+    return this.faces.adminSettings(actorOf(req));
+  }
+
+  @Put("face-settings")
+  saveFaceSettings(@Req() req: Request, @Body() b: Body_) {
+    return this.faces.saveSettings(actorOf(req), b);
+  }
+
+  @Get("orders/:id/faces")
+  orderFaces(@Req() req: Request, @Param("id") id: string) {
+    return this.faces.forOrder(actorOf(req), id);
+  }
+
+  @Get("orders/:id/faces/:photoId")
+  openFace(@Req() req: Request, @Param("id") id: string, @Param("photoId") photoId: string) {
+    return this.faces.open(actorOf(req), id, photoId);
+  }
+
+  @Post("orders/:id/faces/:photoId/hold")
+  holdFace(@Req() req: Request, @Param("id") id: string, @Param("photoId") photoId: string, @Body() b: Body_) {
+    return this.faces.hold(actorOf(req), id, photoId, b);
+  }
 
   @Get("stats")
   stats(@Req() req: Request) {

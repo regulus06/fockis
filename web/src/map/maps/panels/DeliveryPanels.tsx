@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowLeft, Bike, CheckCircle2, Copy, Crosshair, FileUp, 
 
 import { deliveryApi, mapsApi, type CourierJob, type CourierProfile, type DeliveryOptions, type DeliveryOrder, type DeliveryQuote, type DeliveryStop, type DeliveryTracking, type OpenJob, type SavedLocation } from "../mapsApi";
 import { getMap, useMaps } from "../mapsStore";
+import { FaceCancelled, useFaceCheck } from "./FaceCheck";
 import { directionsTo, startGps } from "../navigation";
 
 /* ============================================================================
@@ -239,6 +240,7 @@ function SendForm({ options, onCreated }: { options: DeliveryOptions; onCreated:
   }, []);
   const [saved, setSaved] = useState<SavedLocation[]>([]);
   const [quote, setQuote] = useState<DeliveryQuote | null>(null);
+  const face = useFaceCheck();
   const [busy, setBusy] = useState(false);
   const [e, setE] = useState("");
   useEffect(() => {
@@ -304,12 +306,14 @@ function SendForm({ options, onCreated }: { options: DeliveryOptions; onCreated:
     setBusy(true);
     setE("");
     try {
-      const r = await deliveryApi.create({ ...body(), expectedTotal: quote.price.total });
+      const facePhotoId = await face.ensure("order");
+      const r = await deliveryApi.create({ ...body(), expectedTotal: quote.price.total, facePhotoId });
       if (r.trackToken) sessionStorage.setItem(`fkm-track-${r.order.id}`, r.trackToken);
       st().set({ deliveryDraft: null });
       st().toast(`Delivery ${r.order.reference} requested.`, "success");
       onCreated(r.order.id);
     } catch (x) {
+      if (x instanceof FaceCancelled) return;
       setE(err(x, "The delivery couldn't be requested."));
       if (x instanceof Error && /price is now/i.test(x.message)) setQuote(null);
     } finally {
@@ -320,6 +324,7 @@ function SendForm({ options, onCreated }: { options: DeliveryOptions; onCreated:
   const vmax = options.vehicles.find((v) => v.value === draft.vehicle)?.maxKg;
   return (
     <div className="fkm-dform">
+      {face.element}
       <ol className="fkm-dsteps" aria-label="Steps">
         {["Pickup", "Destination", "Package", "Confirm"].map((l, i) => (
           <li key={l} className={draft.step === i + 1 ? "is-on" : draft.step > i + 1 ? "is-done" : ""}>
@@ -910,6 +915,7 @@ function Application({ me, onSaved }: { me: CourierProfile | null; onSaved: (c: 
 
 function Workspace({ me, reload }: { me: CourierProfile; reload: () => void }) {
   const framed = useRef(false);
+  const face = useFaceCheck();
   const [tab, setTab] = useState<"jobs" | "active" | "earnings">("active");
   const [online, setOnline] = useState(me.online);
   const [jobs, setJobs] = useState<OpenJob[]>([]);
@@ -968,21 +974,24 @@ function Workspace({ me, reload }: { me: CourierProfile; reload: () => void }) {
       setBusy("");
     }
   };
-  const act = async (fn: () => Promise<unknown>, ok: string) => {
+  const act = async (fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
     setBusy("act");
     setE("");
     try {
       await fn();
       st().toast(ok, "success");
       await refresh();
+      return true;
     } catch (x) {
-      setE(err(x, "That didn't work."));
+      if (!(x instanceof FaceCancelled)) setE(err(x, "That didn't work."));
+      return false;
     } finally {
       setBusy("");
     }
   };
   return (
     <div className="fkm-stack">
+      {face.element}
       <div className={`fkm-online ${online ? "is-on" : ""}`}>
         <Power size={18} />
         <div>
@@ -1030,7 +1039,7 @@ function Workspace({ me, reload }: { me: CourierProfile; reload: () => void }) {
                   {j.scheduledFor ? ` · ${when(j.scheduledFor)}` : ""}
                 </small>
                 <div className="fkm-row">
-                  <button type="button" className="fkm-btn fkm-btn--primary fkm-btn--sm" disabled={Boolean(busy)} onClick={() => void act(() => deliveryApi.accept(j.id), "Job accepted.").then(() => setTab("active"))}>
+                  <button type="button" className="fkm-btn fkm-btn--primary fkm-btn--sm" disabled={Boolean(busy)} onClick={() => void act(async () => deliveryApi.accept(j.id, await face.ensure("accept")), "Job accepted.").then((ok) => ok && setTab("active"))}>
                     Accept
                   </button>
                   <button type="button" className="fkm-btn fkm-btn--outline fkm-btn--sm" disabled={Boolean(busy)} onClick={() => void act(() => deliveryApi.decline(j.id), "Job hidden.")}>
@@ -1041,7 +1050,7 @@ function Workspace({ me, reload }: { me: CourierProfile; reload: () => void }) {
             ))}
           </ul>
         ))}
-      {tab === "active" && (!active.length ? <p className="fkm-muted">No delivery in progress.</p> : active.map((j) => <ActiveJob key={j.id} job={j} busy={Boolean(busy)} act={act} />))}
+      {tab === "active" && (!active.length ? <p className="fkm-muted">No delivery in progress.</p> : active.map((j) => <ActiveJob key={j.id} job={j} busy={Boolean(busy)} act={act} faceFor={face.ensure} />))}
       {tab === "earnings" &&
         (!earn ? (
           <Loader2 className="fkm-spin" size={20} />
@@ -1073,7 +1082,7 @@ function Workspace({ me, reload }: { me: CourierProfile; reload: () => void }) {
   );
 }
 
-function ActiveJob({ job, busy, act }: { job: CourierJob; busy: boolean; act: (fn: () => Promise<unknown>, ok: string) => Promise<void> }) {
+function ActiveJob({ job, busy, act, faceFor }: { job: CourierJob; busy: boolean; act: (fn: () => Promise<unknown>, ok: string) => Promise<boolean>; faceFor: (step: "pickup" | "deliver") => Promise<string | undefined> }) {
   const [code, setCode] = useState("");
   const [sign, setSign] = useState("");
   const [reason, setReason] = useState("");
@@ -1109,7 +1118,7 @@ function ActiveJob({ job, busy, act }: { job: CourierJob; busy: boolean; act: (f
       </p>
       <div className="fkm-row">
         {step.map((n) => (
-          <button key={n} type="button" className="fkm-btn fkm-btn--primary fkm-btn--sm" disabled={busy} onClick={() => void act(() => deliveryApi.advance(job.id, { status: n }), LABEL[n] ?? "Updated.")}>
+          <button key={n} type="button" className="fkm-btn fkm-btn--primary fkm-btn--sm" disabled={busy} onClick={() => void act(async () => deliveryApi.advance(job.id, { status: n, facePhotoId: n === "picked_up" ? await faceFor("pickup") : undefined }), LABEL[n] ?? "Updated.")}>
             {LABEL[n] ?? n}
           </button>
         ))}
@@ -1132,7 +1141,7 @@ function ActiveJob({ job, busy, act }: { job: CourierJob; busy: boolean; act: (f
               type="button"
               className="fkm-btn fkm-btn--primary fkm-btn--sm"
               disabled={busy || code.length !== 6}
-              onClick={() => void act(() => deliveryApi.advance(job.id, { status: "delivered", code, signatureName: sign, lat: st().me?.lat, lon: st().me?.lon }), "Delivered. Thank you!")}
+              onClick={() => void act(async () => deliveryApi.advance(job.id, { status: "delivered", code, signatureName: sign, lat: st().me?.lat, lon: st().me?.lon, facePhotoId: await faceFor("deliver") }), "Delivered. Thank you!")}
             >
               <CheckCircle2 size={16} /> Confirm delivery
             </button>

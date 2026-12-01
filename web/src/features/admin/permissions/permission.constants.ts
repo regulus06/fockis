@@ -117,6 +117,7 @@ export const PERMISSIONS = {
   MAP_DELIVERY_VIEW: "map.delivery.view",
   MAP_DELIVERY_MANAGE: "map.delivery.manage",
   MAP_COURIERS_REVIEW: "map.couriers.review",
+  MAP_DELIVERY_IDENTITY_VIEW: "map.delivery.identity.view",
 
   // ============================================================
   // ACADEMY

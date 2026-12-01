@@ -42,6 +42,7 @@ import {
   type Zone,
 } from "./delivery.rules";
 import { DELIVERY_MODELS } from "./delivery.schemas";
+import { DeliveryIdentityService, IDENTITY_VIEW } from "./delivery-identity.service";
 
 export const DELIVERY_VIEW = "map.delivery.view";
 export const DELIVERY_MANAGE = "map.delivery.manage";
@@ -76,7 +77,23 @@ export class DeliveryService {
     @Optional() private readonly files?: SupportAttachmentsService,
     @Optional() @InjectConnection() private readonly connection?: Connection,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() readonly identity?: DeliveryIdentityService,
   ) {}
+
+  /** Runs an action with the person's face photo for that step (when Fockis requires one). */
+  private async withFace<T>(userId: string, step: "order" | "accept" | "pickup" | "deliver", photoId: unknown, run: () => Promise<T>, orderOf: (r: T) => unknown, now = new Date()): Promise<T> {
+    const claimed = this.identity ? await this.identity.claim(userId, step, photoId, now) : null;
+    try {
+      const out = await run();
+      const orderId = orderOf(out);
+      if (orderId) await this.identity?.link(claimed, orderId);
+      else await this.identity?.release(claimed);
+      return out;
+    } catch (e) {
+      await this.identity?.release(claimed);
+      throw e;
+    }
+  }
 
   /* =============================================================== shared */
 
@@ -193,12 +210,23 @@ export class DeliveryService {
   /* =============================================================== orders */
 
   async create(userId: string, viewer: Actor | null, body: Lean, now = new Date()) {
+    if (!oid(userId)) throw new ForbiddenException("Sign in to request a delivery.");
+    const key = clean(body?.idempotencyKey, 64);
+    // A repeated request returns the first order without needing a new photo.
+    if (key.length >= 8) {
+      const existing = (await this.orders.findOne({ customerId: oid(userId), idempotencyKey: key }).lean().exec()) as Lean | null;
+      if (existing) return { duplicate: true, order: this.customerView(existing), trackToken: null as string | null };
+    }
+    return this.withFace(userId, "order", body?.facePhotoId, () => this.createOrder(userId, viewer, body, now), (r) => (r.duplicate ? null : r.order.id), now);
+  }
+
+  private async createOrder(userId: string, viewer: Actor | null, body: Lean, now: Date) {
     const uid = oid(userId);
     if (!uid) throw new ForbiddenException("Sign in to request a delivery.");
     const key = clean(body?.idempotencyKey, 64);
     if (key.length < 8) throw new BadRequestException("Missing request key. Refresh and try again.");
     const existing = (await this.orders.findOne({ customerId: uid, idempotencyKey: key }).lean().exec()) as Lean | null;
-    if (existing) return { duplicate: true, order: this.customerView(existing), trackToken: null };
+    if (existing) return { duplicate: true, order: this.customerView(existing), trackToken: null as string | null };
     const sender = { name: clean(body?.sender?.name, 100), phone: clean(body?.sender?.phone, 30) };
     const recipient = { name: clean(body?.recipient?.name, 100), phone: clean(body?.recipient?.phone, 30) };
     if (!sender.name || !PHONE.test(sender.phone)) throw new BadRequestException("Enter the sender's name and phone number.");
@@ -241,14 +269,14 @@ export class DeliveryService {
     } catch (e: any) {
       if (e?.code === 11000) {
         const again = (await this.orders.findOne({ customerId: uid, idempotencyKey: key }).lean().exec()) as Lean | null;
-        if (again) return { duplicate: true, order: this.customerView(again), trackToken: null };
+        if (again) return { duplicate: true, order: this.customerView(again), trackToken: null as string | null };
       }
       throw e;
     }
     const saved = (await this.orders.findOne({ _id: doc._id }).lean().exec()) as Lean;
     void this.notify(userId, `Delivery ${reference} ${status === "confirmed" ? "confirmed" : "received"}`, status === "confirmed" ? "We're finding a courier." : "A dispatcher will confirm it shortly.", saved);
     if (status === "confirmed") void this.tellCouriers(saved);
-    return { duplicate: false, order: this.customerView(saved), trackToken: token };
+    return { duplicate: false, order: this.customerView(saved), trackToken: token as string | null };
   }
 
   customerView(o: Lean) {
@@ -509,7 +537,12 @@ export class DeliveryService {
   }
 
   /** Only one courier gets an exclusive job: the update matches only while nobody has it. */
-  async accept(userId: string, id: string, now = new Date()) {
+  async accept(userId: string, id: string, body: Lean = {}, now = new Date()) {
+    await this.approvedCourier(userId);
+    return this.withFace(userId, "accept", body?.facePhotoId, () => this.acceptJob(userId, id, now), (r) => r.id, now);
+  }
+
+  private async acceptJob(userId: string, id: string, now: Date) {
     const c = await this.approvedCourier(userId);
     if (!c.online) throw new BadRequestException("Go online first.");
     const busy = await this.orders.countDocuments({ courierId: c._id, status: { $in: COURIER_ACTIVE } });
@@ -557,6 +590,14 @@ export class DeliveryService {
   }
 
   async advance(userId: string, id: string, body: Lean, now = new Date()) {
+    const to = String(body?.status ?? "");
+    const step = to === "picked_up" ? "pickup" : to === "delivered" ? "deliver" : null;
+    if (!step) return this.advanceJob(userId, id, body, now);
+    await this.approvedCourier(userId);
+    return this.withFace(userId, step, body?.facePhotoId, () => this.advanceJob(userId, id, body, now), (r) => r.id, now);
+  }
+
+  private async advanceJob(userId: string, id: string, body: Lean, now: Date) {
     const c = await this.approvedCourier(userId);
     const _id = oid(id);
     const o = _id ? ((await this.orders.findOne({ _id, courierId: c._id }).lean().exec()) as Lean | null) : null;
@@ -766,7 +807,8 @@ export class DeliveryService {
   }
 
   async adminOrders(a: Actor | null, q: Lean) {
-    this.need(a, DELIVERY_VIEW, DELIVERY_MANAGE);
+    // Security staff (face photos) also see the delivery they investigate.
+    this.need(a, DELIVERY_VIEW, DELIVERY_MANAGE, IDENTITY_VIEW);
     const f: Lean = {};
     if (q?.status === "open") f.status = { $in: OPEN };
     else if ((STATUS_LABEL as Record<string, string>)[q?.status]) f.status = q.status;
@@ -787,7 +829,8 @@ export class DeliveryService {
   }
 
   async adminOrder(a: Actor | null, id: string) {
-    this.need(a, DELIVERY_VIEW, DELIVERY_MANAGE);
+    // Security staff (face photos) also see the delivery they investigate.
+    this.need(a, DELIVERY_VIEW, DELIVERY_MANAGE, IDENTITY_VIEW);
     const o = (await this.orders.findOne({ _id: oid(id) }).lean().exec()) as Lean | null;
     if (!o) throw new NotFoundException("Delivery not found.");
     const courier = o.courierId ? ((await this.couriers.findOne({ _id: o.courierId }).lean().exec()) as Lean | null) : null;

@@ -151,6 +151,27 @@ export interface AdminCourier {
   canReview: boolean;
 }
 
+export interface FaceSettings {
+  enabled: boolean;
+  customerOnOrder: boolean;
+  courierSteps: string[];
+  retentionDays: number;
+  updatedAt: string | null;
+  limits: { min: number; max: number };
+  steps: Option[];
+  stored: number;
+  held: number;
+  consentVersion: string;
+  consentText: string;
+  canManage: boolean;
+}
+
+export interface OrderFaces {
+  canView: boolean;
+  retentionDays: number;
+  items: { id: string; role: "customer" | "courier"; step: string; stepLabel: string; takenAt: string | null; deleted: boolean; deletedAt: string | null; deletesAt: string | null; held: boolean; holdNote: string; views: number }[];
+}
+
 const A = "/admin/map/delivery";
 const e = encodeURIComponent;
 
@@ -168,5 +189,10 @@ export const deliveryAdminApi = {
     (await api.get<{ items: AdminCourierRow[]; counts: Record<"pending" | "approved" | "needs_info" | "suspended", number>; canReview: boolean }>(`${A}/couriers`, { params: q })).data,
   courier: async (id: string) => (await api.get<AdminCourier>(`${A}/couriers/${e(id)}`)).data,
   document: async (id: string, key: string) => (await api.get<{ url: string }>(`${A}/couriers/${e(id)}/document`, { params: { key } })).data,
+  faceSettings: async () => (await api.get<FaceSettings>(`${A}/face-settings`)).data,
+  saveFaceSettings: async (body: Pick<FaceSettings, "enabled" | "customerOnOrder" | "courierSteps" | "retentionDays">) => (await api.put<FaceSettings>(`${A}/face-settings`, body)).data,
+  orderFaces: async (id: string) => (await api.get<OrderFaces>(`${A}/orders/${e(id)}/faces`)).data,
+  openFace: async (id: string, photoId: string) => (await api.get<{ url: string }>(`${A}/orders/${e(id)}/faces/${e(photoId)}`)).data,
+  holdFace: async (id: string, photoId: string, body: { hold: boolean; note?: string }) => (await api.post<OrderFaces>(`${A}/orders/${e(id)}/faces/${e(photoId)}/hold`, body)).data,
   review: async (id: string, body: { action: string; note?: string; zoneIds?: string[] }) => (await api.post<AdminCourier>(`${A}/couriers/${e(id)}/review`, body)).data,
 };

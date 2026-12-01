@@ -500,7 +500,24 @@ export interface OpenJob {
 
 const enc = encodeURIComponent;
 
+export type FaceStep = "order" | "accept" | "pickup" | "deliver";
+export interface FaceStatus {
+  enabled: boolean;
+  required: Record<FaceStep, boolean>;
+  retentionDays: number;
+  consented: boolean;
+  consentVersion: string;
+  consentText: string;
+}
+
 export const deliveryApi = {
+  face: () => api<FaceStatus>("/delivery/face"),
+  faceConsent: (version: string) => api<FaceStatus>("/delivery/face/consent", { method: "POST", json: { version } }),
+  faceCapture: (step: FaceStep, photo: Blob) => {
+    const fd = new FormData();
+    fd.append("photo", photo, "face.jpg");
+    return api<{ photoId: string; step: FaceStep; expiresAt: string }>(`/delivery/face?step=${enc(step)}`, { method: "POST", body: fd });
+  },
   options: () => api<DeliveryOptions>("/delivery/options"),
   quote: (body: unknown) => api<DeliveryQuote>("/delivery/quote", { method: "POST", json: body }),
   create: (body: unknown) => api<{ duplicate: boolean; order: DeliveryOrder; trackToken: string | null }>("/delivery/orders", { method: "POST", json: body }),
@@ -524,7 +541,7 @@ export const deliveryApi = {
     api<{ totals: Record<string, { earnings: number; cashCollected: number; deliveries: number }>; history: { id: string; reference: string; statusLabel: string; earnings: number; currency: string; at: string }[]; payouts: string }>(
       "/delivery/courier/earnings",
     ),
-  accept: (id: string) => api<CourierJob>(`/delivery/courier/jobs/${enc(id)}/accept`, { method: "POST" }),
+  accept: (id: string, facePhotoId?: string) => api<CourierJob>(`/delivery/courier/jobs/${enc(id)}/accept`, { method: "POST", json: { facePhotoId } }),
   decline: (id: string) => api<{ declined: boolean }>(`/delivery/courier/jobs/${enc(id)}/decline`, { method: "POST" }),
   advance: (id: string, body: unknown) => api<CourierJob>(`/delivery/courier/jobs/${enc(id)}/status`, { method: "POST", json: body }),
   proof: (id: string, file: File) => {
