@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { Bike, Briefcase, Building2, Clock3, Home, Loader2, MapPin, Package, Plus, Route, Star, Trash2, Users, Volume2 } from "lucide-react";
+import { Briefcase, Building2, Home, Loader2, MapPin, Plus, Route, Star, Trash2, Users, Volume2 } from "lucide-react";
 
 import { formatDistance, formatDuration } from "../geo";
 import { mapsApi, type LocationKind, type PlaceResult, type SavedLocation, type TravelMode } from "../mapsApi";
@@ -312,26 +311,6 @@ export function SettingsPanel() {
       <p className="fkm-muted fkm-small">
         Your saved places are private. Their exact location is only visible to you, and to people you send a share link to (links expire after 30 days).
       </p>
-    </section>
-  );
-}
-
-export function DeliveryPanel({ kind }: { kind: "delivery" | "couriers" }) {
-  return (
-    <section className="fkm-card fkm-listpanel">
-      <header className="fkm-card__head">
-        {kind === "delivery" ? <Package size={22} className="fkm-accent" /> : <Bike size={22} className="fkm-accent" />}
-        <h2>{kind === "delivery" ? "Delivery" : "Couriers"}</h2>
-        <span className="fkm-soon">Coming next</span>
-      </header>
-      <p className="fkm-muted">
-        {kind === "delivery"
-          ? "Fockis Delivery (local motorcycle couriers, live tracking and delivery PINs) is the next phase. Today you can already save your Smart Address so sellers and couriers can find you."
-          : "Courier sign-up opens with Fockis Delivery, the next phase."}
-      </p>
-      <Link className="fkm-btn fkm-btn--outline" to="/orders">
-        <Clock3 size={18} /> View my orders
-      </Link>
     </section>
   );
 }

@@ -34,6 +34,11 @@ import { MapAvailabilityService } from "./ops/availability.service";
 import { MapOpsAdminController, MapOpsController, MapOpsOverviewService } from "./ops/map-ops.controller";
 import { MAP_OPS_SCHEMAS } from "./ops/map-ops.schemas";
 import { RoadReportsService } from "./ops/road-reports.service";
+import { DeliveryAdminController, DeliveryController } from "./delivery/delivery.controller";
+import { DELIVERY_SCHEMAS } from "./delivery/delivery.schemas";
+import { DeliveryService } from "./delivery/delivery.service";
+import { SupportAttachmentsService } from "../support/services/support-attachments.service";
+import { UploadsModule } from "../uploads/uploads.module";
 import {
   MapCounter,
   MapCounterSchema,
@@ -46,6 +51,7 @@ import {
 @Module({
   imports: [
     NotificationsModule,
+    UploadsModule,
     MongooseModule.forFeature([
       {
         name: FockisAddress.name,
@@ -60,6 +66,7 @@ import {
       { name: SavedRoute.name, schema: SavedRouteSchema },
       { name: PublicPlace.name, schema: PublicPlaceSchema },
       ...MAP_OPS_SCHEMAS,
+      ...DELIVERY_SCHEMAS,
     ]),
   ],
 
@@ -71,6 +78,8 @@ import {
     PublicPlacesAdminController,
     MapOpsController,
     MapOpsAdminController,
+    DeliveryController,
+    DeliveryAdminController,
   ],
 
   providers: [
@@ -84,6 +93,8 @@ import {
     MapAvailabilityService,
     RoadReportsService,
     MapOpsOverviewService,
+    DeliveryService,
+    SupportAttachmentsService,
   ],
 
   exports: [

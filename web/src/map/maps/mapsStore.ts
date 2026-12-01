@@ -7,7 +7,7 @@ import type { Footprint, MapsConfig, PlaceResult, ReverseResult, RoutePlan, Save
    FOCKIS MAPS STATE
 ============================================================================ */
 
-export type MapsView = "map" | "navigation" | "delivery" | "locations" | "saved" | "businesses" | "couriers" | "orders" | "settings" | "contributions" | "explore" | "landmarks" | "reports";
+export type MapsView = "map" | "navigation" | "delivery" | "locations" | "saved" | "businesses" | "couriers" | "orders" | "settings" | "contributions" | "explore" | "landmarks" | "reports" | "track";
 
 export interface Selection {
   lat: number;
@@ -96,7 +96,7 @@ interface State {
   editor: {
     id?: string;
     kind?: import("./mapsApi").LocationKind;
-    purpose?: "address" | "public" | "report";
+    purpose?: "address" | "public" | "report" | "pickup" | "dropoff";
     /** Prefill for the public-place form (name from the tapped spot, or the place being edited). */
     draft?: Partial<import("./mapsApi").PublicPlace>;
     lat: number;
@@ -114,6 +114,14 @@ interface State {
   reports: import("./mapsApi").RoadReport[];
   selectedReport: import("./mapsApi").RoadReport | null;
   online: boolean;
+  /** Delivery pins shown on the map (pickup, drop-off, courier). */
+  deliveryPins: Array<{ kind: "pickup" | "dropoff" | "courier"; lat: number; lon: number; label: string }>;
+  /** Delivery form kept while the person places a pin on the map. */
+  deliveryDraft: Record<string, any> | null;
+  /** Token from a shared delivery tracking link (/map?track=…). Kept in memory only. */
+  trackToken: string;
+  /** Delivery to open (from /map?delivery=<id> notification links). */
+  deliveryOpen: string;
   origin: Endpoint | null;
   destination: Endpoint | null;
   mode: TravelMode;
@@ -169,6 +177,10 @@ export const useMaps = create<State>((set, get) => ({
   features: null,
   reports: [],
   selectedReport: null,
+  deliveryPins: [],
+  deliveryDraft: null,
+  trackToken: "",
+  deliveryOpen: "",
   online: typeof navigator === "undefined" ? true : navigator.onLine !== false,
   origin: null,
   destination: null,

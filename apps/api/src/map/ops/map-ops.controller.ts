@@ -13,6 +13,7 @@ import { MAP_STAFF_PERMISSION, MapAvailabilityService } from "./availability.ser
 import { REPORTS_MODERATE, REPORTS_VIEW, RoadReportsService } from "./road-reports.service";
 import { MAP_FEATURES } from "./map-ops.constants";
 import type { Lean } from "./map-ops.schemas";
+import { DeliveryService } from "../delivery/delivery.service";
 
 const actorOf = (req: Request): Actor | null => ((req as any).user as Actor) ?? null;
 const userIdOf = (req: Request) => {
@@ -80,6 +81,7 @@ export class MapOpsOverviewService {
     private readonly reports: RoadReportsService,
     private readonly availability: MapAvailabilityService,
     @Optional() @InjectConnection() private readonly connection?: Connection,
+    @Optional() private readonly delivery?: DeliveryService,
   ) {}
 
   async overview(a: Actor | null) {
@@ -101,16 +103,21 @@ export class MapOpsOverviewService {
       this.reports.counts(),
     ]);
     const ht = await this.availability.resolve("HT", {}, null);
+    const canDelivery = isSuperAdmin(a) || hasPermission(a, "map.delivery.view") || hasPermission(a, "map.delivery.manage") || hasPermission(a, "map.couriers.review");
+    // Delivery figures (including revenue) only for staff with delivery access.
+    const delivery = this.delivery && canDelivery ? await this.delivery.stats() : null;
     return {
       stats: { addresses, addressesVerified, addressesPending, placesApproved, placesPending, placesRejected, savedRoutes, reports },
+      delivery,
       haiti: MAP_FEATURES.map((f) => ({ feature: f, label: ht[f].label, stage: ht[f].stage, stageLabel: ht[f].stageLabel, source: ht[f].source })),
       /** Things the platform does not record yet — shown as "not tracked", never as zero. */
-      notTracked: ["Active map users", "Offline map downloads", "Couriers and deliveries"],
+      notTracked: ["Active map users", "Offline map downloads"],
       can: {
         reports: isSuperAdmin(a) || hasPermission(a, REPORTS_VIEW) || hasPermission(a, REPORTS_MODERATE),
         addresses: isSuperAdmin(a) || hasPermission(a, "map.addresses.view"),
         availability: isSuperAdmin(a) || hasPermission(a, MAP_STAFF_PERMISSION),
         manageAvailability: isSuperAdmin(a),
+        delivery: canDelivery,
       },
     };
   }

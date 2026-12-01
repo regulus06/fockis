@@ -23,7 +23,9 @@ export interface MapsOverview {
   };
   haiti: { feature: string; label: string; stage: Stage; stageLabel: string; source: string }[];
   notTracked: string[];
-  can: { reports: boolean; addresses: boolean; availability: boolean; manageAvailability: boolean };
+  /** Delivery figures; null without delivery access. */
+  delivery: import("./mapDeliveryAdminApi").DeliveryStats | null;
+  can: { reports: boolean; addresses: boolean; availability: boolean; manageAvailability: boolean; delivery: boolean };
 }
 
 export interface AvailabilityAdmin {

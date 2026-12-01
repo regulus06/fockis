@@ -365,9 +365,175 @@ export const REPORT_CATEGORIES: Array<[ReportCategory, string, boolean]> = [
   ["other", "Other problem", false],
 ];
 
+/* ----------------------------------------------------------------- delivery */
+
+export interface DeliveryStop {
+  lat: number;
+  lon: number;
+  address?: string;
+  fockisId?: string;
+  landmark?: string;
+  instructions?: string;
+  name?: string;
+  phone?: string;
+}
+export interface DeliveryPrice {
+  currency: "HTG" | "USD";
+  distanceKm: number;
+  baseFee: number;
+  distanceFee: number;
+  vehicleMultiplier: number;
+  deliveryFee: number;
+  serviceFee: number;
+  tax: number;
+  discount: number;
+  total: number;
+  platformCommission: number;
+  courierEarnings: number;
+}
+export interface DeliveryOptions {
+  services: { value: string; label: string }[];
+  vehicles: { value: string; label: string; maxKg: number }[];
+  categories: { value: string; label: string }[];
+  prohibited: { value: string; label: string }[];
+  payments: { value: string; label: string }[];
+  documents: { value: string; label: string }[];
+  payoutMethods: string[];
+}
+export interface DeliveryQuote {
+  zone: { id: string; name: string; autoConfirm: boolean; restrictions: string };
+  service: string;
+  vehicle: string;
+  price: DeliveryPrice;
+  durationMin: number;
+  scheduledFor: string | null;
+  payment: "cash";
+}
+export interface DeliveryOrder {
+  id: string;
+  reference: string;
+  status: string;
+  statusLabel: string;
+  service: string;
+  serviceLabel: string;
+  vehicle: string;
+  pickup: DeliveryStop;
+  dropoff: DeliveryStop;
+  package: { category: string; label: string; description: string; weightKg: number | null };
+  scheduledFor: string | null;
+  price: DeliveryPrice;
+  payment: { method: string; status: "unpaid" | "collected" | "refunded" };
+  code: string | null;
+  canCancel: boolean;
+  courierLocation: { lat: number; lon: number; at: string } | null;
+  proof: { at: string | null; codeVerified: boolean; signatureName: string; photo: boolean } | null;
+  failureReason: string;
+  cancelReason: string;
+  createdAt: string;
+  history: { status: string; label: string; at: string; note: string }[];
+  etaMin?: number | null;
+}
+export interface DeliveryTracking {
+  reference: string;
+  status: string;
+  statusLabel: string;
+  serviceLabel: string;
+  dropoff: { lat: number; lon: number; address: string; landmark: string };
+  pickupArea: string;
+  courier: { firstName: string; vehicle: string } | null;
+  courierLocation: { lat: number; lon: number; at: string } | null;
+  etaMin: number | null;
+  history: { label: string; at: string }[];
+  expiresAt: string;
+}
+export interface CourierProfile {
+  id: string;
+  status: "draft" | "submitted" | "under_review" | "needs_info" | "approved" | "rejected" | "suspended" | "deactivated";
+  statusLabel: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email: string;
+  countryCode: string;
+  department: string;
+  commune: string;
+  vehicle: { type?: string; make?: string; model?: string; color?: string; plate?: string };
+  documents: { kind: string; label: string; name: string; at: string }[];
+  emergencyContact: { name: string; phone: string };
+  availability: string;
+  payoutMethod: string;
+  zones: { id: string; name: string }[];
+  online: boolean;
+  reviewNote: string;
+  submittedAt: string | null;
+  editable: boolean;
+}
+export interface CourierJob {
+  id: string;
+  reference: string;
+  status: string;
+  statusLabel: string;
+  next: string[];
+  pickup: DeliveryStop;
+  dropoff: DeliveryStop;
+  package: { label: string; weightKg: number | null; description?: string };
+  earnings: number;
+  cashToCollect: number;
+  currency: string;
+  scheduledFor: string | null;
+}
+export interface OpenJob {
+  id: string;
+  reference: string;
+  serviceLabel: string;
+  pickup: DeliveryStop;
+  dropoff: DeliveryStop;
+  package: { label: string; weightKg: number | null };
+  distanceKm: number;
+  earnings: number;
+  cashToCollect: number;
+  currency: string;
+  scheduledFor: string | null;
+}
+
 /* ---------------------------------------------------------------- calls */
 
 const enc = encodeURIComponent;
+
+export const deliveryApi = {
+  options: () => api<DeliveryOptions>("/delivery/options"),
+  quote: (body: unknown) => api<DeliveryQuote>("/delivery/quote", { method: "POST", json: body }),
+  create: (body: unknown) => api<{ duplicate: boolean; order: DeliveryOrder; trackToken: string | null }>("/delivery/orders", { method: "POST", json: body }),
+  mine: () => api<{ items: DeliveryOrder[] }>("/delivery/orders"),
+  get: (id: string) => api<DeliveryOrder>(`/delivery/orders/${enc(id)}`),
+  cancel: (id: string, reason: string) => api<DeliveryOrder>(`/delivery/orders/${enc(id)}/cancel`, { method: "POST", json: { reason } }),
+  trackingLink: (id: string) => api<{ token: string; expiresAt: string }>(`/delivery/orders/${enc(id)}/tracking-link`, { method: "POST" }),
+  track: (token: string) => api<DeliveryTracking>(`/delivery/track/${enc(token)}`),
+  courier: () => api<{ courier: CourierProfile | null }>("/delivery/courier"),
+  saveCourier: (body: unknown) => api<{ courier: CourierProfile | null }>("/delivery/courier", { method: "PUT", json: body }),
+  uploadDocument: (kind: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return api<{ courier: CourierProfile | null }>(`/delivery/courier/documents/${enc(kind)}`, { method: "POST", body: fd });
+  },
+  submitCourier: () => api<{ courier: CourierProfile | null }>("/delivery/courier/submit", { method: "POST" }),
+  setOnline: (online: boolean) => api<{ online: boolean }>("/delivery/courier/online", { method: "POST", json: { online } }),
+  jobs: () => api<{ online: boolean; items: OpenJob[] }>("/delivery/courier/jobs"),
+  active: () => api<{ online: boolean; items: CourierJob[] }>("/delivery/courier/active"),
+  earnings: () =>
+    api<{ totals: Record<string, { earnings: number; cashCollected: number; deliveries: number }>; history: { id: string; reference: string; statusLabel: string; earnings: number; currency: string; at: string }[]; payouts: string }>(
+      "/delivery/courier/earnings",
+    ),
+  accept: (id: string) => api<CourierJob>(`/delivery/courier/jobs/${enc(id)}/accept`, { method: "POST" }),
+  decline: (id: string) => api<{ declined: boolean }>(`/delivery/courier/jobs/${enc(id)}/decline`, { method: "POST" }),
+  advance: (id: string, body: unknown) => api<CourierJob>(`/delivery/courier/jobs/${enc(id)}/status`, { method: "POST", json: body }),
+  proof: (id: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return api<{ saved: boolean }>(`/delivery/courier/jobs/${enc(id)}/proof`, { method: "POST", body: fd });
+  },
+  location: (lat: number, lon: number, accuracyM?: number) => api<{ updated: number }>("/delivery/courier/location", { method: "POST", json: { lat, lon, accuracyM } }),
+};
 
 export const mapsApi = {
   config: () => api<MapsConfig>("/map/config"),

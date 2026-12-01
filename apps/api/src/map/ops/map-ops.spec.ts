@@ -44,7 +44,7 @@ describe("feature availability", () => {
   it("only the Super Admin changes availability; unbuilt features can't go public", async () => {
     const t = setup();
     await expect(t.availability.set(MOD, { countryCode: "HT", feature: "map", stage: "disabled" })).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(t.availability.set(SUPER, { countryCode: "HT", feature: "delivery", stage: "public" })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(t.availability.set(SUPER, { countryCode: "HT", feature: "offline_maps", stage: "public" })).rejects.toBeInstanceOf(BadRequestException);
     await t.availability.set(SUPER, { countryCode: "HT", feature: "delivery", stage: "internal" });
     expect((await t.availability.resolve("HT", {}, null)).delivery.available).toBe(false);
     // Internal testing: Maps staff only.

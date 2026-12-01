@@ -561,7 +561,7 @@ export default function MapCanvas() {
     markers.current.editor?.remove();
     markers.current.editor = undefined;
     if (!editor) return;
-    const marker = new Marker({ element: pinElement(editor.purpose === "public" ? "is-editor is-public" : editor.purpose === "report" ? "is-editor is-report" : "is-editor", "Drag to adjust"), anchor: "bottom", draggable: true })
+    const marker = new Marker({ element: pinElement(editor.purpose === "public" ? "is-editor is-public" : editor.purpose === "report" ? "is-editor is-report" : editor.purpose === "pickup" || editor.purpose === "dropoff" ? `is-editor is-${editor.purpose}` : "is-editor", "Drag to adjust"), anchor: "bottom", draggable: true })
       .setLngLat([editor.lon, editor.lat])
       .addTo(map);
     marker.on("dragend", () => {
@@ -657,6 +657,24 @@ export default function MapCanvas() {
       return new Marker({ element: el, anchor: "center" }).setLngLat([r.lon, r.lat]).addTo(map);
     });
   }, [reports]);
+
+  // Delivery: pickup (blue), drop-off (gold), courier (navy) — only for the person's own delivery or job.
+  const pins = useMaps((s) => s.deliveryPins);
+  const pinMarkers = useRef<Marker[]>([]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    pinMarkers.current.forEach((m) => m.remove());
+    pinMarkers.current = pins.map((p) => {
+      const el = document.createElement("div");
+      el.className = `fkm-dpin is-${p.kind}`;
+      el.setAttribute("role", "img");
+      el.setAttribute("aria-label", p.label);
+      el.title = p.label;
+      el.textContent = p.kind === "pickup" ? "A" : p.kind === "dropoff" ? "B" : "";
+      return new Marker({ element: el, anchor: "center" }).setLngLat([p.lon, p.lat]).addTo(map);
+    });
+  }, [pins]);
 
   return <div ref={container} className="fkm-canvas" aria-label="Map" role="region" />;
 }

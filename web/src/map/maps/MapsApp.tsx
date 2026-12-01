@@ -47,9 +47,10 @@ import { getMap, useMaps, type MapsView } from "./mapsStore";
 import { directionsTo, locateMe } from "./navigation";
 import SearchBox from "./SearchBox";
 import { DirectionsPanel, NavigationHUD } from "./panels/Directions";
-import { BusinessesPanel, DeliveryPanel, LocationsPanel, openSaved, PoiPanel, SavedPanel, SettingsPanel, startNewPlace } from "./panels/ListPanels";
+import { BusinessesPanel, LocationsPanel, openSaved, PoiPanel, SavedPanel, SettingsPanel, startNewPlace } from "./panels/ListPanels";
 import { PlacePanel, refreshPlaces, SmartAddressEditor, StreetViewCard } from "./panels/PlacePanels";
 import { ContributionsPanel, PublicPlaceEditor, startPublicPlace } from "./panels/PublicPlaces";
+import { CourierPanel, DeliveryPanel, DeliveryPinEditor, TrackPanel } from "./panels/DeliveryPanels";
 import { ExplorePanel, featureOn, LandmarksPanel, loadFeatures, ReportDetail, ReportEditor, ReportsPanel, startReport } from "./panels/OpsPanels";
 import { useHideBottomNav } from "../../components/fockis/FockisBottomNav";
 import "./maps.scss";
@@ -239,7 +240,8 @@ function SideNav() {
   const drawer = useMaps((s) => s.drawerOpen);
   const features = useMaps((s) => s.features);
   const navigate = useNavigate();
-  const items = NAV.filter((n) => !n.feature || featureOn(features, n.feature, Boolean(n.live)));
+  // Couriers stays reachable for approved couriers while delivery runs, even if sign-up is closed.
+  const items = NAV.filter((n) => !n.feature || featureOn(features, n.feature, Boolean(n.live)) || (n.key === "couriers" && featureOn(features, "delivery", false)));
   const courier = featureOn(features, "courier_registration", false);
   return (
     <>
@@ -442,6 +444,7 @@ function SidePanel() {
   const editor = useMaps((s) => s.editor);
   const poi = useMaps((s) => s.poi);
   const report = useMaps((s) => s.selectedReport);
+  if (editor && (editor.purpose === "pickup" || editor.purpose === "dropoff")) return <DeliveryPinEditor />;
   if (editor) return editor.purpose === "public" ? <PublicPlaceEditor /> : editor.purpose === "report" ? <ReportEditor /> : <SmartAddressEditor />;
   if (view === "explore") return <ExplorePanel categories={Object.entries(CATEGORIES).map(([key, c]) => ({ key, label: c.label }))} onPick={findNearby} />;
   if (view === "landmarks") return <LandmarksPanel />;
@@ -453,7 +456,9 @@ function SidePanel() {
   if (view === "saved") return <SavedPanel />;
   if (view === "businesses") return selected ? <PlacePanel selection={selected} /> : <BusinessesPanel />;
   if (view === "settings") return <SettingsPanel />;
-  if (view === "delivery" || view === "couriers") return <DeliveryPanel kind={view} />;
+  if (view === "delivery") return <DeliveryPanel />;
+  if (view === "couriers") return <CourierPanel />;
+  if (view === "track") return <TrackPanel token={st().trackToken} />;
   if (selected) return <PlacePanel selection={selected} />;
   if (poi) return <PoiPanel />;
   return (
@@ -549,6 +554,22 @@ export default function MapsApp() {
     next.delete("public");
     setParams(next, { replace: true });
   }, [params, config, setParams]);
+
+  // /map?track=<token> (shared delivery tracking link), /map?delivery=<id>
+  // (customer notification) and /map?courier=1 (courier notification). The token is kept in memory and removed
+  // from the address bar.
+  useEffect(() => {
+    const track = params.get("track");
+    const delivery = params.get("delivery");
+    const courier = params.get("courier");
+    if (!track && !delivery && !courier) return;
+    if (track) st().set({ trackToken: track.slice(0, 200), view: "track" });
+    else if (delivery) st().set({ deliveryOpen: delivery.slice(0, 40), view: "delivery" });
+    else st().set({ view: "couriers" });
+    const next = new URLSearchParams(params);
+    ["track", "delivery", "courier"].forEach((k) => next.delete(k));
+    setParams(next, { replace: true });
+  }, [params, setParams]);
 
   // Deep links: /map?to=lat,lon&label=…&mode=…  and  /map/p/:token (shared place)
   useEffect(() => {
@@ -672,6 +693,8 @@ export default function MapsApp() {
               ? "Tap the map or drag the pin to the entrance of the place."
               : editor.purpose === "report"
                 ? "Tap the map or drag the pin to where the problem is."
+                : editor.purpose === "pickup" || editor.purpose === "dropoff"
+                  ? `Tap the map or drag the pin to the exact ${editor.purpose === "pickup" ? "pickup" : "delivery"} door or gate.`
                 : "Tap the map or drag the pin to your door. Tap a building to select its outline."}
           </div>
         )}

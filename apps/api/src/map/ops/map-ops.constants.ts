@@ -29,7 +29,7 @@ export const FEATURE_LABEL: Record<MapFeature, string> = {
   public_transport: "Public transportation",
   delivery: "Delivery services",
   courier_registration: "Courier registration",
-  payment_methods: "Delivery payment methods",
+  payment_methods: "Online payment methods (Stripe, MonCash, NatCash)",
 };
 
 /**
@@ -37,7 +37,10 @@ export const FEATURE_LABEL: Record<MapFeature, string> = {
  * "disabled" or "internal" (testing) until they are built — so nothing
  * unfinished can be presented to the public as working.
  */
-export const IMPLEMENTED: ReadonlySet<MapFeature> = new Set<MapFeature>(["map", "navigation", "digital_addresses", "place_contributions", "business_discovery", "road_reports"]);
+export const IMPLEMENTED: ReadonlySet<MapFeature> = new Set<MapFeature>(["map", "navigation", "digital_addresses", "place_contributions", "business_discovery", "road_reports", "delivery", "courier_registration"]);
+
+/** Built, but never on by default: the Super Admin turns them on area by area. */
+export const OFF_BY_DEFAULT: ReadonlySet<MapFeature> = new Set<MapFeature>(["delivery", "courier_registration"]);
 
 export const STAGES = ["disabled", "internal", "beta", "public", "suspended"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -51,7 +54,7 @@ export const STAGE_LABEL: Record<Stage, string> = {
 
 /** Without a setting: what was already live stays live; unbuilt features stay off. */
 export function defaultStage(f: MapFeature): Stage {
-  return IMPLEMENTED.has(f) ? "public" : "disabled";
+  return IMPLEMENTED.has(f) && !OFF_BY_DEFAULT.has(f) ? "public" : "disabled";
 }
 
 /** Haiti's ten departments (official names; communes are entered as text, never invented). */

@@ -909,6 +909,24 @@ export const ADMIN_PERMISSION_CATALOG: AdminPermissionDefinition[] = [
     description: "Put reports under review, verify, reject, resolve or extend them.",
     module: "maps",
   },
+  {
+    key: "map.delivery.view",
+    label: "View Delivery",
+    description: "See delivery zones, orders, couriers and delivery statistics.",
+    module: "maps",
+  },
+  {
+    key: "map.delivery.manage",
+    label: "Manage Delivery",
+    description: "Create and edit delivery zones and pricing, dispatch, assign, cancel and record cash refunds.",
+    module: "maps",
+  },
+  {
+    key: "map.couriers.review",
+    label: "Review Couriers",
+    description: "Open courier documents, approve, reject, suspend, deactivate or reactivate couriers.",
+    module: "maps",
+  },
 
   // ============================================================
   // ACADEMY

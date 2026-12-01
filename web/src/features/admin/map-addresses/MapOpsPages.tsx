@@ -6,6 +6,7 @@ import { useAdminNotificationStore } from "../store/adminNotificationStore";
 import { Card, Pager, Pill, SmEmpty, SmError, SmLoading, formatDateTime, timeAgo, useAdminQuery, type Tone } from "../support/components/SmParts";
 import { adminError } from "../support/supportAdminApi";
 import AddressReviewMap from "./AddressReviewMap";
+import MapDeliveryRoutes from "./MapDeliveryPages";
 import { mapOpsAdminApi, type AdminReportDetail, type ReportStatus, type Stage } from "./mapOpsAdminApi";
 import "../support/styles/SupportMod.scss";
 import "./AddressVerification.scss";
@@ -15,6 +16,7 @@ import "./AddressVerification.scss";
    /admin/map                  overview (real counts only)
    /admin/map/reports(/:id)    road & map reports — review, verify, resolve
    /admin/map/availability     which features work where (Super Admin edits)
+   /admin/map/delivery/*       Fockis Delivery: orders, zones, couriers (MapDeliveryPages)
 ============================================================================ */
 
 const STAGE_TONE: Record<Stage, Tone> = { disabled: "gray", internal: "purple", beta: "amber", public: "green", suspended: "red" };
@@ -56,6 +58,15 @@ function OverviewPage() {
     ["Verified road reports (active)", n(s.reports.verified), "red", d.can.reports ? "/admin/map/reports?status=verified" : null],
     ["Saved routes", n(s.savedRoutes), "teal", null],
   ];
+  const dl = d.delivery;
+  if (d.can.delivery && dl)
+    tiles.push(
+      ["Open deliveries", n(dl.active), "amber", "/admin/map/delivery"],
+      ["Delivered", n(dl.delivered), "green", "/admin/map/delivery?status=delivered"],
+      ["Active delivery zones", n(dl.zonesActive), "blue", "/admin/map/delivery/zones"],
+      ["Approved couriers", `${n(dl.couriersApproved)} · ${n(dl.couriersOnline)} online`, "teal", "/admin/map/delivery/couriers?status=approved"],
+      ["Courier applications waiting", n(dl.applicationsPending), "amber", "/admin/map/delivery/couriers"],
+    );
   return (
     <div className="fksm-stack">
       <Card title="Maps overview" icon={<MapPinned size={20} />}>
@@ -487,6 +498,7 @@ export default function MapOpsRoutes() {
         <Route path="reports" element={<ReportsQueue />} />
         <Route path="reports/:id" element={<ReportDetailPage />} />
         <Route path="availability" element={<AvailabilityPage />} />
+        <Route path="delivery/*" element={<MapDeliveryRoutes />} />
       </Routes>
     </div>
   );

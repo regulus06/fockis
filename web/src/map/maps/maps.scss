@@ -3167,3 +3167,343 @@
     display: none;
   }
 }
+
+/* =============================================================================
+   FOCKIS DELIVERY — customer form, order detail, courier workspace, map pins.
+============================================================================= */
+
+.fkm-dpin {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 800 13px/1 system-ui, sans-serif;
+  color: #fff;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 8px rgba(16, 33, 63, 0.35);
+  &.is-pickup {
+    background: var(--fkm-blue);
+  }
+  &.is-dropoff {
+    background: #e0a100;
+  }
+  &.is-courier {
+    width: 22px;
+    height: 22px;
+    background: var(--fkm-navy);
+    box-shadow: 0 0 0 6px rgba(22, 103, 232, 0.22), 0 2px 8px rgba(16, 33, 63, 0.35);
+  }
+}
+
+.fkm-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fkm-seg {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin: 4px 0 12px;
+  border-radius: 12px;
+  background: var(--fkm-surface-2);
+  overflow-x: auto;
+  button {
+    flex: 1 0 auto;
+    border: 0;
+    background: transparent;
+    padding: 8px 10px;
+    border-radius: 9px;
+    font-weight: 600;
+    font-size: 13.5px;
+    color: var(--fkm-ink-2);
+    cursor: pointer;
+    white-space: nowrap;
+    &.is-on {
+      background: var(--fkm-surface);
+      color: var(--fkm-blue);
+      box-shadow: 0 1px 4px rgba(16, 33, 63, 0.12);
+    }
+  }
+}
+
+.fkm-dform {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  .fkm-row .fkm-btn {
+    flex: 1;
+  }
+}
+
+.fkm-dsteps {
+  display: flex;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  li {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--fkm-muted);
+    b {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: var(--fkm-surface-2);
+      border: 1px solid var(--fkm-line-strong);
+    }
+    &.is-on {
+      color: var(--fkm-blue);
+      b {
+        background: var(--fkm-blue);
+        border-color: var(--fkm-blue);
+        color: #fff;
+      }
+    }
+    &.is-done b {
+      background: var(--fkm-blue-soft);
+      color: var(--fkm-blue);
+      border-color: var(--fkm-blue-soft);
+    }
+  }
+}
+
+.fkm-dstop {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  &__point {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--fkm-blue-soft);
+    color: var(--fkm-navy);
+    font-weight: 600;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.fkm-dim {
+  width: 0;
+  flex: 1;
+}
+
+.fkm-prohibited {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff6e5;
+  color: #6b4400;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.fkm-checkline {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  font-weight: 600;
+  input {
+    margin-top: 3px;
+  }
+}
+
+.fkm-total {
+  font-weight: 800;
+  font-size: 16px;
+  color: var(--fkm-heading);
+}
+
+.fkm-dcode {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--fkm-navy);
+  color: #fff;
+  small {
+    display: block;
+    opacity: 0.8;
+    font-size: 12px;
+  }
+  strong {
+    font-size: 24px;
+    letter-spacing: 0.2em;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.fkm-timeline {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0 0 0 14px;
+  border-left: 2px solid var(--fkm-line-strong);
+  li {
+    position: relative;
+    padding: 4px 0 8px 8px;
+    font-size: 13.5px;
+    &::before {
+      content: "";
+      position: absolute;
+      left: -20px;
+      top: 9px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--fkm-blue);
+      border: 2px solid var(--fkm-surface);
+    }
+  }
+}
+
+.fkm-doclist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    .fkm-btn {
+      margin-left: auto;
+    }
+  }
+}
+
+.fkm-ok {
+  color: var(--fkm-green);
+}
+
+.fkm-online {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--fkm-surface-2);
+  color: var(--fkm-muted);
+  div {
+    flex: 1;
+    min-width: 0;
+  }
+  strong {
+    display: block;
+    color: var(--fkm-ink);
+  }
+  small {
+    font-size: 12px;
+  }
+  &.is-on {
+    background: #e6f6ed;
+    color: var(--fkm-green);
+  }
+}
+
+.fkm-jobs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  li {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+    border: 1px solid var(--fkm-line);
+    border-radius: 12px;
+    font-size: 13.5px;
+  }
+}
+
+.fkm-job {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--fkm-line);
+  border-radius: 12px;
+  font-size: 13.5px;
+  p {
+    margin: 0;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  details summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--fkm-ink-2);
+  }
+}
+
+.fkm-deliver {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--fkm-line);
+  input[inputmode="numeric"] {
+    letter-spacing: 0.25em;
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.fkm-earn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  flex-wrap: wrap;
+}
+
+.fkm-earnrow {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--fkm-line);
+  font-size: 13.5px;
+}
+
+:root[data-fk-theme="dark"] .fkm-app {
+  .fkm-prohibited {
+    background: #3a2e12;
+    color: #f2d49a;
+  }
+  .fkm-online.is-on {
+    background: #123524;
+  }
+  .fkm-dstop__point {
+    color: var(--fkm-ink);
+  }
+}
+
+@media (max-width: 520px) {
+  .fkm-dform .fkm-fields,
+  .fkm-listpanel .fkm-fields {
+    grid-template-columns: 1fr;
+  }
+}

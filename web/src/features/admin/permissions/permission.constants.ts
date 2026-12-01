@@ -114,6 +114,9 @@ export const PERMISSIONS = {
   MAP_ADMIN_VIEW: "map.admin.view",
   MAP_REPORTS_VIEW: "map.reports.view",
   MAP_REPORTS_MODERATE: "map.reports.moderate",
+  MAP_DELIVERY_VIEW: "map.delivery.view",
+  MAP_DELIVERY_MANAGE: "map.delivery.manage",
+  MAP_COURIERS_REVIEW: "map.couriers.review",
 
   // ============================================================
   // ACADEMY

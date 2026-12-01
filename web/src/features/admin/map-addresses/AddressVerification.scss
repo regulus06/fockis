@@ -302,3 +302,86 @@
     grid-column: 1 / -1;
   }
 }
+
+/* Fockis Delivery admin (MapDeliveryPages) */
+.fkmo {
+  .fkmo-stat--purple { border-left-color: var(--sm-purple, #7c3aed); }
+  .fkmo-stat--gray { border-left-color: var(--sm-line); }
+  .fkdl-nav {
+    a {
+      padding: 8px 14px;
+      border-radius: 999px;
+      text-decoration: none;
+      color: var(--sm-text);
+      font-weight: 600;
+      &:hover {
+        background: var(--sm-line-soft);
+      }
+    }
+  }
+  .fkdl-search {
+    max-width: 320px;
+    margin: 0 0 12px;
+  }
+  .fkdl-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .fkdl-wide {
+    grid-column: 1 / -1;
+  }
+  .fkdl-checks {
+    border: 1px solid var(--sm-line);
+    border-radius: 12px;
+    padding: 10px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    legend {
+      font-weight: 600;
+      padding: 0 4px;
+    }
+  }
+  .fkdl-num {
+    width: 72px;
+    margin-left: 4px;
+    padding: 4px 6px;
+  }
+  .fkdl-hours {
+    border: 1px solid var(--sm-line);
+    border-radius: 12px;
+    padding: 10px 14px;
+    display: grid;
+    gap: 6px;
+    legend {
+      font-weight: 600;
+      padding: 0 4px;
+    }
+  }
+  .fkdl-hour {
+    display: grid;
+    grid-template-columns: 90px 150px 12px 150px;
+    justify-content: start;
+    align-items: center;
+    gap: 8px;
+    @media (max-width: 560px) {
+      grid-template-columns: 64px minmax(0, 1fr) 10px minmax(0, 1fr);
+      justify-content: stretch;
+    }
+  }
+  .fkdl-docs {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--sm-line-soft);
+    }
+  }
+}

@@ -174,6 +174,7 @@ export const RolePermissions: Record<Role, Permission[]> = {
     Permission.MAP_ADMIN_VIEW,
     Permission.MAP_REPORTS_VIEW,
     Permission.MAP_REPORTS_MODERATE,
+    Permission.MAP_DELIVERY_VIEW,
 
     // Academy: classes, seminars, schools, certificates
     Permission.ACADEMY_VIEW,
