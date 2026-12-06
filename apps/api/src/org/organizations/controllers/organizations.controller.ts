@@ -295,6 +295,23 @@ export class CreateOrganizationDto {
   @IsEnum(OrganizationType)
   organizationType!: OrganizationType;
 
+  /** Fockis Organizations category chosen in the wizard; the service checks it matches the type. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  category?: string;
+
+  /** Category-specific creation fields; validated against the category configuration by the service. */
+  @IsOptional()
+  @IsObject()
+  profile?: Record<string, unknown>;
+
+  /** Category tools to turn on (unknown keys are dropped by the service). */
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  features?: string[];
+
   @IsOptional()
   @IsString()
   @MaxLength(5000)
