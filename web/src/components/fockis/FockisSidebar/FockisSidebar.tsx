@@ -6,6 +6,7 @@ import {
   BookOpen,
   Bot,
   Briefcase,
+  BriefcaseBusiness,
   Building2,
   CalendarDays,
   ChevronDown,
@@ -205,6 +206,8 @@ export default function FockisSidebar({ collapsed = false, mobileOpen = false, o
       { to: "/groups", label: "Groups", icon: Users },
       { to: "/events", label: "Events", icon: CalendarDays },
       { to: "/organizations", label: "Organizations", icon: Building2 },
+      // Personal Workspace: meeting records, contacts, follow-ups, templates.
+      { to: "/workspace", label: "Personal Workspace", icon: BriefcaseBusiness },
       // Website Studio: create, edit and publish websites with templates or AI.
       { to: "/website-studio", label: "Website Studio", icon: Globe },
       // Job seekers: every Careers page except the Employer Center.

@@ -9,7 +9,7 @@
  * are never trusted as owners. Admin endpoints return operational metadata only.
  */
 
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, Res } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, Res, UseInterceptors } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import type { Request, Response } from "express";
 
@@ -18,6 +18,7 @@ import { Permission as P } from "../admin/rbac/permissions.enum";
 import { Public } from "../auth/public.decorator";
 import { actorId, hasPermission, type Actor } from "../reports/utils/actor";
 import { WsAccessService } from "./ws.access.service";
+import { WsDbLimitInterceptor } from "./ws.errors";
 import { WsAdminService } from "./ws.admin.service";
 import { WsJobsService } from "./ws.jobs.service";
 import { WsMailService } from "./ws.mail.service";
@@ -33,6 +34,7 @@ function who(req: Request): { actor: Actor; id: string } {
   return { actor, id };
 }
 
+@UseInterceptors(WsDbLimitInterceptor)
 @Controller("workspace")
 export class WsController {
   constructor(
@@ -434,6 +436,7 @@ export class WsController {
 
 /* =========================================================== App Admin Center */
 
+@UseInterceptors(WsDbLimitInterceptor)
 @Controller("admin/personal-workspace")
 export class WsAdminController {
   constructor(private readonly admin: WsAdminService) {}

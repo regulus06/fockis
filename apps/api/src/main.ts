@@ -22,6 +22,24 @@ import { SubscriptionPlanService } from "./subscriptions/services/subscription-p
 
 
 
+/* ============================================================================
+   STREAM CRASH GUARD
+   @google-cloud/storage can throw ERR_STREAM_UNABLE_TO_PIPE from inside its
+   own response callback when a browser cancels a media download (for example
+   while seeking a video). That error is not catchable on the stream and used to
+   stop the whole API. Only this specific, harmless case is ignored; every
+   other uncaught error still stops the process as before.
+============================================================================ */
+
+process.on("uncaughtException", (error: NodeJS.ErrnoException) => {
+  if (error?.code === "ERR_STREAM_UNABLE_TO_PIPE") {
+    console.warn("[GCS STREAM] A media download was cancelled by the browser; ignored.");
+    return;
+  }
+  console.error("❌ Uncaught exception:", error);
+  process.exit(1);
+});
+
 async function bootstrap() {
 
   const app =

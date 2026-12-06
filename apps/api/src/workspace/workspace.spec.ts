@@ -21,6 +21,8 @@ import { WsMeetingsService } from "./ws.meetings.service";
 import { WsRecordsService } from "./ws.records.service";
 import { WS_SCHEMAS } from "./ws.schemas";
 import { WsStore } from "./ws.store";
+import { lastValueFrom, throwError } from "rxjs";
+import { isCollectionLimit, WsDbLimitInterceptor } from "./ws.errors";
 import { formatInZone, nextOccurrence, renderTemplate, sanitizeHtml, zoneParts } from "./ws.template";
 
 process.env.FRONTEND_URL = "https://fockis.test";
@@ -620,6 +622,18 @@ describe("screens send what the server expects", () => {
     expect(out.tasks.map((x: any) => x.title)).toContain("Done task");
     expect(out.notes[0].owner).toBeUndefined();
     expect(Array.isArray(out.emails) && Array.isArray(out.reminders)).toBe(true);
+  });
+});
+
+describe("database collection limit", () => {
+  it("is reported as a clear 503 and other errors are untouched", async () => {
+    const limit = new Error("cannot create a new collection -- already using 500 collections of 500");
+    expect(isCollectionLimit(limit)).toBe(true);
+    expect(isCollectionLimit(new Error("other"))).toBe(false);
+    const i = new WsDbLimitInterceptor();
+    await expect(lastValueFrom(i.intercept({} as any, { handle: () => throwError(() => limit) } as any))).rejects.toMatchObject({ status: 503, response: { code: "DATABASE_COLLECTION_LIMIT" } });
+    const other = new BadRequestException("nope");
+    await expect(lastValueFrom(i.intercept({} as any, { handle: () => throwError(() => other) } as any))).rejects.toBe(other);
   });
 });
 

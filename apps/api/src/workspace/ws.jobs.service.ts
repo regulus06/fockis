@@ -15,6 +15,7 @@
  * are skipped, never sent late). See the delivery report for options.
  */
 
+import { isCollectionLimit } from "./ws.errors";
 import { BadRequestException, Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 
 import type { Actor } from "../reports/utils/actor";
@@ -80,6 +81,8 @@ export class WsJobsService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
   }
 
+  private lastWarnAt = 0;
+
   async tick() {
     if (this.busy) return;
     this.busy = true;
@@ -89,8 +92,14 @@ export class WsJobsService implements OnModuleInit, OnModuleDestroy {
       this.lastRunAt = new Date();
       this.lastError = "";
     } catch (e) {
-      this.lastError = String(e).slice(0, 300);
-      this.s.logger.warn(`Workspace worker: ${this.lastError}`);
+      const limit = isCollectionLimit(e);
+      const msg = limit ? "Database collection limit reached — the workspace cannot store emails or reminders until space is freed." : String(e).slice(0, 300);
+      // The same problem is logged at most every 10 minutes.
+      if (msg !== this.lastError || Date.now() - this.lastWarnAt > 600_000) {
+        this.s.logger.warn(`Workspace worker: ${msg}`);
+        this.lastWarnAt = Date.now();
+      }
+      this.lastError = msg;
     } finally {
       this.busy = false;
     }
