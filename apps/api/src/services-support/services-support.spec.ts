@@ -270,3 +270,58 @@ describe("staff registration and consultations", () => {
     expect(ok.status).toBe("confirmed");
   });
 });
+
+describe("organization demonstration requests (Organizations Showcase)", () => {
+  const demo = (over: Record<string, any> = {}) => ({
+    consultationType: "organization_demo",
+    firstName: "Lucie",
+    lastName: "Noel",
+    email: "lucie@example.org",
+    name: "Église de la Grâce",
+    category: "faith",
+    position: "Secretary",
+    country: "Haiti",
+    description: "Organization Demonstration Request\nOrganization: Église de la Grâce",
+    preferredDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+    preferredTime: "14:00",
+    timeZone: "America/Port-au-Prince",
+    method: "fockis_meeting",
+    consents: OK,
+    ...over,
+  });
+
+  it("a guest's request is saved as a real consultation, confirmed by email and alerted to the team", async () => {
+    const t = await setup();
+    const r: any = await t.pub.submit("consultation", demo(), [], { userId: null });
+    expect(r.reference).toMatch(/^FK-CS-\d{6}$/);
+    expect(r.status).toBe("requested");
+    const c = rows(t.store.cases)[0];
+    expect(c.consultation).toMatchObject({ type: "Organization Demonstration", method: "fockis_meeting", startsAt: null });
+    expect(c.entity).toMatchObject({ name: "Église de la Grâce", category: "faith", customerType: "organization" });
+    expect(c.title).toBe("Organization demonstration — Église de la Grâce");
+    await new Promise((res) => setImmediate(res));
+    expect(t.mails.length).toBeGreaterThan(0);
+    expect(t.notified.length).toBeGreaterThan(0);
+  });
+
+  it("requires the organization name and one of the 13 categories", async () => {
+    const t = await setup();
+    await expect(t.pub.submit("consultation", demo({ name: "" }), [], { userId: null })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(t.pub.submit("consultation", demo({ category: "casino" }), [], { userId: null })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(t.pub.submit("consultation", demo({ consents: {} }), [], { userId: null })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("Demonstration Requests lists only demonstration requests, with totals; other consultations are unchanged", async () => {
+    const t = await setup();
+    await t.pub.submit("consultation", demo(), [], { userId: null });
+    await t.pub.submit("consultation", { firstName: "B", email: "b@example.org", description: "Store setup", consultationType: "General", preferredDate: demo().preferredDate, preferredTime: "10:00", method: "online", consents: OK }, [], { userId: null });
+    const list: any = await t.admin.list(staff, { demo: "1" });
+    expect(list.items.map((x: any) => x.title)).toEqual(["Organization demonstration — Église de la Grâce"]);
+    expect(list.items[0].demo).toBe(true);
+    expect(list.demoCounts).toMatchObject({ total: 1, requested: 1, confirmed: 0 });
+    const all: any = await t.admin.list(staff, { kind: "consultation" });
+    expect(all.items).toHaveLength(2);
+    expect(all.demoCounts).toBeUndefined();
+    await expect(t.admin.list(orgAdmin, { demo: "1" })).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});

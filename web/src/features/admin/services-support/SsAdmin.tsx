@@ -12,6 +12,7 @@ import {
   Briefcase,
   CalendarCheck2,
   CalendarClock,
+  Presentation,
   CalendarDays,
   ClipboardList,
   Download,
@@ -52,6 +53,7 @@ const NAV: { to: string; label: string; icon: typeof LayoutGrid; perm: string; e
   { to: `${BASE}/cases?kind=service_request`, label: "Professional Service Requests", icon: Briefcase, perm: "view" },
   { to: `${BASE}/cases?kind=ticket`, label: "Fockis Support Tickets", icon: Headset, perm: "view" },
   { to: `${BASE}/cases?kind=consultation`, label: "Consultations", icon: CalendarClock, perm: "view" },
+  { to: `${BASE}/cases?kind=consultation&demo=1`, label: "Demonstration Requests", icon: Presentation, perm: "view" },
   { to: `${BASE}/cases?kind=contact`, label: "Contact Inquiries", icon: Mail, perm: "view" },
   { to: `${BASE}/appointments`, label: "Appointments", icon: CalendarCheck2, perm: "view" },
   { to: `${BASE}/availability`, label: "Availability & Schedule", icon: CalendarDays, perm: "view" },
@@ -98,8 +100,9 @@ export function SsAdminLayout() {
           {NAV.filter((n) => perms[n.perm]).map((n) => {
             const [path, qs] = n.to.split("?");
             const k = qs ? new URLSearchParams(qs).get("kind") : null;
+            const isDemo = qs ? new URLSearchParams(qs).get("demo") === "1" : false;
             return (
-              <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive && (k ? kind === k : !kind || !n.to.includes("/cases")) ? "is-active" : "")}>
+              <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive && (k ? kind === k && isDemo === (params.get("demo") === "1") : !kind || !n.to.includes("/cases")) ? "is-active" : "")}>
                 <n.icon size={17} aria-hidden="true" /> {n.label}
                 {path === "" && null}
               </NavLink>
@@ -335,7 +338,8 @@ export function SsCasesPage() {
       setMsg(errText(e, "The bulk change failed."));
     }
   }
-  const title = q.kind ? `${KIND_LABEL[q.kind as keyof typeof KIND_LABEL]}s` : "All requests";
+  const title = q.demo === "1" ? "Demonstration Requests" : q.kind ? `${KIND_LABEL[q.kind as keyof typeof KIND_LABEL]}s` : "All requests";
+  const dc = list.data?.demoCounts;
   return (
     <Card
       title={title}
@@ -354,6 +358,33 @@ export function SsCasesPage() {
         </div>
       }
     >
+      {q.demo === "1" && (
+        <div className="fkss-democounts">
+          <p className="fksm-muted">
+            Sent from the Fockis Organizations Showcase (Request a Demonstration). Confirm a time, add a Fockis Meeting link, assign a presenter, record notes and schedule a follow-up from each request.
+          </p>
+          {dc && (
+            <div className="fkss-democounts__grid">
+              {(
+                [
+                  ["Total requests", dc.total, ""],
+                  ["New (requested)", dc.requested, "requested"],
+                  ["Confirmed", dc.confirmed, "confirmed"],
+                  ["Upcoming", dc.upcoming, ""],
+                  ["Completed", dc.completed, "completed"],
+                  ["Cancelled / no-show", dc.cancelled, "cancelled"],
+                  ["With follow-up", dc.followUp, ""],
+                ] as [string, number, string][]
+              ).map(([label, n, st]) => (
+                <button key={label} type="button" className={"fkss-democount" + (st && q.status === st ? " is-on" : "")} onClick={() => (st ? set("status", q.status === st ? "" : st) : label === "With follow-up" ? set("followUp", q.followUp ? "" : "scheduled") : undefined)}>
+                  <strong>{n}</strong>
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="fksm-filters">
         <input className="fksm-input fksm-search" placeholder="Reference, name, email, phone, organization…" defaultValue={q.q ?? ""} onKeyDown={(e) => e.key === "Enter" && set("q", (e.target as HTMLInputElement).value)} aria-label="Search" />
         <select className="fksm-select" value={q.kind ?? ""} onChange={(e) => set("kind", e.target.value)} aria-label="Type">

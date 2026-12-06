@@ -95,6 +95,8 @@
  * -----------------------------------------------------------------------------
  */
 
+import { categoryOfOrganization, cleanFeatures, cleanProfile, featuresOf, publicProfile } from '../../categories/category-config';
+import { categoryOfType } from '../../home/org-categories';
 import {
   BadRequestException,
   ConflictException,
@@ -2386,6 +2388,12 @@ export class OrganizationsService {
       organizationType:
         organization.organizationType,
 
+      category: categoryOfOrganization(organization as never),
+
+      profile: publicProfile(categoryOfOrganization(organization as never), (organization as { profile?: unknown }).profile),
+
+      features: featuresOf(organization as never),
+
       logoUrl:
         organization.logoUrl ??
         null,
@@ -2626,6 +2634,12 @@ export class OrganizationsService {
 
       organizationType:
         organization.organizationType,
+
+      category: categoryOfOrganization(organization as never),
+
+      profile: publicProfile(categoryOfOrganization(organization as never), (organization as { profile?: unknown }).profile),
+
+      features: featuresOf(organization as never),
 
       logoUrl:
         organization.logoUrl ??
@@ -3053,6 +3067,13 @@ export class OrganizationsService {
         `${baseSlug}-${suffix}`;
     }
 
+    // The category follows the organization type (a church type cannot be created as "Sports").
+    const categoryForCreate = categoryOfType(String(dto.organizationType ?? ''));
+    const askedCategory = (dto as { category?: string }).category;
+    if (askedCategory && askedCategory !== categoryForCreate) {
+      throw new BadRequestException('The organization type does not belong to the chosen category.');
+    }
+
     let created:
       OrganizationDocument;
 
@@ -3071,6 +3092,11 @@ export class OrganizationsService {
 
           organizationType:
             dto.organizationType,
+
+          // Category-specific setup (category, creation fields, enabled tools).
+          category: categoryForCreate,
+          profile: cleanProfile(categoryForCreate, (dto as { profile?: unknown }).profile, true),
+          features: cleanFeatures(categoryForCreate, (dto as { features?: unknown }).features),
 
           createdByUserId:
             creatorObjectId,
@@ -3358,6 +3384,18 @@ export class OrganizationsService {
     ) {
       organization.organizationType =
         dto.organizationType;
+    }
+
+    // Category-specific creation fields and enabled tools (Settings → Website & features).
+    {
+      const extra = dto as { profile?: unknown; features?: unknown };
+      const cat = categoryOfOrganization(organization as never);
+      if (!organization.category) organization.category = cat;
+      if (extra.profile !== undefined) {
+        organization.profile = { ...(organization.profile ?? {}), ...cleanProfile(cat, extra.profile, false) };
+        organization.markModified('profile');
+      }
+      if (extra.features !== undefined) organization.features = cleanFeatures(cat, extra.features);
     }
 
     if (

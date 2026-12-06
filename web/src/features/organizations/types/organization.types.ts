@@ -1199,6 +1199,15 @@ export interface OrganizationProfile {
   website?: string;
 
   contact?: ContactInfo;
+
+  /** Platform category (faith, business, nonprofit…); older records may not have it. */
+  category?: string | null;
+
+  /** Category-specific details from the creation form (industry, sport, mission…). */
+  profile?: Record<string, unknown> | null;
+
+  /** Category tools turned on (services, campaigns, matches…). */
+  features?: string[] | null;
 }
 
 export interface OrganizationCounts {
@@ -1243,6 +1252,11 @@ export interface Organization
 
 export interface OrganizationSummary {
   id: string;
+
+  /** Platform category and enabled tools (category-config). */
+  category?: string | null;
+
+  features?: string[] | null;
 
   slug: string;
 

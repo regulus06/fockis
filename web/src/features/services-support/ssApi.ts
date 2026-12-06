@@ -220,6 +220,17 @@ export const ssApi = {
 
 /* ------------------------------------------------------------------ admin */
 
+/** Totals of Support & Requests → Demonstration Requests. */
+export interface DemoCounts {
+  total: number;
+  requested: number;
+  confirmed: number;
+  upcoming: number;
+  completed: number;
+  cancelled: number;
+  followUp: number;
+}
+
 export interface CaseRow {
   id: string;
   reference: string;
@@ -241,6 +252,8 @@ export interface CaseRow {
   lastActivityAt: string;
   followUpAt: string | null;
   startsAt: string | null;
+  /** Sent from the Organizations Showcase (Request a Demonstration). */
+  demo?: boolean;
   staffUnread: boolean;
 }
 
@@ -248,7 +261,7 @@ const A = "/admin/services-support";
 export const ssAdminApi = {
   me: async () => (await api.get<{ permissions: Record<string, boolean>; helpContent: boolean; superAdmin: boolean; id: string }>(`${A}/me`)).data,
   overview: async (q: Cfg = {}) => (await api.get<Cfg>(`${A}/overview`, { params: q })).data,
-  cases: async (q: Cfg) => (await api.get<{ page: number; pageSize: number; total: number; items: CaseRow[]; staff: { id: string; name: string }[] }>(`${A}/cases`, { params: q })).data,
+  cases: async (q: Cfg) => (await api.get<{ page: number; pageSize: number; total: number; items: CaseRow[]; staff: { id: string; name: string }[]; demoCounts?: DemoCounts }>(`${A}/cases`, { params: q })).data,
   exportCases: async (q: Cfg) => {
     const res = await api.get(`${A}/cases/export`, { params: q, responseType: "blob" });
     const url = URL.createObjectURL(res.data as Blob);

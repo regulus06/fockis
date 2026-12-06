@@ -12,6 +12,8 @@
  * -----------------------------------------------------------------------------
  */
 
+import { CategoryDashboardPanel } from "../categories/CategoryPanels";
+import { orgCategory, orgFeatures } from "../categories/categoryConfig";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -252,6 +254,8 @@ export default function OrganizationAdminDashboard(): React.JSX.Element {
             ) : data ? (
               <div className={"od-body" + (loading ? " is-loading" : "")} aria-busy={loading}>
                 <Stats data={data} p={p} people={t.people} departments={t.departments} groups={t.groups} />
+
+                {org && orgCategory(org) !== "faith" && <CategoryDashboardPanel organizationId={organizationId} category={orgCategory(org)} features={orgFeatures(org)} />}
 
                 <div className="od-row od-row--growth">
                   <GrowthCard data={data} person={t.person} phrase={phrase} rangeKey={rangeKey} />

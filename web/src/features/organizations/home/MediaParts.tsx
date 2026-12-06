@@ -79,25 +79,25 @@ export function useFlash(): [string, (msg: string) => void] {
 export function TypeBadge({ type }: { type: string }): React.JSX.Element {
   const { tx } = useOrgHomeText();
   const k = TYPE_KEY[type];
-  return <span className={`foh-badge foh-badge--${type}`}>{k ? tx(k) : type}</span>;
+  return <span className={`fxh-badge fxh-badge--${type}`}>{k ? tx(k) : type}</span>;
 }
 
 export function MediaThumb({ m, size = "md" }: { m: HomeMedia; size?: "md" | "lg" }): React.JSX.Element {
   const Icon = TYPE_ICON[m.mediaType as keyof typeof TYPE_ICON] ?? FileText;
   const d = duration(m.durationSeconds);
   return (
-    <span className={`foh-thumb foh-thumb--${size}`}>
+    <span className={`fxh-thumb fxh-thumb--${size}`}>
       {m.thumbnailUrl ? (
         <img src={assetUrl(m.thumbnailUrl) ?? ""} alt="" loading="lazy" decoding="async" />
       ) : (
-        <span className="foh-thumb__ph" aria-hidden="true">
+        <span className="fxh-thumb__ph" aria-hidden="true">
           <Icon />
         </span>
       )}
       <TypeBadge type={m.mediaType} />
-      {d && <span className="foh-thumb__dur">{d}</span>}
+      {d && <span className="fxh-thumb__dur">{d}</span>}
       {m.mediaType === "video" && m.thumbnailUrl && (
-        <span className="foh-thumb__play" aria-hidden="true">
+        <span className="fxh-thumb__play" aria-hidden="true">
           <Play />
         </span>
       )}
@@ -121,12 +121,12 @@ function MoreMenu({ m, onCopied }: { m: HomeMedia; onCopied: () => void }): Reac
     };
   }, [open]);
   return (
-    <div className="foh-more" ref={ref}>
-      <button type="button" className="foh-icon-btn" aria-label={tx("moreOptions")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+    <div className="fxh-more" ref={ref}>
+      <button type="button" className="fxh-icon-btn" aria-label={tx("moreOptions")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <MoreHorizontal aria-hidden="true" />
       </button>
       {open && (
-        <div className="foh-more__menu" role="menu">
+        <div className="fxh-more__menu" role="menu">
           <button
             type="button"
             role="menuitem"
@@ -163,27 +163,27 @@ export function MediaCard({ m, compact = false }: { m: HomeMedia; compact?: bool
   const [flash, setFlash] = useFlash();
   const cat = m.publisher ? categoryInfo(m.publisher.type) : null;
   return (
-    <article className={"foh-mcard" + (compact ? " foh-mcard--compact" : "")}>
-      <Link to={mediaUrl(m.id)} className="foh-mcard__link" aria-label={m.title}>
+    <article className={"fxh-mcard" + (compact ? " fxh-mcard--compact" : "")}>
+      <Link to={mediaUrl(m.id)} className="fxh-mcard__link" aria-label={m.title}>
         <MediaThumb m={m} />
       </Link>
-      <div className="foh-mcard__body">
-        <Link to={mediaUrl(m.id)} className="foh-mcard__title">
+      <div className="fxh-mcard__body">
+        <Link to={mediaUrl(m.id)} className="fxh-mcard__title">
           {m.title}
         </Link>
         {m.publisher && (
-          <Link to={orgUrl(m.publisher.id)} className="foh-mcard__pub">
-            {!compact && <OrgLogoBox name={m.publisher.name} url={m.publisher.logoUrl || null} icon={cat?.icon} className="foh-mcard__logo" />}
+          <Link to={orgUrl(m.publisher.id)} className="fxh-mcard__pub">
+            {!compact && <OrgLogoBox name={m.publisher.name} url={m.publisher.logoUrl || null} icon={cat?.icon} className="fxh-mcard__logo" />}
             <span>{m.publisher.name}</span>
           </Link>
         )}
         {!compact && (
-          <div className="foh-mcard__foot">
-            <span className="foh-mcard__date">{fmt(m.publishedAt)}</span>
-            <span className="foh-mcard__actions">
+          <div className="fxh-mcard__foot">
+            <span className="fxh-mcard__date">{fmt(m.publishedAt)}</span>
+            <span className="fxh-mcard__actions">
               <button
                 type="button"
-                className="foh-icon-btn"
+                className="fxh-icon-btn"
                 aria-label={tx("share")}
                 onClick={async () => {
                   const r = await shareLink(mediaUrl(m.id), m.title);
@@ -197,7 +197,7 @@ export function MediaCard({ m, compact = false }: { m: HomeMedia; compact?: bool
           </div>
         )}
         {flash && (
-          <span className="foh-flash" role="status">
+          <span className="fxh-flash" role="status">
             {flash}
           </span>
         )}

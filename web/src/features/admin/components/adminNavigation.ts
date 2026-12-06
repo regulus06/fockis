@@ -193,6 +193,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
       { label: "Professional Service Requests", path: "/admin/services-support/cases?kind=service_request", anyOf: [P.SERVICES_SUPPORT_VIEW] },
       { label: "Fockis Support Tickets", path: "/admin/services-support/cases?kind=ticket", anyOf: [P.SERVICES_SUPPORT_VIEW] },
       { label: "Consultations", path: "/admin/services-support/cases?kind=consultation", anyOf: [P.SERVICES_SUPPORT_VIEW] },
+      { label: "Demonstration Requests", path: "/admin/services-support/cases?kind=consultation&demo=1", anyOf: [P.SERVICES_SUPPORT_VIEW] },
       { label: "Contact Inquiries", path: "/admin/services-support/cases?kind=contact", anyOf: [P.SERVICES_SUPPORT_VIEW] },
       { label: "Appointments", path: "/admin/services-support/appointments", anyOf: [P.SERVICES_SUPPORT_VIEW] },
       { label: "Availability & Schedule", path: "/admin/services-support/availability", anyOf: [P.SERVICES_SUPPORT_VIEW] },

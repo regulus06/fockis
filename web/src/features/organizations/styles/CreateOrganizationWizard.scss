@@ -491,3 +491,128 @@
     font-size: 12px;
   }
 }
+
+/* ---------------------------------------------- categories, tools, preview */
+.fow__cats {
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    margin-bottom: 10px;
+    font-weight: 700;
+  }
+}
+
+.fow__cat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.fow__cat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px;
+  border: 1.5px solid #dfe6f1;
+  border-radius: 12px;
+  background: #fff;
+  color: #102044;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+
+  svg {
+    width: 22px;
+    height: 22px;
+    color: #0965cb;
+  }
+
+  strong {
+    font-size: 14.5px;
+  }
+
+  small {
+    color: #5b6b86;
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+
+  &:hover,
+  &:focus-visible {
+    border-color: #0965cb;
+  }
+
+  &.is-on {
+    border-color: #0965cb;
+    box-shadow: 0 0 0 3px rgba(9, 101, 203, 0.16);
+    background: #f3f8ff;
+  }
+}
+
+.fow__tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  margin: 14px 0 22px;
+}
+
+.fow__tool {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1.5px solid #dfe6f1;
+  border-radius: 12px;
+  cursor: pointer;
+
+  input {
+    margin-top: 3px;
+    width: 17px;
+    height: 17px;
+    accent-color: #0965cb;
+  }
+
+  span {
+    display: flex;
+    flex-direction: column;
+  }
+
+  small {
+    color: #5b6b86;
+    font-size: 12.5px;
+  }
+
+  &.is-on {
+    border-color: #0965cb;
+    background: #f3f8ff;
+  }
+}
+
+.fow__preview {
+  border: 1px solid #dfe6f1;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.fow__preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 10px 14px;
+  background: #f4f7fb;
+  border-bottom: 1px solid #dfe6f1;
+
+  small {
+    color: #5b6b86;
+  }
+}
+
+.fow__preview-frame {
+  max-height: 620px;
+  overflow: auto;
+}

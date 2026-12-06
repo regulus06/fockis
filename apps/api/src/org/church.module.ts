@@ -264,6 +264,10 @@ import { OrganizationFollowController } from './followers/organization-follow.co
 // Fockis Organizations homepage: public aggregation of media, news, organizations, events, live, announcements.
 import { OrgHomeService } from './home/org-home.service';
 import { OrgHomeController } from './home/org-home.controller';
+// Category-specific records (services, products, campaigns, matches…) of every organization.
+import { OrgItem, OrgItemSchema } from './categories/org-item.schema';
+import { OrgItemsService } from './categories/org-items.service';
+import { OrgItemsController } from './categories/org-items.controller';
 import { NEWS_MODEL, MediaOutletSchema, NewsArticleSchema } from '../news/news.schemas';
 import { Event as FockisEvent, EventSchema as FockisEventSchema } from '../events/schemas/event.schema';
 
@@ -394,6 +398,7 @@ import { PageBrandingController } from './page-branding/page-branding.controller
       { name: NEWS_MODEL.article, schema: NewsArticleSchema },
       { name: NEWS_MODEL.outlet, schema: MediaOutletSchema },
       { name: FockisEvent.name, schema: FockisEventSchema },
+      { name: OrgItem.name, schema: OrgItemSchema },
 
       // Per-page thumbnail / banner / logo (draft, published, previous).
       { name: PageBranding.name, schema: PageBrandingSchema },
@@ -606,6 +611,7 @@ import { PageBrandingController } from './page-branding/page-branding.controller
 
   controllers: [
     OrgHomeController,
+    OrgItemsController,
     // Before OrganizationsController so "domain-availability" is not read as an ID.
     OrganizationDashboardController,
     OrganizationFollowController,
@@ -653,6 +659,7 @@ import { PageBrandingController } from './page-branding/page-branding.controller
 
   providers: [
     OrgHomeService,
+    OrgItemsService,
     OrganizationsService,
     OrganizationHandlesService,
     LeadershipService,

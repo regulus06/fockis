@@ -1,0 +1,16 @@
+{
+ "church": "church.jpg",
+ "business": "business.jpg",
+ "nonprofit": "nonprofit.jpg",
+ "sports": "sports.jpg",
+ "community": "community.jpg",
+ "civic": "civic.jpg",
+ "clubs": "clubs.jpg",
+ "arts": "arts.jpg",
+ "health": "health.jpg",
+ "youth": "youth.jpg",
+ "technology": "technology.jpg",
+ "environment": "environment.jpg",
+ "other": "other.jpg",
+ "hero": "hero-devices.jpg"
+}

@@ -476,6 +476,22 @@ export class Organization {
   })
   status!: OrganizationStatus;
 
+  /**
+   * Fockis Organizations category (faith, business, nonprofit, sports…),
+   * chosen in the creation wizard. Older records have none: the category is
+   * then derived from organizationType (see org/categories/category-config.ts).
+   */
+  @Prop({ type: String, default: null, index: true })
+  category?: string | null;
+
+  /** Category-specific creation fields (denomination, industry, sport…), validated by the category configuration. */
+  @Prop({ type: Object, default: () => ({}) })
+  profile?: Record<string, unknown>;
+
+  /** Category tools that are turned on. Empty on older records = the category defaults. */
+  @Prop({ type: [String], default: [] })
+  features?: string[];
+
   /* --------------------------------------------------------------------------
    * SETTINGS
    * ------------------------------------------------------------------------ */

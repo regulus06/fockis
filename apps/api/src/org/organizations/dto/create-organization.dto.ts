@@ -24,6 +24,7 @@ import {
   IsBoolean,
   IsEnum,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -271,6 +272,22 @@ export class CreateOrganizationDto {
 
   @IsEnum(OrganizationType)
   organizationType!: OrganizationType;
+
+  /** Fockis Organizations category chosen in the wizard; must match the type (checked by the service). */
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  /** Category-specific creation fields; validated against the category configuration by the service. */
+  @IsOptional()
+  @IsObject()
+  profile?: Record<string, unknown>;
+
+  /** Category tools to turn on (unknown keys are dropped by the service). */
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  features?: string[];
 
   @IsOptional()
   @IsString()

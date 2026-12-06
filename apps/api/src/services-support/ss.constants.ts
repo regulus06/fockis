@@ -200,6 +200,13 @@ export const ACCESS_MAX_MINUTES = 72 * 60;
 export const ESCALATION_MINUTES = { normal: [5, 10, 15, 30], urgent: [2, 5, 8, 15] } as const;
 
 export const CONSULTATION_METHODS = ["telephone", "fockis_meeting", "online", "in_person", "other"] as const;
+
+/**
+ * Consultation type of a request sent from the Fockis Organizations Showcase
+ * ("Request a Demonstration"). Listed under Support & Requests → Demonstration Requests.
+ */
+export const DEMO_CONSULTATION_TYPE = "Organization Demonstration";
+export const DEMO_CATEGORIES = ["faith", "business", "nonprofit", "sports", "social", "civic", "clubs", "arts", "health", "youth", "technology", "environment", "other"] as const;
 export const CONTACT_METHODS = ["email", "phone", "whatsapp", "any"] as const;
 export const LANGUAGES = ["en", "fr", "ht", "es"] as const;
 

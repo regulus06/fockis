@@ -79,14 +79,15 @@ export function OrgPublicHeader({ returnTo = "/organizations" }: { returnTo?: st
       </NavLink>
       <NavLink to="/events">{tx("events")}</NavLink>
       <NavLink to="/organization/me">{tx("myOrgs")}</NavLink>
+      <NavLink to="/organizations/showcase">{tx("showcase")}</NavLink>
       <NavLink to="/organizations/new">{tx("createOrg")}</NavLink>
     </>
   );
 
   return (
-    <header className="foh-nav">
-      <div className="foh-nav__inner">
-        <Link to="/organizations" className="foh-nav__brand" aria-label="Fockis Organizations">
+    <header className="fxh-nav">
+      <div className="fxh-nav__inner">
+        <Link to="/organizations" className="fxh-nav__brand" aria-label="Fockis Organizations">
           <FockisFMark size={34} />
           <span>
             <strong>Fockis</strong>
@@ -94,41 +95,41 @@ export function OrgPublicHeader({ returnTo = "/organizations" }: { returnTo?: st
           </span>
         </Link>
 
-        <nav className="foh-nav__links" aria-label="Fockis Organizations">
+        <nav className="fxh-nav__links" aria-label="Fockis Organizations">
           {links}
         </nav>
 
-        <div className="foh-nav__tools">
-          <span className="foh-nav__lang">
+        <div className="fxh-nav__tools">
+          <span className="fxh-nav__lang">
             <LanguageSelector />
           </span>
           {signedIn ? (
             <>
-              <span className="foh-nav__bell">
+              <span className="fxh-nav__bell">
                 <NotificationBell />
               </span>
-              <Link to="/profile" className="foh-avatar" title={me?.name || ""} aria-label={me?.name || "Profile"}>
+              <Link to="/profile" className="fxh-avatar" title={me?.name || ""} aria-label={me?.name || "Profile"}>
                 {me?.avatarUrl ? <img src={me.avatarUrl} alt="" /> : <span>{initials(me?.name || "")}</span>}
               </Link>
-              <Link to="/organization/me" className="foh-btn foh-btn--primary foh-nav__portal">
+              <Link to="/organization/me" className="fxh-btn fxh-btn--primary fxh-nav__portal">
                 {tx("myPortal")}
               </Link>
             </>
           ) : (
             <>
-              <Link to={login} className="foh-btn foh-btn--ghost foh-nav__auth">
+              <Link to={login} className="fxh-btn fxh-btn--ghost fxh-nav__auth">
                 {tx("signIn")}
               </Link>
-              <Link to="/register" className="foh-btn foh-btn--primary foh-nav__auth">
+              <Link to="/register" className="fxh-btn fxh-btn--primary fxh-nav__auth">
                 {tx("createAccount")}
               </Link>
             </>
           )}
           <button
             type="button"
-            className="foh-nav__toggle"
+            className="fxh-nav__toggle"
             aria-expanded={open}
-            aria-controls="foh-drawer"
+            aria-controls="fxh-drawer"
             aria-label={open ? tx("closeMenu") : tx("openMenu")}
             onClick={() => setOpen((v) => !v)}
           >
@@ -138,22 +139,22 @@ export function OrgPublicHeader({ returnTo = "/organizations" }: { returnTo?: st
       </div>
 
       {open && (
-        <div className="foh-drawer" id="foh-drawer" onClick={(e) => e.target === e.currentTarget && setOpen(false)}>
-          <nav className="foh-drawer__panel" aria-label="Fockis Organizations" onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}>
+        <div className="fxh-drawer" id="fxh-drawer" onClick={(e) => e.target === e.currentTarget && setOpen(false)}>
+          <nav className="fxh-drawer__panel" aria-label="Fockis Organizations" onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}>
             {links}
-            <div className="foh-drawer__lang">
+            <div className="fxh-drawer__lang">
               <LanguageSelector />
             </div>
             {signedIn ? (
-              <Link to="/organization/me" className="foh-btn foh-btn--primary">
+              <Link to="/organization/me" className="fxh-btn fxh-btn--primary">
                 {tx("myPortal")}
               </Link>
             ) : (
               <>
-                <Link to={login} className="foh-btn foh-btn--ghost">
+                <Link to={login} className="fxh-btn fxh-btn--ghost">
                   {tx("signIn")}
                 </Link>
-                <Link to="/register" className="foh-btn foh-btn--primary">
+                <Link to="/register" className="fxh-btn fxh-btn--primary">
                   {tx("createAccount")}
                 </Link>
               </>
@@ -168,10 +169,10 @@ export function OrgPublicHeader({ returnTo = "/organizations" }: { returnTo?: st
 export function OrgPublicFooter(): React.JSX.Element {
   const { tx } = useOrgHomeText();
   return (
-    <footer className="foh-footer">
-      <div className="foh-wrap foh-footer__grid">
-        <div className="foh-footer__brand">
-          <Link to="/organizations" className="foh-footer__logo" aria-label="Fockis Organizations">
+    <footer className="fxh-footer">
+      <div className="fxh-wrap fxh-footer__grid">
+        <div className="fxh-footer__brand">
+          <Link to="/organizations" className="fxh-footer__logo" aria-label="Fockis Organizations">
             <FockisFMark size={34} />
             <span>
               <strong>Fockis</strong>
@@ -186,6 +187,7 @@ export function OrgPublicFooter(): React.JSX.Element {
           <Link to="/organizations/new">{tx("createOrg")}</Link>
           <Link to="/organization/me">{tx("myOrgs")}</Link>
           <Link to="/organization/member-portal">{tx("memberPortal")}</Link>
+          <Link to="/organizations/showcase">{tx("showcase")}</Link>
         </nav>
         <nav aria-label={tx("community")}>
           <h3>{tx("community")}</h3>
@@ -206,14 +208,14 @@ export function OrgPublicFooter(): React.JSX.Element {
           <Link to="/copyright">{tx("copyright")}</Link>
         </nav>
       </div>
-      <div className="foh-wrap foh-footer__bottom">
-        <span className="foh-footer__lang">
+      <div className="fxh-wrap fxh-footer__bottom">
+        <span className="fxh-footer__lang">
           <LanguageSelector />
         </span>
         <span>
           © {new Date().getFullYear()} Fockis. {tx("rights")}
         </span>
-        <span className="foh-footer__legal">
+        <span className="fxh-footer__legal">
           <Link to="/privacy">{tx("privacy")}</Link>
           <Link to="/terms">{tx("terms")}</Link>
           <Link to="/community-guidelines">{tx("contentPolicy")}</Link>
@@ -226,7 +228,7 @@ export function OrgPublicFooter(): React.JSX.Element {
 /** Small gold-arrow link used in section headers ("View All Media →"). */
 export function HeadLink({ to, children }: { to: string; children: React.ReactNode }): React.JSX.Element {
   return (
-    <Link to={to} className="foh-headlink">
+    <Link to={to} className="fxh-headlink">
       {children} <ArrowRight aria-hidden="true" />
     </Link>
   );

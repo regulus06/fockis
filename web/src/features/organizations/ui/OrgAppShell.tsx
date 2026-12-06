@@ -30,7 +30,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { ChevronDown, LogOut, PanelLeftClose, PanelLeftOpen, UserCog } from "lucide-react";
-import { Award, BarChart3, CalendarClock, CalendarPlus, CalendarRange, Clock, Gift, LayoutGrid, ListChecks, Mail, Trophy } from "lucide-react";
+import { Award, Boxes, Inbox, BarChart3, CalendarClock, CalendarPlus, CalendarRange, Clock, Gift, LayoutGrid, ListChecks, Mail, Trophy } from "lucide-react";
 import { Activity, ClipboardEdit, KeyRound, MessageSquareWarning, Monitor, PlayCircle, QrCode } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -64,6 +64,7 @@ import {
 } from "lucide-react";
 
 import { categoryInfo, modulesFor, platformCategoryOf, termsFor, welcomesVisitors } from "./orgTerminology";
+import { activeKinds, orgCategory, orgFeatures } from "../categories/categoryConfig";
 import { Avatar, FockisOrgBrand, OrgLogoBox, useOrgFonts } from "./orgUi";
 import "./fockisOrgTheme.scss";
 import { PageBanner, PageThumb } from "../branding/PageBrandingParts";
@@ -93,6 +94,9 @@ export interface ShellOrganization {
   name: string;
   organizationType?: string | null;
   logoUrl?: string | null;
+  /** Category and enabled tools (category-config): drive the "<category> tools" menu. */
+  category?: string | null;
+  features?: string[] | null;
 }
 
 export interface ShellViewer {
@@ -196,9 +200,19 @@ function adminNav(org: ShellOrganization): { main: NavItem[]; modules: NavItem[]
     ],
   });
   const existing = new Set(main.map((m) => m.to));
-  const modules = modulesFor(org.organizationType)
-    .filter((m) => m.available && m.path && !existing.has(p(m.path)))
-    .map((m) => ({ to: p(m.path), label: m.label, icon: Building2 }));
+  const category = orgCategory(org);
+  // Faith keeps its existing modules; every other category gets the tools of
+  // its configuration (only the record kinds whose tool is turned on).
+  const modules: NavItem[] =
+    category === "faith"
+      ? modulesFor(org.organizationType)
+          .filter((m) => m.available && m.path && !existing.has(p(m.path)))
+          .map((m) => ({ to: p(m.path), label: m.label, icon: Building2 }))
+      : [
+          ...activeKinds(category, orgFeatures(org)).map((k) => ({ to: p(`/admin/category/${k.kind}`), label: k.plural, icon: Boxes })),
+          { to: p("/admin/requests"), label: "Requests & bookings", icon: Inbox },
+        ];
+  if (category !== "faith") modules.push({ to: p("/admin/website"), label: "Website & tools", icon: Globe });
   return { main, modules };
 }
 

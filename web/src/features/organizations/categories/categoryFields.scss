@@ -1,0 +1,85 @@
+/* categoryFields.scss — CategoryFields.tsx (creation form, records manager, settings, Showcase). */
+
+.fkcf {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+
+  @media (max-width: 640px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fkcf__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  input,
+  select,
+  textarea {
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 12px;
+    border: 1px solid #cfd9e8;
+    border-radius: 10px;
+    background: #fff;
+    color: #102044;
+    font: inherit;
+  }
+
+  textarea {
+    min-height: 96px;
+    resize: vertical;
+  }
+
+  &--wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.fkcf__label {
+  font-weight: 650;
+  font-size: 14px;
+
+  small {
+    color: #5b6b86;
+    font-weight: 500;
+  }
+}
+
+.fkcf__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 12px;
+    border: 1.5px solid #cfd9e8;
+    border-radius: 999px;
+    background: #fff;
+    color: #102044;
+    font: inherit;
+    font-size: 13.5px;
+    cursor: pointer;
+
+    svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    &.is-on {
+      border-color: #0965cb;
+      background: #e8f1fd;
+      color: #0a4fa0;
+    }
+  }
+}

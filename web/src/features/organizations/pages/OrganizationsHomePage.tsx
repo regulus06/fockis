@@ -212,16 +212,16 @@ function Card({
   id?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const hid = `foh-h-${title.replace(/\W+/g, "-").toLowerCase()}`;
+  const hid = `fxh-h-${title.replace(/\W+/g, "-").toLowerCase()}`;
   return (
-    <section className={`foh-card ${className}`} aria-labelledby={hid} id={id}>
-      <header className="foh-card__head">
-        <Icon className="foh-card__icon" aria-hidden="true" />
-        <div className="foh-card__titles">
+    <section className={`fxh-card ${className}`} aria-labelledby={hid} id={id}>
+      <header className="fxh-card__head">
+        <Icon className="fxh-card__icon" aria-hidden="true" />
+        <div className="fxh-card__titles">
           <h2 id={hid}>{title}</h2>
           {sub && <p>{sub}</p>}
         </div>
-        {action && <div className="foh-card__action">{action}</div>}
+        {action && <div className="fxh-card__action">{action}</div>}
       </header>
       {children}
     </section>
@@ -231,9 +231,9 @@ function Card({
 function SectionError({ onRetry }: { onRetry: () => void }): React.JSX.Element {
   const { tx } = useOrgHomeText();
   return (
-    <div className="foh-state foh-state--error" role="alert">
+    <div className="fxh-state fxh-state--error" role="alert">
       <span>{tx("sectionError")}</span>
-      <button type="button" className="foh-btn foh-btn--ghost foh-btn--sm" onClick={onRetry}>
+      <button type="button" className="fxh-btn fxh-btn--ghost fxh-btn--sm" onClick={onRetry}>
         {tx("retry")}
       </button>
     </div>
@@ -241,14 +241,14 @@ function SectionError({ onRetry }: { onRetry: () => void }): React.JSX.Element {
 }
 
 function Empty({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return <p className="foh-state">{children}</p>;
+  return <p className="fxh-state">{children}</p>;
 }
 
 function Skeletons({ n, h, className = "" }: { n: number; h: number; className?: string }): React.JSX.Element {
   return (
-    <div className={`foh-skels ${className}`} aria-busy="true">
+    <div className={`fxh-skels ${className}`} aria-busy="true">
       {Array.from({ length: n }).map((_, i) => (
-        <div key={i} className="foh-skel" style={{ height: h }} />
+        <div key={i} className="fxh-skel" style={{ height: h }} />
       ))}
     </div>
   );
@@ -306,20 +306,20 @@ function FeaturedMedia({ load, onRetry }: { load: Load<HomeMedia[]>; onRetry: ()
   };
 
   return (
-    <Card icon={PlayCircle} title={tx("featuredMedia")} action={<HeadLink to="/organizations/media">{tx("viewAllMedia")}</HeadLink>} className="foh-featured">
+    <Card icon={PlayCircle} title={tx("featuredMedia")} action={<HeadLink to="/organizations/media">{tx("viewAllMedia")}</HeadLink>} className="fxh-featured">
       {load.state === "loading" ? (
-        <Skeletons n={3} h={190} className="foh-skels--row" />
+        <Skeletons n={3} h={190} className="fxh-skels--row" />
       ) : load.state === "error" ? (
         <SectionError onRetry={onRetry} />
       ) : load.data.length === 0 ? (
         <Empty>{tx("noFeatured")}</Empty>
       ) : (
-        <div className="foh-carousel">
-          <button type="button" className="foh-carousel__nav foh-carousel__nav--prev" aria-label={tx("previous")} disabled={edges.start} onClick={() => go(-1)}>
+        <div className="fxh-carousel">
+          <button type="button" className="fxh-carousel__nav fxh-carousel__nav--prev" aria-label={tx("previous")} disabled={edges.start} onClick={() => go(-1)}>
             <ChevronLeft aria-hidden="true" />
           </button>
           <div
-            className="foh-carousel__track"
+            className="fxh-carousel__track"
             ref={track}
             onScroll={measure}
             tabIndex={0}
@@ -332,16 +332,16 @@ function FeaturedMedia({ load, onRetry }: { load: Load<HomeMedia[]>; onRetry: ()
             }}
           >
             {load.data.map((m) => (
-              <div className="foh-carousel__slide" key={m.id}>
+              <div className="fxh-carousel__slide" key={m.id}>
                 <MediaCard m={m} compact />
               </div>
             ))}
           </div>
-          <button type="button" className="foh-carousel__nav foh-carousel__nav--next" aria-label={tx("next")} disabled={edges.end} onClick={() => go(1)}>
+          <button type="button" className="fxh-carousel__nav fxh-carousel__nav--next" aria-label={tx("next")} disabled={edges.end} onClick={() => go(1)}>
             <ChevronRight aria-hidden="true" />
           </button>
           {edges.pages > 1 && (
-            <div className="foh-dots" aria-hidden="true">
+            <div className="fxh-dots" aria-hidden="true">
               {Array.from({ length: edges.pages }).map((_, i) => (
                 <span key={i} className={i === edges.page ? "is-on" : ""} />
               ))}
@@ -383,7 +383,7 @@ function NewsCard({ load, onRetry }: { load: Load<HomeNews[]>; onRetry: () => vo
   };
 
   return (
-    <Card icon={Newspaper} title={tx("latestNews")} action={<HeadLink to="/news">{tx("viewAllNews")}</HeadLink>} className="foh-news">
+    <Card icon={Newspaper} title={tx("latestNews")} action={<HeadLink to="/news">{tx("viewAllNews")}</HeadLink>} className="fxh-news">
       {load.state === "loading" ? (
         <Skeletons n={1} h={190} />
       ) : load.state === "error" ? (
@@ -392,16 +392,16 @@ function NewsCard({ load, onRetry }: { load: Load<HomeNews[]>; onRetry: () => vo
         <Empty>{tx("noNews")}</Empty>
       ) : (
         <>
-          <article className="foh-news__lead">
-            <Link to={a.url} className="foh-news__img" aria-hidden="true" tabIndex={-1}>
+          <article className="fxh-news__lead">
+            <Link to={a.url} className="fxh-news__img" aria-hidden="true" tabIndex={-1}>
               {a.imageUrl ? <img src={a.imageUrl} alt="" loading="lazy" decoding="async" /> : <Newspaper />}
             </Link>
-            <div className="foh-news__body">
-              {a.category && <span className="foh-tag">{a.category.replace(/_/g, " ")}</span>}
+            <div className="fxh-news__body">
+              {a.category && <span className="fxh-tag">{a.category.replace(/_/g, " ")}</span>}
               <h3>
                 <Link to={a.url}>{a.headline}</Link>
               </h3>
-              <p className="foh-news__meta">
+              <p className="fxh-news__meta">
                 <span>{a.outlet.name}</span>
                 {a.publishedAt && <span>· {fmt(a.publishedAt)}</span>}
                 {a.views > 0 && (
@@ -410,23 +410,23 @@ function NewsCard({ load, onRetry }: { load: Load<HomeNews[]>; onRetry: () => vo
                   </span>
                 )}
               </p>
-              <div className="foh-news__actions">
-                <Link to={a.url} className="foh-btn foh-btn--outline foh-btn--sm">
+              <div className="fxh-news__actions">
+                <Link to={a.url} className="fxh-btn fxh-btn--outline fxh-btn--sm">
                   {tx("readArticle")} <ArrowRight aria-hidden="true" />
                 </Link>
-                <button type="button" className="foh-icon-btn" aria-pressed={Boolean(saved[a.id])} aria-label={saved[a.id] ? tx("saved") : tx("save")} onClick={() => save(a)}>
+                <button type="button" className="fxh-icon-btn" aria-pressed={Boolean(saved[a.id])} aria-label={saved[a.id] ? tx("saved") : tx("save")} onClick={() => save(a)}>
                   {saved[a.id] ? <BookmarkCheck aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
                 </button>
                 <button
                   type="button"
-                  className="foh-icon-btn"
+                  className="fxh-icon-btn"
                   aria-label={tx("share")}
                   onClick={async () => (await shareLink(a.url, a.headline)) === "copied" && setFlash(tx("linkCopied"))}
                 >
                   <Share2 aria-hidden="true" />
                 </button>
                 {flash && (
-                  <span className="foh-flash" role="status">
+                  <span className="fxh-flash" role="status">
                     {flash}
                   </span>
                 )}
@@ -434,11 +434,11 @@ function NewsCard({ load, onRetry }: { load: Load<HomeNews[]>; onRetry: () => vo
             </div>
           </article>
           {items.length > 1 && (
-            <ul className="foh-news__more" aria-label={tx("moreStories")}>
+            <ul className="fxh-news__more" aria-label={tx("moreStories")}>
               {items.map((n, i) =>
                 i === idx ? null : (
                   <li key={n.id}>
-                    <button type="button" onClick={() => setIdx(i)} className="foh-news__pick">
+                    <button type="button" onClick={() => setIdx(i)} className="fxh-news__pick">
                       <span>{n.headline}</span>
                       <small>
                         {n.outlet.name}
@@ -464,20 +464,20 @@ function OrgCard({ o, onFollow }: { o: HomeOrg; onFollow: (o: HomeOrg) => void }
   const { tx } = useOrgHomeText();
   const cat = categoryInfo(o.type);
   return (
-    <article className="foh-org">
-      <OrgLogoBox name={o.name} url={o.logoUrl || null} icon={cat.icon} className="foh-org__logo" />
+    <article className="fxh-org">
+      <OrgLogoBox name={o.name} url={o.logoUrl || null} icon={cat.icon} className="fxh-org__logo" />
       <h3 title={o.name}>{o.name}</h3>
-      <small className="foh-org__type">{typeLabel(o.type) || cat.label}</small>
+      <small className="fxh-org__type">{typeLabel(o.type) || cat.label}</small>
       {o.location && (o.location.city || o.location.country) && (
-        <small className="foh-org__loc">
+        <small className="fxh-org__loc">
           <MapPin aria-hidden="true" /> {[o.location.city, o.location.country].filter(Boolean).join(", ")}
         </small>
       )}
-      <div className="foh-org__btns">
-        <Link to={orgUrl(o.id)} className="foh-btn foh-btn--outline foh-btn--xs">
+      <div className="fxh-org__btns">
+        <Link to={orgUrl(o.id)} className="fxh-btn fxh-btn--outline fxh-btn--xs">
           {tx("view")}
         </Link>
-        <button type="button" className={"foh-btn foh-btn--xs " + (o.following ? "foh-btn--soft" : "foh-btn--outline")} aria-pressed={o.following} onClick={() => onFollow(o)}>
+        <button type="button" className={"fxh-btn fxh-btn--xs " + (o.following ? "fxh-btn--soft" : "fxh-btn--outline")} aria-pressed={o.following} onClick={() => onFollow(o)}>
           {o.following ? tx("following") : tx("follow")}
         </button>
       </div>
@@ -537,25 +537,25 @@ function FindPeople({ load, onRetry }: { load: Load<OrgDirectory>; onRetry: () =
       title={tx("findPeople")}
       sub={tx("findPeopleSub")}
       action={<HeadLink to={q.trim() ? `/organizations/discover?search=${encodeURIComponent(q.trim())}` : "/organizations/discover"}>{tx("browseAll")}</HeadLink>}
-      className="foh-people"
+      className="fxh-people"
     >
-      <label className="foh-search">
+      <label className="fxh-search">
         <Search aria-hidden="true" />
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx("searchOrgs")} aria-label={tx("searchOrgs")} maxLength={80} />
       </label>
       {msg && (
-        <p className="foh-flash" role="status">
+        <p className="fxh-flash" role="status">
           {msg}
         </p>
       )}
       {result.state === "loading" ? (
-        <Skeletons n={5} h={150} className="foh-orgs" />
+        <Skeletons n={5} h={150} className="fxh-orgs" />
       ) : result.state === "error" ? (
         <SectionError onRetry={onRetry} />
       ) : result.data.items.length === 0 ? (
         <Empty>{tx("noOrgs")}</Empty>
       ) : (
-        <div className="foh-orgs">
+        <div className="fxh-orgs">
           {result.data.items.slice(0, 5).map((o) => (
             <OrgCard key={o.id} o={o} onFollow={follow} />
           ))}
@@ -582,7 +582,7 @@ function eventWhen(e: HomeEvent, locale: string): string {
 function Events({ load, onRetry }: { load: Load<HomeEvent[]>; onRetry: () => void }): React.JSX.Element {
   const { tx, locale } = useOrgHomeText();
   return (
-    <Card icon={CalendarDays} title={tx("upcomingEvents")} action={<HeadLink to="/events">{tx("viewCalendar")}</HeadLink>} className="foh-events">
+    <Card icon={CalendarDays} title={tx("upcomingEvents")} action={<HeadLink to="/events">{tx("viewCalendar")}</HeadLink>} className="fxh-events">
       {load.state === "loading" ? (
         <Skeletons n={3} h={64} />
       ) : load.state === "error" ? (
@@ -590,33 +590,33 @@ function Events({ load, onRetry }: { load: Load<HomeEvent[]>; onRetry: () => voi
       ) : load.data.length === 0 ? (
         <Empty>{tx("noEvents")}</Empty>
       ) : (
-        <ul className="foh-evlist">
+        <ul className="fxh-evlist">
           {load.data.map((e) => (
-            <li key={e.id} className="foh-ev">
-              <Link to={`/events/${encodeURIComponent(e.id)}`} className="foh-ev__img" tabIndex={-1} aria-hidden="true">
+            <li key={e.id} className="fxh-ev">
+              <Link to={`/events/${encodeURIComponent(e.id)}`} className="fxh-ev__img" tabIndex={-1} aria-hidden="true">
                 {e.coverImageUrl ? <img src={assetUrl(e.coverImageUrl) ?? ""} alt="" loading="lazy" decoding="async" /> : <CalendarDays />}
               </Link>
-              <div className="foh-ev__body">
-                <Link to={`/events/${encodeURIComponent(e.id)}`} className="foh-ev__title">
+              <div className="fxh-ev__body">
+                <Link to={`/events/${encodeURIComponent(e.id)}`} className="fxh-ev__title">
                   {e.title}
                 </Link>
                 <small>
                   {[e.organization?.name, e.category].filter(Boolean).join(" · ")}
                   {e.registration && ` · ${e.registration === "paid" ? tx("paid") : tx("free")}`}
                 </small>
-                <small className="foh-ev__when">
+                <small className="fxh-ev__when">
                   <CalendarDays aria-hidden="true" /> {eventWhen(e, locale)}
                 </small>
-                <small className="foh-ev__where">
+                <small className="fxh-ev__where">
                   {e.isOnline ? <Video aria-hidden="true" /> : <MapPin aria-hidden="true" />} {e.isOnline ? tx("online") : e.location}
                 </small>
               </div>
               {e.registration ? (
-                <Link to={`/events/${encodeURIComponent(e.id)}/register`} className="foh-btn foh-btn--primary foh-btn--sm">
+                <Link to={`/events/${encodeURIComponent(e.id)}/register`} className="fxh-btn fxh-btn--primary fxh-btn--sm">
                   {tx("register")}
                 </Link>
               ) : (
-                <Link to={`/events/${encodeURIComponent(e.id)}`} className="foh-btn foh-btn--outline foh-btn--sm">
+                <Link to={`/events/${encodeURIComponent(e.id)}`} className="fxh-btn fxh-btn--outline fxh-btn--sm">
                   {tx("viewEvent")}
                 </Link>
               )}
@@ -668,40 +668,40 @@ function CommunityMedia({ first, onShare }: { first: Load<MediaPage>; onShare: (
       title={tx("communityMedia")}
       sub={tx("communityMediaSub")}
       action={
-        <button type="button" className="foh-btn foh-btn--primary foh-btn--sm" onClick={onShare}>
+        <button type="button" className="fxh-btn fxh-btn--primary fxh-btn--sm" onClick={onShare}>
           + {tx("shareMedia")}
         </button>
       }
-      className="foh-community"
+      className="fxh-community"
     >
-      <div className="foh-filters">
-        <div className="foh-tabs" role="tablist" aria-label={tx("communityMedia")}>
+      <div className="fxh-filters">
+        <div className="fxh-tabs" role="tablist" aria-label={tx("communityMedia")}>
           {MEDIA_TABS.map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? "is-on" : ""} onClick={() => setTab(t.id)}>
               {tx(t.key)}
             </button>
           ))}
         </div>
-        <label className="foh-search foh-search--sm">
+        <label className="fxh-search fxh-search--sm">
           <Search aria-hidden="true" />
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx("searchMedia")} aria-label={tx("searchMedia")} maxLength={80} />
         </label>
       </div>
       {load.state === "loading" ? (
-        <Skeletons n={4} h={210} className="foh-mgrid" />
+        <Skeletons n={4} h={210} className="fxh-mgrid" />
       ) : load.state === "error" ? (
         <SectionError onRetry={() => setNonce((n) => n + 1)} />
       ) : load.data.items.length === 0 ? (
         <Empty>{tx("noMedia")}</Empty>
       ) : (
-        <div className="foh-mgrid">
+        <div className="fxh-mgrid">
           {load.data.items.slice(0, 4).map((m) => (
             <MediaCard key={m.id} m={m} />
           ))}
         </div>
       )}
-      <div className="foh-center">
-        <Link to={all} className="foh-btn foh-btn--outline foh-btn--sm">
+      <div className="fxh-center">
+        <Link to={all} className="fxh-btn fxh-btn--outline fxh-btn--sm">
           {tx("exploreAll")} <ArrowRight aria-hidden="true" />
         </Link>
       </div>
@@ -717,14 +717,14 @@ function LiveNow({ items }: { items: HomeLive[] }): React.JSX.Element {
   const { tx } = useOrgHomeText();
   const [first, ...rest] = items;
   return (
-    <Card icon={Radio} title={tx("liveNow")} className="foh-live" id="live-now">
-      <Link to={first.url} className="foh-live__main">
-        <span className="foh-live__img">
+    <Card icon={Radio} title={tx("liveNow")} className="fxh-live" id="live-now">
+      <Link to={first.url} className="fxh-live__main">
+        <span className="fxh-live__img">
           {first.thumbnailUrl ? <img src={assetUrl(first.thumbnailUrl) ?? ""} alt="" loading="lazy" decoding="async" /> : <Radio aria-hidden="true" />}
-          <span className="foh-live__badge">● LIVE</span>
+          <span className="fxh-live__badge">● LIVE</span>
           {first.viewers !== null && (
-            <span className="foh-live__viewers">
-              <Eye aria-hidden="true" /> {first.viewers.toLocaleString()} <span className="foh-sr">{tx("watching")}</span>
+            <span className="fxh-live__viewers">
+              <Eye aria-hidden="true" /> {first.viewers.toLocaleString()} <span className="fxh-sr">{tx("watching")}</span>
             </span>
           )}
         </span>
@@ -732,13 +732,13 @@ function LiveNow({ items }: { items: HomeLive[] }): React.JSX.Element {
         {first.organization && <small>{first.organization.name}</small>}
       </Link>
       {rest.map((l) => (
-        <Link key={l.id} to={l.url} className="foh-live__row">
-          <span className="foh-live__dot" aria-hidden="true" />
+        <Link key={l.id} to={l.url} className="fxh-live__row">
+          <span className="fxh-live__dot" aria-hidden="true" />
           <span>
             <strong>{l.title}</strong>
             {l.organization && <small>{l.organization.name}</small>}
           </span>
-          <span className="foh-live__watch">{tx("watchLive")}</span>
+          <span className="fxh-live__watch">{tx("watchLive")}</span>
         </Link>
       ))}
     </Card>
@@ -808,17 +808,17 @@ export default function OrganizationsHomePage(): React.JSX.Element {
   const lang = (["en", "fr", "ht", "es"].includes(language) ? language : "en") as "en" | "fr" | "ht" | "es";
 
   return (
-    <div className="fo fol foh">
+    <div className="fo fol fxh">
       <OrgPublicHeader />
 
       {!online && (
-        <div className="foh-offline" role="status">
+        <div className="fxh-offline" role="status">
           <WifiOff aria-hidden="true" /> {tx("offline")}
         </div>
       )}
 
       {/* ------------------------------------------------ original banner */}
-      <section className="fol-hero foh-hero" aria-labelledby="fol-hero-title">
+      <section className="fol-hero fxh-hero" aria-labelledby="fol-hero-title">
         <div className="fol-hero__canvas">
           <div className="fol-hero__text">
             <h1 id="fol-hero-title" className="fol-hero__logo">
@@ -858,19 +858,19 @@ export default function OrganizationsHomePage(): React.JSX.Element {
         </div>
       </section>
 
-      <main className="foh-main">
+      <main className="fxh-main">
         {/* ------------------------------------ featured media + news */}
-        <div className="foh-wrap foh-row foh-row--60-40 foh-row--lift">
+        <div className="fxh-wrap fxh-row fxh-row--60-40 fxh-row--lift">
           <FeaturedMedia load={featured} onRetry={retry} />
           <NewsCard load={news} onRetry={retry} />
         </div>
 
         {/* ------------------------------------------------ categories */}
-        <nav className="foh-wrap" aria-label={tx("categories")}>
-          <ul className="foh-cats">
+        <nav className="fxh-wrap" aria-label={tx("categories")}>
+          <ul className="fxh-cats">
             {PLATFORM_CATEGORIES.map((c) => (
               <li key={c.id}>
-                <Link to={discoverLink(c.id)} className="foh-cat">
+                <Link to={discoverLink(c.id)} className="fxh-cat">
                   <c.icon aria-hidden="true" strokeWidth={1.7} />
                   <span>
                     <TwoLines text={cat(c.id)} />
@@ -882,32 +882,32 @@ export default function OrganizationsHomePage(): React.JSX.Element {
         </nav>
 
         {/* ---------------------------------------- people + events */}
-        <div className="foh-wrap foh-row foh-row--66-34">
+        <div className="fxh-wrap fxh-row fxh-row--66-34">
           <FindPeople load={orgs} onRetry={retry} />
           <Events load={events} onRetry={retry} />
         </div>
 
         {/* ---------------------------------------- media + live now */}
-        <div className={"foh-wrap foh-row" + (live.length ? " foh-row--66-34" : "")}>
+        <div className={"fxh-wrap fxh-row" + (live.length ? " fxh-row--66-34" : "")}>
           <CommunityMedia first={media} onShare={() => setSharing(true)} />
           {live.length > 0 && <LiveNow items={live} />}
         </div>
 
         {/* ------------------------------------------- announcements */}
-        <div className="foh-wrap">
-          <Card icon={Megaphone} title={tx("announcements")} sub={tx("announcementsSub")} className="foh-ann" id="announcements">
+        <div className="fxh-wrap">
+          <Card icon={Megaphone} title={tx("announcements")} sub={tx("announcementsSub")} className="fxh-ann" id="announcements">
             {ann.state === "loading" ? (
-              <Skeletons n={2} h={64} className="foh-annlist" />
+              <Skeletons n={2} h={64} className="fxh-annlist" />
             ) : ann.state === "error" ? (
               <SectionError onRetry={retry} />
             ) : ann.data.length === 0 ? (
               <Empty>{tx("noAnnouncements")}</Empty>
             ) : (
-              <ul className="foh-annlist">
+              <ul className="fxh-annlist">
                 {ann.data.map((a) => (
                   <li key={a.id}>
-                    <Link to={a.url} className="foh-annitem">
-                      <OrgLogoBox name={a.organization?.name} url={a.organization?.logoUrl || null} icon={Megaphone} className="foh-annitem__icon" />
+                    <Link to={a.url} className="fxh-annitem">
+                      <OrgLogoBox name={a.organization?.name} url={a.organization?.logoUrl || null} icon={Megaphone} className="fxh-annitem__icon" />
                       <span>
                         <strong>{a.title}</strong>
                         <small>
@@ -916,7 +916,7 @@ export default function OrganizationsHomePage(): React.JSX.Element {
                         </small>
                         {a.preview && <em>{a.preview}</em>}
                       </span>
-                      <span className="foh-annitem__more">{tx("viewDetails")}</span>
+                      <span className="fxh-annitem__more">{tx("viewDetails")}</span>
                     </Link>
                   </li>
                 ))}
@@ -926,21 +926,21 @@ export default function OrganizationsHomePage(): React.JSX.Element {
         </div>
 
         {/* ----------------------------- everything your organization needs */}
-        <section className="foh-wrap" aria-labelledby="foh-needs">
-          <div className="foh-needs">
-            <header className="foh-needs__head">
-              <ClipboardList className="foh-needs__icon" aria-hidden="true" />
+        <section className="fxh-wrap" aria-labelledby="fxh-needs">
+          <div className="fxh-needs">
+            <header className="fxh-needs__head">
+              <ClipboardList className="fxh-needs__icon" aria-hidden="true" />
               <div>
-                <h2 id="foh-needs">{tx("everything")}</h2>
+                <h2 id="fxh-needs">{tx("everything")}</h2>
                 <p>{tx("everythingSub")}</p>
               </div>
-              <Link to="/organizations/new" className="foh-btn foh-btn--gold">
+              <Link to="/organizations/new" className="fxh-btn fxh-btn--gold">
                 {tx("createYourOrg")} <ArrowRight aria-hidden="true" />
               </Link>
             </header>
-            <ul className="foh-needs__grid">
+            <ul className="fxh-needs__grid">
               {TOOLS.map((t) => (
-                <li key={t.key} className="foh-tool">
+                <li key={t.key} className="fxh-tool">
                   <t.icon aria-hidden="true" />
                   <span>{t.label[lang]}</span>
                 </li>
@@ -950,27 +950,32 @@ export default function OrganizationsHomePage(): React.JSX.Element {
         </section>
 
         {/* ------------------------------- public presence + why fockis */}
-        <div className="foh-wrap">
-          <div className="foh-presence">
-            <div className="foh-presence__text">
+        <div className="fxh-wrap">
+          <div className="fxh-presence">
+            <div className="fxh-presence__text">
               <h2>{tx("presence")}</h2>
               <p>{tx("presenceText")}</p>
-              <Link to="/organizations/discover" className="foh-btn foh-btn--primary foh-btn--sm">
-                {tx("explorePublic")} <ArrowRight aria-hidden="true" />
-              </Link>
+              <div className="fxh-presence__btns">
+                <Link to="/organizations/discover" className="fxh-btn fxh-btn--primary fxh-btn--sm">
+                  {tx("explorePublic")} <ArrowRight aria-hidden="true" />
+                </Link>
+                <Link to="/organizations/showcase" className="fxh-btn fxh-btn--outline fxh-btn--sm">
+                  {tx("seeModels")}
+                </Link>
+              </div>
             </div>
-            <div className="foh-browser" aria-hidden="true">
-              <div className="foh-browser__bar">
+            <div className="fxh-browser" aria-hidden="true">
+              <div className="fxh-browser__bar">
                 <FockisFMark size={14} />
                 <b>Your Organization</b>
                 <span>yourname.fockis.com</span>
               </div>
-              <div className="foh-browser__hero">
+              <div className="fxh-browser__hero">
                 <strong>Welcome to Your Organization</strong>
                 <small>Your mission, in one line.</small>
                 <i>Join</i>
               </div>
-              <div className="foh-browser__tiles">
+              <div className="fxh-browser__tiles">
                 <span>
                   <CalendarDays /> Events
                 </span>
@@ -985,7 +990,7 @@ export default function OrganizationsHomePage(): React.JSX.Element {
                 </span>
               </div>
             </div>
-            <div className="foh-why">
+            <div className="fxh-why">
               <h2>{tx("whyFockis")}</h2>
               <ul>
                 {WHY[lang].map((w) => (
@@ -999,29 +1004,29 @@ export default function OrganizationsHomePage(): React.JSX.Element {
         </div>
 
         {/* --------------------------------------------------- support */}
-        <section className="foh-wrap" aria-labelledby="foh-help">
-          <div className="foh-help">
-            <div className="foh-help__text">
-              <LifeBuoy className="foh-help__icon" aria-hidden="true" />
+        <section className="fxh-wrap" aria-labelledby="fxh-help">
+          <div className="fxh-help">
+            <div className="fxh-help__text">
+              <LifeBuoy className="fxh-help__icon" aria-hidden="true" />
               <div>
-                <h2 id="foh-help">{tx("helpTitle")}</h2>
+                <h2 id="fxh-help">{tx("helpTitle")}</h2>
                 <p>
                   {tx("helpSub")}
                   {support?.enabled && support.label && (
-                    <span className={`foh-support foh-support--${support.state}`}>
+                    <span className={`fxh-support fxh-support--${support.state}`}>
                       <BadgeCheck aria-hidden="true" /> {support.label}
                     </span>
                   )}
                 </p>
               </div>
             </div>
-            <Link to="/support/help-center" className="foh-helpbtn">
+            <Link to="/support/help-center" className="fxh-helpbtn">
               <HelpCircle aria-hidden="true" /> {tx("helpCenter")}
             </Link>
-            <Link to="/support/request-service" className="foh-helpbtn">
+            <Link to="/support/request-service" className="fxh-helpbtn">
               <FileText aria-hidden="true" /> {tx("requestService")}
             </Link>
-            <Link to="/support/contact" className="foh-helpbtn">
+            <Link to="/support/contact" className="fxh-helpbtn">
               <Headphones aria-hidden="true" /> {tx("contactSupport")}
             </Link>
           </div>

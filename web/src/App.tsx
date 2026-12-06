@@ -85,6 +85,14 @@ import OrganizationAttendanceHubPage from "./features/organizations/pages/Organi
 import OrganizationCommunicationPage from "./features/organizations/pages/OrganizationCommunicationPage";
 import OrganizationMediaLibrary from "./features/organizations/pages/OrganizationMediaLibrary";
 import { OrganizationMediaDetailPage, OrganizationsMediaPage } from "./features/organizations/home/OrganizationsMediaPages";
+// Showcase & Demo Center: loaded only when opened (each demo is fictional sample content).
+const ShowcaseLanding = React.lazy(() => import("./features/organizations/showcase/ShowcasePage").then((m) => ({ default: m.ShowcasePage })));
+const ShowcaseDetails = React.lazy(() => import("./features/organizations/showcase/ShowcasePage").then((m) => ({ default: m.ShowcaseDetailsPage })));
+const ShowcaseDemo = React.lazy(() => import("./features/organizations/showcase/DemoCenter"));
+// Category system: records manager and Website & tools (non-faith categories).
+const CategoryItemsPage = React.lazy(() => import("./features/organizations/categories/CategoryAdminPages").then((m) => ({ default: m.CategoryItemsPage })));
+const CategoryWebsiteSettingsPage = React.lazy(() => import("./features/organizations/categories/CategoryAdminPages").then((m) => ({ default: m.CategoryWebsiteSettingsPage })));
+const showcaseFallback = <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#071d49", color: "#fff", fontWeight: 700 }}>Fockis Organizations…</div>;
 import OrganizationPlanVisitPage from "./features/organizations/pages/OrganizationPlanVisitPage";
 import OrganizationJoinPage from "./features/organizations/pages/OrganizationJoinPage";
 import OrganizationMyHistoryPage from "./features/organizations/pages/OrganizationMyHistoryPage";
@@ -1244,6 +1252,22 @@ function FockisApp(): React.JSX.Element {
         element={<OrganizationsPage />}
       />
 
+      {/* Showcase & Demo Center: 13 fictional website models, guided tour, demonstration requests. */}
+      <Route
+        path="/organizations/showcase"
+        element={<React.Suspense fallback={showcaseFallback}><ShowcaseLanding /></React.Suspense>}
+      />
+
+      <Route
+        path="/organizations/showcase/:slug"
+        element={<React.Suspense fallback={showcaseFallback}><ShowcaseDetails /></React.Suspense>}
+      />
+
+      <Route
+        path="/organizations/demo/:slug"
+        element={<React.Suspense fallback={showcaseFallback}><ShowcaseDemo /></React.Suspense>}
+      />
+
       {/* Community Media & Resources (public media distributed to Fockis Organizations). */}
       <Route
         path="/organizations/media"
@@ -1520,6 +1544,16 @@ function FockisApp(): React.JSX.Element {
       />
 
       {/* Requests & Inquiries (under Communication). Staff only, checked by the API. */}
+      {/* Category records (services, campaigns, matches…) and Website & tools. Admins only (checked by the API). */}
+      <Route
+        path="/organizations/:organizationId/admin/category/:kind"
+        element={<React.Suspense fallback={null}><CategoryItemsPage /></React.Suspense>}
+      />
+      <Route
+        path="/organizations/:organizationId/admin/website"
+        element={<React.Suspense fallback={null}><CategoryWebsiteSettingsPage /></React.Suspense>}
+      />
+
       <Route
         path="/organizations/:organizationId/admin/requests"
         element={<RequestsPage />}

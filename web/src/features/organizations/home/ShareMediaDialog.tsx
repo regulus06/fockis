@@ -40,41 +40,41 @@ export default function ShareMediaDialog({ onClose }: { onClose: () => void }): 
   }, [signedIn]);
 
   return (
-    <div className="foh-modal" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="foh-modal__box" role="dialog" aria-modal="true" aria-labelledby="foh-share-title" tabIndex={-1} ref={box}>
+    <div className="fxh-modal" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="fxh-modal__box" role="dialog" aria-modal="true" aria-labelledby="fxh-share-title" tabIndex={-1} ref={box}>
         <header>
-          <h2 id="foh-share-title">{tx("shareTitle")}</h2>
-          <button type="button" className="foh-icon-btn" aria-label={tx("close")} onClick={onClose}>
+          <h2 id="fxh-share-title">{tx("shareTitle")}</h2>
+          <button type="button" className="fxh-icon-btn" aria-label={tx("close")} onClick={onClose}>
             <X aria-hidden="true" />
           </button>
         </header>
         {!signedIn ? (
           <>
             <p>{tx("signInToShare")}</p>
-            <Link className="foh-btn foh-btn--primary" to={`/login?returnTo=${encodeURIComponent("/organizations/media?share=1")}`}>
+            <Link className="fxh-btn fxh-btn--primary" to={`/login?returnTo=${encodeURIComponent("/organizations/media?share=1")}`}>
               {tx("signIn")}
             </Link>
           </>
         ) : failed ? (
-          <p className="foh-muted">{tx("sectionError")}</p>
+          <p className="fxh-muted">{tx("sectionError")}</p>
         ) : orgs === null ? (
-          <div className="foh-skel" style={{ height: 120 }} aria-busy="true" />
+          <div className="fxh-skel" style={{ height: 120 }} aria-busy="true" />
         ) : orgs.length === 0 ? (
           <>
             <p>{tx("shareNone")}</p>
-            <Link className="foh-btn foh-btn--gold" to="/organizations/new">
+            <Link className="fxh-btn fxh-btn--gold" to="/organizations/new">
               {tx("createOrg")}
             </Link>
           </>
         ) : (
           <>
             <p>{tx("shareIntro")}</p>
-            <ul className="foh-modal__orgs">
+            <ul className="fxh-modal__orgs">
               {orgs.map((o) => (
                 <li key={o.id}>
-                  <OrgLogoBox name={o.name} url={o.logoUrl ?? null} icon={categoryInfo(o.organizationType).icon} className="foh-modal__logo" />
+                  <OrgLogoBox name={o.name} url={o.logoUrl ?? null} icon={categoryInfo(o.organizationType).icon} className="fxh-modal__logo" />
                   <span>{o.name}</span>
-                  <Link className="foh-btn foh-btn--primary foh-btn--sm" to={`/organizations/${encodeURIComponent(o.id)}/admin/media`}>
+                  <Link className="fxh-btn fxh-btn--primary fxh-btn--sm" to={`/organizations/${encodeURIComponent(o.id)}/admin/media`}>
                     {tx("openLibrary")}
                   </Link>
                 </li>
@@ -82,7 +82,7 @@ export default function ShareMediaDialog({ onClose }: { onClose: () => void }): 
             </ul>
           </>
         )}
-        <p className="foh-muted foh-modal__note">{tx("sharePersonalSoon")}</p>
+        <p className="fxh-muted fxh-modal__note">{tx("sharePersonalSoon")}</p>
       </div>
     </div>
   );

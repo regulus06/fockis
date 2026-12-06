@@ -15,6 +15,8 @@
  * -----------------------------------------------------------------------------
  */
 
+import { CategoryPortalPanel } from "../categories/CategoryPanels";
+import { orgCategory, orgFeatures } from "../categories/categoryConfig";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -207,7 +209,7 @@ export default function OrganizationMemberPortalPage(): React.JSX.Element {
   return (
     <OrgAppShell
       variant={org ? "member" : "platform"}
-      organization={org ? { id: org.id, name: org.name, organizationType: org.organizationType, logoUrl: org.logoUrl } : null}
+      organization={org ? { id: org.id, name: org.name, organizationType: org.organizationType, logoUrl: org.logoUrl, category: org.category, features: org.features } : null}
       organizations={active.map((r) => ({ id: r.org.id, name: r.org.name, organizationType: r.org.organizationType, logoUrl: r.org.logoUrl }))}
       onSelectOrganization={pick}
       viewer={m ? { name, avatarUrl: m.profile?.avatarUrl, memberId: m.id, isAdmin } : undefined}
@@ -252,6 +254,8 @@ export default function OrganizationMemberPortalPage(): React.JSX.Element {
           </section>
 
           <MemberLiveCard organizationId={org.id} />
+
+          {orgCategory(org) !== "faith" && <CategoryPortalPanel organizationId={org.id} category={orgCategory(org)} features={orgFeatures(org)} />}
 
           <div className="fo-stats">
             <StatCard icon={IdCard} value={<span className="fo-badge fo-badge--ok">{isOwner ? "Owner" : "Active"}</span>} label="My Membership" to={p("/my-badge")} />

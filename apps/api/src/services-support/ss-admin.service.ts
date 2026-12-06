@@ -16,6 +16,7 @@ import {
   CASE_KINDS,
   CONSULTATION_METHODS,
   CUSTOMER_TYPES,
+  DEMO_CONSULTATION_TYPE,
   FINAL_STATUSES,
   PRICING_MODES,
   PRIORITIES,
@@ -196,6 +197,7 @@ export class SsAdminService {
       lastActivityAt: c.lastActivityAt,
       followUpAt: c.followUpAt,
       startsAt: c.consultation?.startsAt ?? null,
+      demo: c.kind === "consultation" && c.consultation?.type === DEMO_CONSULTATION_TYPE,
       staffUnread: Boolean(c.staffUnread),
     };
   }
@@ -203,6 +205,11 @@ export class SsAdminService {
   private filter(q: Lean, me: string): Lean {
     const f: Lean = {};
     if ((CASE_KINDS as readonly string[]).includes(q?.kind)) f.kind = q.kind;
+    // Support & Requests → Demonstration Requests (from the Organizations Showcase).
+    if (q?.demo === "1" || q?.demo === "true") {
+      f.kind = "consultation";
+      f["consultation.type"] = DEMO_CONSULTATION_TYPE;
+    }
     if (q?.status === "open") f.status = { $nin: [...FINAL_STATUSES, "draft"] };
     else if (q?.status === "final") f.status = { $in: [...FINAL_STATUSES] };
     else if (typeof q?.status === "string" && /^[a-z_]{2,30}$/.test(q.status)) f.status = q.status;
@@ -237,7 +244,25 @@ export class SsAdminService {
     const dir = q?.dir === "asc" ? 1 : -1;
     const [rows, total] = await Promise.all([this.s.cases.find(f).sort({ [sortKey]: dir, _id: -1 }).skip((page - 1) * pageSize).limit(pageSize).lean().exec(), this.s.cases.countDocuments(f)]);
     const names = await this.s.names((rows as Lean[]).map((c) => c.assignedTo));
-    return { page, pageSize, total: Number(total), items: (rows as Lean[]).map((c) => this.row(c, names)), staff: await this.staff() };
+    const demoCounts = q?.demo === "1" || q?.demo === "true" ? await this.demoCounts() : undefined;
+    return { page, pageSize, total: Number(total), items: (rows as Lean[]).map((c) => this.row(c, names)), staff: await this.staff(), ...(demoCounts ? { demoCounts } : {}) };
+  }
+
+  /** Totals for the Demonstration Requests page (all time, every status). */
+  private async demoCounts() {
+    const base = { kind: "consultation", "consultation.type": DEMO_CONSULTATION_TYPE };
+    const n = async (extra: Lean) => Number(await this.s.cases.countDocuments({ ...base, ...extra }));
+    const now = new Date();
+    const [total, requested, confirmed, upcoming, completed, cancelled, followUp] = await Promise.all([
+      n({ status: { $ne: "draft" } }),
+      n({ status: "requested" }),
+      n({ status: { $in: ["confirmed", "rescheduled"] } }),
+      n({ status: { $in: ["confirmed", "rescheduled"] }, "consultation.startsAt": { $gte: now } }),
+      n({ status: "completed" }),
+      n({ status: { $in: ["cancelled", "no_show"] } }),
+      n({ followUpAt: { $ne: null } }),
+    ]);
+    return { total, requested, confirmed, upcoming, completed, cancelled, followUp };
   }
 
   async staff() {

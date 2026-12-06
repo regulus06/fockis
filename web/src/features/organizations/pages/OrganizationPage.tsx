@@ -76,6 +76,8 @@ import { categoryInfo, termsFor, welcomesVisitors } from "../ui/orgTerminology";
 import { Alert, Avatar, EmptyState, OrgLogoBox, errorMessage, formatDate, useOrgFonts } from "../ui/orgUi";
 import FockisFMark from "../ui/FockisFMark";
 import ChurchWebsiteTemplate, { isChurchType } from "../website/ChurchWebsiteTemplate";
+import CategorySitePage from "../categories/CategorySitePage";
+import { orgCategory } from "../categories/categoryConfig";
 import { PublicOrganizationOpeningStatus, PublicScheduleProvider, ScheduleSection } from "../schedules/public/PublicScheduleParts";
 import { AutoVisitorButton } from "../connect/PublicVisitorButton";
 import "../ui/fockisOrgTheme.scss";
@@ -333,6 +335,11 @@ export default function OrganizationPage({
      features adapt to the kind of organization, see website/siteProfile.ts).
      The previous general page stays available with ?layout=classic. */
   const classic = new URLSearchParams(window.location.search).get("layout") === "classic";
+  /* Non-faith organizations get the website of their category (layout,
+     navigation and content from their category records and tools). */
+  if (!classic && orgCategory(org) !== "faith" && !isChurchType(org.organizationType)) {
+    return <CategorySitePage org={org} signedIn={signedIn} events={events} announcements={announcements} />;
+  }
   if (!classic || isChurchType(org.organizationType)) {
     return (
       <ChurchWebsiteTemplate

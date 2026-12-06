@@ -3,13 +3,16 @@
  * -----------------------------------------------------------------------------
  * /organizations/new — "Create an Organization", from the reference design.
  *
- *   Step 1  Details    name, category, searchable type, description, Fockis
- *                      domain with live availability (backend check)
+ *   Step 1  Details    the 13 categories, then the types of the chosen one,
+ *                      name, description, Fockis domain (live availability)
+ *   Step 2  About      the category's own required fields (industry, sport,
+ *                      mission, denomination… — category-config.data.ts)
  *   Step 2  Branding   logo and cover (upload or link), tagline, mission,
  *                      vision, website, contact e-mail and phone
  *   Step 3  Locations  optional: main location + any number of branches
- *   Step 4  Settings   who can join, discoverability, the tools this kind of
- *                      organization gets, review and create
+ *   Step 5  Tools      the category's tools (only relevant ones) and a preview
+ *                      of the category website with sample content
+ *   Step 6  Settings   who can join, discoverability, review and create
  *
  * Creation: POST /organizations (the backend validates everything again and
  * its unique index guarantees the domain), then logo and cover uploads and
@@ -46,13 +49,28 @@ import { ChurchAuthError, getAuthToken } from "../api/organizationApi";
 import { checkDomainAvailability, uploadOrganizationLogo } from "../api/dashboardApi";
 import type { CreateOrganizationInput, OrganizationType } from "../types/organization.types";
 import OrgAppShell from "../ui/OrgAppShell";
-import { PLATFORM_CATEGORIES, modulesFor, termsFor, typesForCategory, type PlatformCategory } from "../ui/orgTerminology";
+import { PLATFORM_CATEGORIES, termsFor, typesForCategory, type PlatformCategory } from "../ui/orgTerminology";
+import { categoryDef, defaultFeatures, missingRequired } from "../categories/categoryConfig";
+import CategoryFields from "../categories/CategoryFields";
+import CategoryWebsite, { type SiteActions } from "../categories/CategoryWebsite";
+import { sampleSite } from "../categories/demoContent";
 import { typeLabel } from "../ui/orgCategories";
 import { Alert, EmptyState, errorMessage } from "../ui/orgUi";
 import "../styles/CreateOrganizationWizard.scss";
 
-type Step = 0 | 1 | 2 | 3;
-const STEPS = ["Details", "Branding", "Locations", "Settings"] as const;
+type Step = 0 | 1 | 2 | 3 | 4 | 5;
+const STEPS = ["Details", "About", "Branding", "Locations", "Tools", "Settings"] as const;
+const LAST: Step = 5;
+
+/** The preview never sends anything. */
+const PREVIEW_ACTIONS: SiteActions = {
+  portalName: "Member Portal",
+  sendRequest: async () => null,
+  give: () => undefined,
+  openEvent: () => undefined,
+  openMedia: () => undefined,
+  openPortal: () => undefined,
+};
 const SUFFIXES = FOCKIS_DOMAIN_SUFFIX_OPTIONS.filter((s) => s !== ".fockis.edu");
 const PREFIX_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const MAX_LOGO = 5 * 1024 * 1024;
@@ -140,7 +158,12 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
   const [locations, setLocations] = useState<LocationDraft[]>([newLocation("Main location")]);
   const [mainKey, setMainKey] = useState<string>(() => "");
 
-  /* step 4 */
+  /* category details and tools */
+  const [profile, setProfile] = useState<Record<string, unknown>>({});
+  const [features, setFeatures] = useState<string[]>([]);
+  const [previewPage, setPreviewPage] = useState("home");
+
+  /* settings */
   const [requireApproval, setRequireApproval] = useState(true);
   const [isDiscoverable, setIsDiscoverable] = useState(true);
   const [confirmed, setConfirmed] = useState(false);
@@ -160,7 +183,15 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
     return q ? types.filter((t) => t.label.toLowerCase().includes(q)) : types;
   }, [types, typeQuery]);
   const terms = termsFor(type || null);
-  const modules = modulesFor(type || null);
+  const def = category ? categoryDef(category) : null;
+  function chooseCategory(c: PlatformCategory) {
+    setCategory(c);
+    setType("");
+    setTypeQuery("");
+    setProfile({});
+    setFeatures(c ? defaultFeatures(c) : []);
+    setPreviewPage("home");
+  }
   const categoryInfo = PLATFORM_CATEGORIES.find((c) => c.id === category);
   const CategoryIcon = categoryInfo?.icon ?? Building2;
 
@@ -225,14 +256,18 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
       if (domainState.status === "taken") return "That Fockis domain is already taken. Try another one.";
       if (domainState.status === "checking") return "Still checking the domain — one moment.";
     }
-    if (s === 1) {
+    if (s === 1 && category) {
+      const missing = missingRequired(categoryDef(category).profile, profile);
+      if (missing.length) return `Fill in: ${missing.map((f) => f.label).join(", ")}.`;
+    }
+    if (s === 2) {
       if (logoUrl.trim() && !isHttpUrl(logoUrl)) return "The logo link is not a valid web address.";
       if (coverUrl.trim() && !isHttpUrl(coverUrl)) return "The cover link is not a valid web address.";
       if (website.trim() && !isHttpUrl(website)) return "The website is not a valid web address.";
       if (email.trim() && !EMAIL.test(email.trim())) return "The contact e-mail is not valid.";
       if (tagline.length > 160) return "Keep the tagline under 160 characters.";
     }
-    if (s === 2 && hasLocations) {
+    if (s === 3 && hasLocations) {
       const filled = locations.filter((l) => l.name.trim() || l.line1.trim() || l.city.trim() || l.country.trim());
       if (filled.length === 0) return "Add your main location, or choose “No physical location”.";
       for (const l of filled) {
@@ -240,7 +275,7 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
         if (!l.line1.trim() || !l.city.trim() || !l.country.trim()) return `Add the street, city and country for “${l.name || "this location"}”.`;
       }
     }
-    if (s === 3 && !confirmed) return "Please confirm the information is correct.";
+    if (s === 5 && !confirmed) return "Please confirm the information is correct.";
     return null;
   }
 
@@ -248,7 +283,7 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
     const problem = validate(step);
     setError(problem);
     if (problem) return;
-    setStep((s) => Math.min(3, s + 1) as Step);
+    setStep((s) => Math.min(LAST, s + 1) as Step);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -281,8 +316,8 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (step < 3) return next();
-    for (const s of [0, 1, 2, 3] as Step[]) {
+    if (step < LAST) return next();
+    for (const s of [0, 1, 2, 3, 4, 5] as Step[]) {
       const problem = validate(s);
       if (problem) {
         setStep(s);
@@ -323,6 +358,9 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
       bannerUrl: !coverFile && coverUrl.trim() ? coverUrl.trim() : undefined,
       contact: { email: email.trim() || undefined, phone: phone.trim() || undefined },
       branches: branches.length ? branches : undefined,
+      category: category || undefined,
+      profile,
+      features,
     };
 
     setSaving(true);
@@ -421,36 +459,32 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
                 <input className="fo-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={150} placeholder="Springfield Community Church" autoFocus />
               </label>
 
-              <div className="fo-grid-2 fow__gap">
-                <label className="fo-field">
-                  <span>
-                    Organization category <span className="fo-field__req">*</span>
-                  </span>
-                  <select
-                    className="fo-select"
-                    value={category}
-                    onChange={(e) => {
-                      setCategory(e.target.value as PlatformCategory);
-                      setType("");
-                      setTypeQuery("");
-                    }}
-                  >
-                    <option value="">Choose a category</option>
-                    {PLATFORM_CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                  {categoryInfo && <small>{categoryInfo.description}</small>}
-                </label>
+              <fieldset className="fow__cats">
+                <legend>
+                  Organization category <span className="fo-field__req">*</span>
+                </legend>
+                <div className="fow__cat-grid" role="radiogroup" aria-label="Organization category">
+                  {PLATFORM_CATEGORIES.map((c) => {
+                    const Icon = c.icon;
+                    const on = category === c.id;
+                    return (
+                      <button key={c.id} type="button" role="radio" aria-checked={on} className={"fow__cat" + (on ? " is-on" : "")} onClick={() => chooseCategory(c.id)}>
+                        <Icon aria-hidden="true" />
+                        <strong>{c.label}</strong>
+                        <small>{c.description}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
 
-                <label className="fo-field">
+              {category && (
+                <label className="fo-field fow__gap">
                   <span>
-                    Organization type <span className="fo-field__req">*</span>
+                    {categoryInfo?.label} — organization type <span className="fo-field__req">*</span>
                   </span>
-                  <select className="fo-select" value={type} onChange={(e) => setType(e.target.value as OrganizationType)} disabled={!category}>
-                    <option value="">{category ? "Choose a type" : "Choose a category first"}</option>
+                  <select className="fo-select" value={type} onChange={(e) => setType(e.target.value as OrganizationType)}>
+                    <option value="">Choose a type</option>
                     {filteredTypes.map((t) => (
                       <option key={t.value} value={t.value}>
                         {t.label}
@@ -459,7 +493,7 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
                     {type && !filteredTypes.some((t) => t.value === type) && <option value={type}>{typeLabel(type)}</option>}
                   </select>
                 </label>
-              </div>
+              )}
 
               {category && types.length > 6 && (
                 <label className="fo-field fow__gap">
@@ -529,7 +563,7 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
           )}
 
           {/* ======================================================= 2 */}
-          {step === 1 && (
+          {step === 2 && (
             <section aria-labelledby="fow-s2">
               <div className="fow__section-head">
                 <h2 id="fow-s2">Branding</h2>
@@ -631,7 +665,7 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
           )}
 
           {/* ======================================================= 3 */}
-          {step === 2 && (
+          {step === 3 && (
             <section aria-labelledby="fow-s3">
               <div className="fow__section-head">
                 <h2 id="fow-s3">Locations &amp; Branches</h2>
@@ -732,8 +766,64 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
             </section>
           )}
 
+          {/* ================================================== About */}
+          {step === 1 && def && (
+            <section aria-labelledby="fow-sa">
+              <div className="fow__section-head">
+                <h2 id="fow-sa">About your {categoryInfo?.short.toLowerCase() ?? "organization"}</h2>
+                <span className="fow__badge" aria-hidden="true">
+                  <CategoryIcon />
+                </span>
+              </div>
+              <p className="fo-muted">These details are specific to {categoryInfo?.label}. Fields marked * are required; private fields are never shown on your website.</p>
+              <CategoryFields fields={def.profile} values={profile} onChange={setProfile} idPrefix="fow-p" />
+            </section>
+          )}
+
+          {/* ================================================== Tools */}
+          {step === 4 && def && (
+            <section aria-labelledby="fow-st">
+              <div className="fow__section-head">
+                <h2 id="fow-st">Tools &amp; website</h2>
+              </div>
+              <p className="fo-muted">Only the tools made for {categoryInfo?.label} are listed. You can change them later in Website &amp; tools.</p>
+              <div className="fow__tools">
+                {def.features.map((f) => {
+                  const on = features.includes(f.key);
+                  return (
+                    <label key={f.key} className={"fow__tool" + (on ? " is-on" : "")}>
+                      <input type="checkbox" checked={on} onChange={() => setFeatures((list) => (on ? list.filter((k) => k !== f.key) : [...list, f.key]))} />
+                      <span>
+                        <strong>{f.label}</strong>
+                        <small>{f.source === "kind" ? "Records you manage and publish on your website" : "Uses the Fockis module of the same name"}</small>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="fow__preview">
+                <div className="fow__preview-head">
+                  <strong>Website preview</strong>
+                  <small>Sample content — your website starts with your own information only.</small>
+                </div>
+                {category === "faith" ? (
+                  <p className="fo-muted">Faith organizations use the Fockis church website: service times, ministries, sermons, giving, prayer requests and plan-a-visit.</p>
+                ) : (
+                  <div className="fow__preview-frame fkds-host">
+                    <CategoryWebsite
+                      data={sampleSite(category, { name, features, profile, heroImage: coverPreview && !coverFile?.type.startsWith("video/") ? coverPreview : null })}
+                      actions={PREVIEW_ACTIONS}
+                      page={previewPage}
+                      go={setPreviewPage}
+                    />
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
           {/* ======================================================= 4 */}
-          {step === 3 && (
+          {step === 5 && (
             <section aria-labelledby="fow-s4">
               <div className="fow__section-head">
                 <h2 id="fow-s4">Settings &amp; Confirmation</h2>
@@ -787,15 +877,15 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
                     </dd>
                   </div>
                 </dl>
-                {modules.length > 0 && (
+                {def && (
                   <div className="fow__modules">
-                    <strong>Tools for your kind of organization</strong>
+                    <strong>Tools for your {categoryInfo?.short.toLowerCase()}</strong>
                     <ul>
-                      {modules.map((m) => (
-                        <li key={m.id}>
-                          <span className={"fo-badge" + (m.available ? " fo-badge--ok" : " fo-badge--muted")}>{m.available ? "Included" : "Coming soon"}</span>
+                      {def.features.map((f) => (
+                        <li key={f.key}>
+                          <span className={"fo-badge" + (features.includes(f.key) ? " fo-badge--ok" : " fo-badge--muted")}>{features.includes(f.key) ? "On" : "Off"}</span>
                           <span>
-                            <b>{m.label}</b> — {m.description}
+                            <b>{f.label}</b>
                           </span>
                         </li>
                       ))}
@@ -821,7 +911,7 @@ export default function CreateOrganizationWizard(): React.JSX.Element {
                 <ArrowLeft aria-hidden="true" /> Back
               </button>
             )}
-            {step < 3 ? (
+            {step < LAST ? (
               <button type="submit" className="fo-btn fo-btn--primary">
                 Next: {STEPS[step + 1]} <ArrowRight aria-hidden="true" />
               </button>

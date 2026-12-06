@@ -81,7 +81,7 @@ export function useOrgAdmin(organizationId: string): OrgAdminState {
   );
 
   const shellOrg: ShellOrganization | null = org
-    ? { id: org.id, name: org.name, organizationType: org.organizationType, logoUrl: org.logoUrl }
+    ? { id: org.id, name: org.name, organizationType: org.organizationType, logoUrl: org.logoUrl, category: org.category, features: org.features }
     : organizationId
       ? { id: organizationId, name: "Loading…" }
       : null;

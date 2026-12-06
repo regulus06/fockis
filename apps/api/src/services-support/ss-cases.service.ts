@@ -20,6 +20,8 @@ import {
   CASE_KINDS,
   CONSULTATION_METHODS,
   CONTACT_METHODS,
+  DEMO_CATEGORIES,
+  DEMO_CONSULTATION_TYPE,
   CUSTOMER_TYPES,
   FINAL_STATUSES,
   INITIAL_STATUS,
@@ -247,10 +249,17 @@ export class SsCasesService {
       if (!staffDraft && doc.title.length < 4) throw new BadRequestException("Enter a short subject for the ticket.");
       if (!staffDraft && doc.description.length < 10) throw new BadRequestException("Describe the problem (at least a sentence).");
     } else if (kind === "consultation") {
-      doc.title = str(b?.title, 160) || "Consultation";
+      // "Request a Demonstration" (Organizations Showcase): an organization name and one of the 13 categories are required.
+      const demo = b?.consultationType === "organization_demo";
+      if (demo) {
+        if (!doc.entity.name) throw new BadRequestException("Enter the name of your organization.");
+        if (!(DEMO_CATEGORIES as readonly string[]).includes(doc.entity.category)) throw new BadRequestException("Choose your organization category.");
+        doc.entity.customerType = "organization";
+      }
+      doc.title = str(b?.title, 160) || (demo ? `Organization demonstration — ${doc.entity.name}`.slice(0, 160) : "Consultation");
       doc.description = str(b?.description, 5000);
       doc.consultation = {
-        type: str(b?.consultationType, 80) || "General",
+        type: demo ? DEMO_CONSULTATION_TYPE : str(b?.consultationType, 80) || "General",
         preferredDate: ymd(b?.preferredDate),
         preferredTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(b?.preferredTime ?? "")) ? b.preferredTime : "",
         timeZone: str(b?.timeZone, 60),

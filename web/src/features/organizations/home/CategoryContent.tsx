@@ -32,7 +32,7 @@ export default function CategoryContent({ category }: { category: string }): Rea
   }, [category]);
 
   if (failed) return null;
-  if (!data) return <div className="foh foh--embed"><div className="foh-skel" style={{ height: 140 }} aria-busy="true" /></div>;
+  if (!data) return <div className="fxh fxh--embed"><div className="fxh-skel" style={{ height: 140 }} aria-busy="true" /></div>;
 
   const media = data.media.ok ? data.media.data.items.slice(0, 4) : [];
   const news = data.news.ok ? data.news.data.slice(0, 4) : [];
@@ -42,23 +42,23 @@ export default function CategoryContent({ category }: { category: string }): Rea
   if (!media.length && !news.length && !events.length && !live.length && !ann.length) return null;
 
   return (
-    <section className="foh foh--embed" aria-label={`${tx("inCategory")}: ${cat(category)}`}>
-      <h2 className="foh-embed__title">
+    <section className="fxh fxh--embed" aria-label={`${tx("inCategory")}: ${cat(category)}`}>
+      <h2 className="fxh-embed__title">
         {tx("inCategory")}: {cat(category)}
       </h2>
-      <div className="foh-embed__grid">
+      <div className="fxh-embed__grid">
         {media.length > 0 && (
-          <div className="foh-card foh-embed__wide">
-            <header className="foh-card__head">
-              <PlayCircle className="foh-card__icon" aria-hidden="true" />
-              <div className="foh-card__titles">
+          <div className="fxh-card fxh-embed__wide">
+            <header className="fxh-card__head">
+              <PlayCircle className="fxh-card__icon" aria-hidden="true" />
+              <div className="fxh-card__titles">
                 <h2>{tx("communityMedia")}</h2>
               </div>
-              <Link className="foh-headlink" to={`/organizations/media?category=${encodeURIComponent(category)}`}>
+              <Link className="fxh-headlink" to={`/organizations/media?category=${encodeURIComponent(category)}`}>
                 {tx("exploreAll")}
               </Link>
             </header>
-            <div className="foh-mgrid">
+            <div className="fxh-mgrid">
               {media.map((m) => (
                 <MediaCard key={m.id} m={m} />
               ))}
@@ -66,14 +66,14 @@ export default function CategoryContent({ category }: { category: string }): Rea
           </div>
         )}
         {news.length > 0 && (
-          <div className="foh-card">
-            <header className="foh-card__head">
-              <Newspaper className="foh-card__icon" aria-hidden="true" />
-              <div className="foh-card__titles">
+          <div className="fxh-card">
+            <header className="fxh-card__head">
+              <Newspaper className="fxh-card__icon" aria-hidden="true" />
+              <div className="fxh-card__titles">
                 <h2>{tx("latestNews")}</h2>
               </div>
             </header>
-            <ul className="foh-embed__list">
+            <ul className="fxh-embed__list">
               {news.map((n) => (
                 <li key={n.id}>
                   <Link to={n.url}>
@@ -89,14 +89,14 @@ export default function CategoryContent({ category }: { category: string }): Rea
           </div>
         )}
         {events.length > 0 && (
-          <div className="foh-card">
-            <header className="foh-card__head">
-              <CalendarDays className="foh-card__icon" aria-hidden="true" />
-              <div className="foh-card__titles">
+          <div className="fxh-card">
+            <header className="fxh-card__head">
+              <CalendarDays className="fxh-card__icon" aria-hidden="true" />
+              <div className="fxh-card__titles">
                 <h2>{tx("upcomingEvents")}</h2>
               </div>
             </header>
-            <ul className="foh-embed__list">
+            <ul className="fxh-embed__list">
               {events.map((e) => (
                 <li key={e.id}>
                   <Link to={`/events/${encodeURIComponent(e.id)}`}>
@@ -112,14 +112,14 @@ export default function CategoryContent({ category }: { category: string }): Rea
           </div>
         )}
         {live.length > 0 && (
-          <div className="foh-card">
-            <header className="foh-card__head">
-              <Radio className="foh-card__icon" aria-hidden="true" />
-              <div className="foh-card__titles">
+          <div className="fxh-card">
+            <header className="fxh-card__head">
+              <Radio className="fxh-card__icon" aria-hidden="true" />
+              <div className="fxh-card__titles">
                 <h2>{tx("liveNow")}</h2>
               </div>
             </header>
-            <ul className="foh-embed__list">
+            <ul className="fxh-embed__list">
               {live.map((l) => (
                 <li key={l.id}>
                   <Link to={l.url}>
@@ -133,14 +133,14 @@ export default function CategoryContent({ category }: { category: string }): Rea
           </div>
         )}
         {ann.length > 0 && (
-          <div className="foh-card">
-            <header className="foh-card__head">
-              <Megaphone className="foh-card__icon" aria-hidden="true" />
-              <div className="foh-card__titles">
+          <div className="fxh-card">
+            <header className="fxh-card__head">
+              <Megaphone className="fxh-card__icon" aria-hidden="true" />
+              <div className="fxh-card__titles">
                 <h2>{tx("announcements")}</h2>
               </div>
             </header>
-            <ul className="foh-embed__list">
+            <ul className="fxh-embed__list">
               {ann.map((a) => (
                 <li key={a.id}>
                   <Link to={a.url}>
