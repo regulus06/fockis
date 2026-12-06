@@ -28,6 +28,7 @@ import ModerationCaseDetailsPage from "../moderation/pages/ModerationCaseDetails
 import ModerationSettingsPage from "../moderation/pages/ModerationSettingsPage";
 import SupportModRoutes from "../support/SupportModRoutes";
 import ServicesSupportRoutes from "../services-support/ServicesSupportRoutes";
+import WorkspaceAdminRoutes from "../../workspace/admin/WorkspaceAdminRoutes";
 import AddressVerificationRoutes from "../map-addresses/AddressVerificationPages";
 import PublicPlacesReviewRoutes from "../map-addresses/PublicPlacesReviewPages";
 import MapOpsRoutes from "../map-addresses/MapOpsPages";
@@ -368,6 +369,13 @@ export function AdminRoutes(): React.ReactElement {
               [P.SERVICES_SUPPORT_VIEW, P.SERVICES_SUPPORT_PAGE_EDIT],
               <ServicesSupportRoutes />,
             )}
+          />
+
+          {/* Personal Workspace Management (personal_workspace.*; every
+              endpoint re-checks permissions on the server). */}
+          <Route
+            path="personal-workspace/*"
+            element={guarded([P.WORKSPACE_VIEW], <WorkspaceAdminRoutes />)}
           />
 
           {/* Maps: verify Smart Addresses people add (map.addresses.*). */}

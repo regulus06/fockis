@@ -41,6 +41,7 @@ import { EventsModule } from "./events/events.module";
 import { ReportsModule } from "./reports/reports.module";
 import { SupportModule } from "./support/support.module";
 import { ServicesSupportModule } from "./services-support/ss.module";
+import { PersonalWorkspaceModule } from "./workspace/ws.module";
 import { LegalModule } from "./legal/legal.module";
 import { PolicyCenterModule } from "./policy-center/policy-center.module";
 import { MessagesModule } from "./messages/messages.module";
@@ -381,6 +382,9 @@ import {
     ReportsModule,
     SupportModule,
     ServicesSupportModule,
+
+    // Personal Workspace (/workspace, /admin/personal-workspace)
+    PersonalWorkspaceModule,
     LegalModule,
     PolicyCenterModule,
     MessagesModule,

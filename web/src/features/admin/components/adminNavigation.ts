@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Bot,
   Briefcase,
+  BriefcaseBusiness,
   ChartColumn,
   Crown,
   FileText,
@@ -202,6 +203,23 @@ export const ADMIN_NAV: AdminNavItem[] = [
       { label: "Service Catalog", path: "/admin/services-support/services", anyOf: [P.SERVICES_SUPPORT_VIEW] },
       { label: "Public Page Editor", path: "/admin/services-support/page-editor", anyOf: [P.SERVICES_SUPPORT_PAGE_EDIT] },
       { label: "FAQ Management", path: "/admin/services-support/faqs", anyOf: [P.SERVICES_SUPPORT_PAGE_EDIT] },
+    ],
+  },
+  {
+    label: "Personal Workspace Management",
+    icon: BriefcaseBusiness,
+    path: "/admin/personal-workspace",
+    children: [
+      { label: "Overview", path: "/admin/personal-workspace", anyOf: [P.WORKSPACE_VIEW] },
+      { label: "Availability & Policies", path: "/admin/personal-workspace/policies", anyOf: [P.WORKSPACE_AVAILABILITY, P.WORKSPACE_POLICIES] },
+      { label: "Features & Visibility", path: "/admin/personal-workspace/features", anyOf: [P.WORKSPACE_FEATURES] },
+      { label: "Plan Entitlements & Limits", path: "/admin/personal-workspace/plans", anyOf: [P.WORKSPACE_ENTITLEMENTS, P.WORKSPACE_LIMITS] },
+      { label: "User Access", path: "/admin/personal-workspace/users", anyOf: [P.WORKSPACE_USERS] },
+      { label: "Email Operations", path: "/admin/personal-workspace/emails", anyOf: [P.WORKSPACE_EMAIL_OPS] },
+      { label: "Reminder Operations", path: "/admin/personal-workspace/reminders", anyOf: [P.WORKSPACE_REMINDERS] },
+      { label: "System Templates", path: "/admin/personal-workspace/templates", anyOf: [P.WORKSPACE_TEMPLATES] },
+      { label: "Selection Lists", path: "/admin/personal-workspace/lists", anyOf: [P.WORKSPACE_SELECTIONS] },
+      { label: "Audit Log", path: "/admin/personal-workspace/audit", anyOf: [P.WORKSPACE_AUDIT] },
     ],
   },
   {

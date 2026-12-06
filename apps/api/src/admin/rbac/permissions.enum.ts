@@ -559,4 +559,23 @@ export enum Permission {
 
   MARKETING_AUDIT_VIEW =
     "marketing.audit.view",
+
+  // ========================================================================
+  // PERSONAL WORKSPACE (App Admin Center → Personal Workspace Management)
+  // Operational management only: no access to users' private records.
+  // ========================================================================
+
+  WORKSPACE_VIEW = "personal_workspace.view",
+  WORKSPACE_AVAILABILITY = "personal_workspace.availability",
+  WORKSPACE_FEATURES = "personal_workspace.features",
+  WORKSPACE_POLICIES = "personal_workspace.policies",
+  WORKSPACE_USERS = "personal_workspace.users",
+  WORKSPACE_ENTITLEMENTS = "personal_workspace.entitlements",
+  WORKSPACE_LIMITS = "personal_workspace.limits",
+  WORKSPACE_EMAIL_OPS = "personal_workspace.email_ops",
+  WORKSPACE_RETRY_JOBS = "personal_workspace.retry_jobs",
+  WORKSPACE_REMINDERS = "personal_workspace.reminders",
+  WORKSPACE_TEMPLATES = "personal_workspace.templates",
+  WORKSPACE_SELECTIONS = "personal_workspace.selections",
+  WORKSPACE_AUDIT = "personal_workspace.audit",
 }

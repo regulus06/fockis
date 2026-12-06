@@ -26,6 +26,7 @@ import { RealestateRoutes } from "./routes/RealestateRoutes";
 import { CareersRoutes } from "./routes/CareersRoutes";
 import { HelpRoutes } from "./routes/HelpRoutes";
 import { ServicesSupportRoutes } from "./routes/ServicesSupportRoutes";
+import { WorkspaceRoutes } from "./routes/WorkspaceRoutes";
 import { PolicyCenterRoutes } from "./routes/PolicyCenterRoutes";
 import NotificationsPage from "./features/notifications/pages/NotificationsPage";
 import { EmployerRoutes } from "./features/employer/routes/EmployerRoutes";
@@ -1080,6 +1081,13 @@ function FockisApp(): React.JSX.Element {
       ==================================================================== */}
 
       {ServicesSupportRoutes()}
+
+      {/* ====================================================================
+          PERSONAL WORKSPACE (/workspace/*): own navy sidebar, signed-in
+          users (the layout redirects guests to login).
+      ==================================================================== */}
+
+      {WorkspaceRoutes()}
 
       <Route
         path="/s/:siteSlug/*"

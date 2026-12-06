@@ -104,6 +104,11 @@ export const NAV_SECTIONS: NavSection[] = [
         anyOf: [P.SERVICES_SUPPORT_VIEW, P.SERVICES_SUPPORT_PAGE_EDIT],
       },
       {
+        label: "Personal Workspace Management",
+        path: "/admin/personal-workspace",
+        anyOf: [P.WORKSPACE_VIEW],
+      },
+      {
         label: "Account Recovery",
         path: "/admin/recovery",
         anyOf: [P.USERS_RECOVERY],

@@ -1070,4 +1070,100 @@ export const ADMIN_PERMISSION_CATALOG: AdminPermissionDefinition[] = [
       "Manage platform settings.",
     module: "system",
   },
+
+  // ============================================================
+  // PERSONAL WORKSPACE
+  // ============================================================
+
+  {
+    key: "personal_workspace.view",
+    label: "View Personal Workspace Analytics",
+    description:
+      "View aggregated workspace statistics (never private content).",
+    module: "personal_workspace",
+  },
+  {
+    key: "personal_workspace.availability",
+    label: "Manage Workspace Availability",
+    description:
+      "Enable, disable, maintenance, activation dates and restrictions.",
+    module: "personal_workspace",
+  },
+  {
+    key: "personal_workspace.features",
+    label: "Manage Workspace Features",
+    description:
+      "Turn individual workspace features on or off and set their visibility.",
+    module: "personal_workspace",
+  },
+  {
+    key: "personal_workspace.policies",
+    label: "Manage Workspace Access Policies",
+    description:
+      "Free, subscription, trial and limited free access policies.",
+    module: "personal_workspace",
+  },
+  {
+    key: "personal_workspace.users",
+    label: "Manage Workspace User Access",
+    description:
+      "Grant, revoke, suspend or extend individual users' workspace access.",
+    module: "personal_workspace",
+  },
+  {
+    key: "personal_workspace.entitlements",
+    label: "Manage Workspace Subscription Entitlements",
+    description:
+      "Choose which subscription plans include which workspace features.",
+    module: "personal_workspace",
+  },
+  {
+    key: "personal_workspace.limits",
+    label: "Manage Workspace Usage Limits",
+    description:
+      "Default, plan, trial and per-user usage limits.",
+    module: "personal_workspace",
+  },
+  {
+    key: "personal_workspace.email_ops",
+    label: "Monitor Workspace Email Operations",
+    description:
+      "Email delivery monitoring, pause and resume (metadata only).",
+    module: "personal_workspace",
+  },
+  {
+    key: "personal_workspace.retry_jobs",
+    label: "Retry or Cancel Workspace Jobs",
+    description:
+      "Retry eligible failed jobs and cancel invalid jobs.",
+    module: "personal_workspace",
+  },
+  {
+    key: "personal_workspace.reminders",
+    label: "Manage Workspace Reminders",
+    description:
+      "Reminder processing monitoring, pause and resume.",
+    module: "personal_workspace",
+  },
+  {
+    key: "personal_workspace.templates",
+    label: "Manage Workspace System Templates",
+    description:
+      "Default system email templates (never users' own templates).",
+    module: "personal_workspace",
+  },
+  {
+    key: "personal_workspace.selections",
+    label: "Manage Workspace Selection Lists",
+    description:
+      "Default meeting reasons, outcomes, actions and other lists.",
+    module: "personal_workspace",
+  },
+  {
+    key: "personal_workspace.audit",
+    label: "View Workspace Audit Logs",
+    description:
+      "View the workspace administration history.",
+    module: "personal_workspace",
+  },
 ];
