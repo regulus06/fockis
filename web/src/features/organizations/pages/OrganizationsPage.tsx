@@ -19,6 +19,7 @@ import OrgAppShell from "../ui/OrgAppShell";
 import { PLATFORM_CATEGORIES, categoryInfo, platformCategoryOf, typesForCategory, type PlatformCategory } from "../ui/orgTerminology";
 import { Alert, EmptyState, OrgLogoBox, Skeleton, errorMessage } from "../ui/orgUi";
 import "../styles/OrganizationDiscover.scss";
+import CategoryContent from "../home/CategoryContent";
 
 const PAGE_SIZE = 12;
 const ALL_TYPES = Object.values(OrganizationType) as OrganizationType[];
@@ -252,6 +253,9 @@ export default function OrganizationsPage(): React.JSX.Element {
           )}
         </>
       )}
+
+      {/* Media, news, events, live and announcements of this category. */}
+      {category && <CategoryContent category={category} />}
     </OrgAppShell>
   );
 }

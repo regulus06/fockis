@@ -97,6 +97,19 @@ export class CreateMediaDto {
   @IsBoolean()
   featured?: boolean;
 
+  /* Distribution beyond the organization's own page (public items only). */
+  @IsOptional()
+  @IsBoolean()
+  showOnOrganizationsHome?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  showOnCategoryDiscovery?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  allowFeaturedPlacement?: boolean;
+
   /* Filled in from the upload response. */
   @IsOptional()
   @IsString()
@@ -112,4 +125,24 @@ export class CreateMediaDto {
   @IsInt()
   @IsPositive()
   fileSize?: number;
+}
+
+/** POST /organizations/:organizationId/media/distribution — bulk on/off for selected items. */
+export class MediaDistributionDto {
+  @IsArray()
+  @IsString({ each: true })
+  @MaxLength(24, { each: true })
+  ids!: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  showOnOrganizationsHome?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  showOnCategoryDiscovery?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  allowFeaturedPlacement?: boolean;
 }

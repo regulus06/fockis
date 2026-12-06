@@ -132,6 +132,8 @@ export class MediaOutlet {
     seoDescription?: string;
     allowIndexing?: boolean;
     rolePermissions?: Record<string, string[]>;
+    /** Default "Display on Fockis Organizations" choice for new articles (each article can override it). */
+    organizationsDefault?: { enabled: boolean; categories: string[]; allowFeatured: boolean };
   };
   @Prop({ type: Object, default: {} }) live!: {
     tvStreamUrl?: string;
@@ -200,7 +202,23 @@ export class NewsArticle {
   @Prop({ type: Boolean, default: false, index: true }) featured!: boolean;
   @Prop({ type: Boolean, default: false }) sponsored!: boolean;
   @Prop({ type: Boolean, default: true }) commentsEnabled!: boolean;
-  @Prop({ type: Object, default: { website: true, fockisNews: false } }) distribution!: { website: boolean; fockisNews: boolean; fockisNewsAt?: Date | null };
+  /**
+   * Where the article appears besides the media's own website.
+   *  - fockisNews: central Fockis News.
+   *  - organizations: the Fockis Organizations homepage (and, with
+   *    organizationCategories, the matching category discovery pages).
+   *    Off unless the publisher turns it on (articles created before this
+   *    field existed stay off).
+   *  - allowFeatured: the publisher allows featured placement there.
+   */
+  @Prop({ type: Object, default: { website: true, fockisNews: false, organizations: false, organizationCategories: [], allowFeatured: false } }) distribution!: {
+    website: boolean;
+    fockisNews: boolean;
+    fockisNewsAt?: Date | null;
+    organizations?: boolean;
+    organizationCategories?: string[];
+    allowFeatured?: boolean;
+  };
   @Prop({ type: Date, default: null, index: true }) publishedAt!: Date | null;
   @Prop({ type: Date, default: null, index: true }) fockisPublishedAt!: Date | null;
   @Prop({ type: Boolean, default: false }) notified!: boolean;
@@ -214,6 +232,7 @@ export class NewsArticle {
   @Prop({ type: Date, default: null, index: true }) deletedAt!: Date | null;
 }
 export const NewsArticleSchema = SchemaFactory.createForClass(NewsArticle);
+NewsArticleSchema.index({ 'distribution.organizations': 1, status: 1, publishedAt: -1 });
 NewsArticleSchema.index({ outletId: 1, slug: 1 }, { unique: true });
 NewsArticleSchema.index({ status: 1, 'distribution.fockisNews': 1, fockisPublishedAt: -1 });
 NewsArticleSchema.index({ outletId: 1, status: 1, publishedAt: -1 });

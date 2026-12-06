@@ -57,6 +57,14 @@ export interface MediaItem {
   /** Videos: being converted so every browser can play them. */
   processingStatus?: "ready" | "pending" | "processing" | "failed";
   processingError?: string | null;
+  /** Fockis Organizations homepage / category pages (public, published media only). */
+  distribution?: MediaDistribution;
+}
+
+export interface MediaDistribution {
+  showOnOrganizationsHome: boolean;
+  showOnCategoryDiscovery: boolean;
+  allowFeaturedPlacement: boolean;
 }
 
 export interface MediaList {
@@ -84,6 +92,9 @@ export interface MediaInput {
   fileName?: string;
   mimeType?: string;
   fileSize?: number;
+  showOnOrganizationsHome?: boolean;
+  showOnCategoryDiscovery?: boolean;
+  allowFeaturedPlacement?: boolean;
 }
 
 export interface UploadedMedia {
@@ -149,6 +160,15 @@ export function createMedia(organizationId: string, input: MediaInput): Promise<
 
 export function updateMedia(organizationId: string, mediaId: string, input: Partial<MediaInput>): Promise<MediaItem> {
   return churchPatch<MediaItem>(`${base(organizationId)}/${encodeURIComponent(mediaId)}`, input);
+}
+
+/** Bulk: turn Fockis Organizations distribution on or off for selected items (managers only). */
+export function setMediaDistribution(
+  organizationId: string,
+  ids: string[],
+  patch: Partial<MediaDistribution>,
+): Promise<{ updated: number; matched: number }> {
+  return churchPost<{ updated: number; matched: number }>(`${base(organizationId)}/distribution`, { ids, ...patch });
 }
 
 export function deleteMedia(organizationId: string, mediaId: string): Promise<void> {

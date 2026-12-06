@@ -261,6 +261,11 @@ import { OrganizationDashboardController } from './dashboard/organization-dashbo
 import { OrganizationFollow, OrganizationFollowSchema } from './followers/organization-follow.schema';
 import { OrganizationFollowService } from './followers/organization-follow.service';
 import { OrganizationFollowController } from './followers/organization-follow.controller';
+// Fockis Organizations homepage: public aggregation of media, news, organizations, events, live, announcements.
+import { OrgHomeService } from './home/org-home.service';
+import { OrgHomeController } from './home/org-home.controller';
+import { NEWS_MODEL, MediaOutletSchema, NewsArticleSchema } from '../news/news.schemas';
+import { Event as FockisEvent, EventSchema as FockisEventSchema } from '../events/schemas/event.schema';
 
 // Church member profile dashboard (extra profile details, notes, documents).
 import { MemberProfile, MemberProfileSchema } from './member-profile/member-profile.schema';
@@ -384,6 +389,11 @@ import { PageBrandingController } from './page-branding/page-branding.controller
     MongooseModule.forFeature([
       // Followers of an organization's public updates (not membership).
       { name: OrganizationFollow.name, schema: OrganizationFollowSchema },
+
+      // Read-only for the Organizations homepage (same schemas as the News and Events modules).
+      { name: NEWS_MODEL.article, schema: NewsArticleSchema },
+      { name: NEWS_MODEL.outlet, schema: MediaOutletSchema },
+      { name: FockisEvent.name, schema: FockisEventSchema },
 
       // Per-page thumbnail / banner / logo (draft, published, previous).
       { name: PageBranding.name, schema: PageBrandingSchema },
@@ -595,6 +605,7 @@ import { PageBrandingController } from './page-branding/page-branding.controller
   // ==========================================================================
 
   controllers: [
+    OrgHomeController,
     // Before OrganizationsController so "domain-availability" is not read as an ID.
     OrganizationDashboardController,
     OrganizationFollowController,
@@ -641,6 +652,7 @@ import { PageBrandingController } from './page-branding/page-branding.controller
   // ==========================================================================
 
   providers: [
+    OrgHomeService,
     OrganizationsService,
     OrganizationHandlesService,
     LeadershipService,

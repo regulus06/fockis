@@ -52,6 +52,7 @@ import {
   formatDuration,
   kindFromUrl,
   listMedia,
+  setMediaDistribution,
   updateMedia,
   uploadMediaFile,
   youtubeThumbnail,
@@ -163,6 +164,9 @@ interface Draft {
   visibility: MediaVisibility;
   published: boolean;
   featured: boolean;
+  onHome: boolean;
+  onCategory: boolean;
+  allowFeatured: boolean;
 }
 
 function draftFrom(item?: MediaItem | null): Draft {
@@ -184,6 +188,9 @@ function draftFrom(item?: MediaItem | null): Draft {
     visibility: item?.visibility ?? "members",
     published: item ? item.published : true,
     featured: item?.featured ?? false,
+    onHome: item?.distribution?.showOnOrganizationsHome ?? false,
+    onCategory: item?.distribution?.showOnCategoryDiscovery ?? false,
+    allowFeatured: item?.distribution?.allowFeaturedPlacement ?? false,
   };
 }
 
@@ -302,6 +309,9 @@ function MediaEditor({
         visibility: d.visibility,
         published: d.published,
         featured: d.featured,
+        showOnOrganizationsHome: d.onHome,
+        showOnCategoryDiscovery: d.onCategory,
+        allowFeaturedPlacement: d.allowFeatured,
       };
 
       if (d.source === "upload" && d.file) {
@@ -571,6 +581,38 @@ function MediaEditor({
               </label>
             </div>
           </section>
+
+          {/* ------------------------------- Fockis Organizations distribution */}
+          <section className="fom-block">
+            <h3>Fockis Organizations</h3>
+            <p className="fom-hint">
+              Share this item beyond your page. Only <strong>public</strong>, published media appears on Fockis Organizations;
+              {d.visibility !== "public" ? " these settings are kept but have no effect while it is not public." : " it is removed as soon as it becomes private, members-only or a draft."}
+            </p>
+            <div className="fom-switches">
+              <label className="fom-switch">
+                <input type="checkbox" checked={d.onHome} onChange={(e) => set({ onHome: e.target.checked })} />
+                <span>
+                  <strong>Display on the Organizations homepage</strong>
+                  <small>Community Media & Resources on fockis.com/organizations.</small>
+                </span>
+              </label>
+              <label className="fom-switch">
+                <input type="checkbox" checked={d.onCategory} onChange={(e) => set({ onCategory: e.target.checked })} />
+                <span>
+                  <strong>Display on our category page</strong>
+                  <small>Discover → your organization's category.</small>
+                </span>
+              </label>
+              <label className="fom-switch">
+                <input type="checkbox" checked={d.allowFeatured} onChange={(e) => set({ allowFeatured: e.target.checked })} />
+                <span>
+                  <strong>Allow featured placement</strong>
+                  <small>May appear in Featured Media at the top of the homepage.</small>
+                </span>
+              </label>
+            </div>
+          </section>
         </div>
 
         <footer className="fom-modal__foot">
@@ -728,6 +770,8 @@ export default function OrganizationMediaLibrary(): React.JSX.Element {
   const [tick, setTick] = useState(0);
 
   const [editing, setEditing] = useState<MediaItem | null | "new">(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [viewing, setViewing] = useState<MediaItem | null>(null);
 
   useEffect(() => {
@@ -774,6 +818,26 @@ export default function OrganizationMediaLibrary(): React.JSX.Element {
     setNotice(created ? `“${saved.title}” was added.` : `“${saved.title}” was saved.`);
     setTick((x) => x + 1);
   }, []);
+
+  async function bulkDistribution(on: boolean) {
+    const ids = [...picked];
+    if (!ids.length) return;
+    setBulkBusy(true);
+    try {
+      const r = await setMediaDistribution(organizationId, ids, { showOnOrganizationsHome: on, showOnCategoryDiscovery: on });
+      setNotice(
+        on
+          ? `${r.updated || r.matched} item(s) will appear on Fockis Organizations (public, published items only).`
+          : `${r.updated || r.matched} item(s) removed from Fockis Organizations.`,
+      );
+      setPicked(new Set());
+      setTick((x) => x + 1);
+    } catch (err) {
+      setError(errorMessage(err, "The distribution could not be changed."));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   async function remove(item: MediaItem) {
     if (!window.confirm(`Delete “${item.title}”? Uploaded files are deleted too.`)) return;
@@ -884,12 +948,48 @@ export default function OrganizationMediaLibrary(): React.JSX.Element {
         </div>
       ) : (
         <>
+          {canManage && items.length > 0 && (
+            <div className="fom-bulk" role="toolbar" aria-label="Fockis Organizations distribution">
+              <label className="fom-bulk__all">
+                <input
+                  type="checkbox"
+                  checked={items.length > 0 && items.every((m) => picked.has(m.id))}
+                  onChange={(e) => setPicked(e.target.checked ? new Set(items.map((m) => m.id)) : new Set())}
+                />
+                {picked.size ? `${picked.size} selected` : "Select all"}
+              </label>
+              <span className="fom-bulk__label">Fockis Organizations:</span>
+              <button type="button" className="fo-btn fo-btn--secondary fo-btn--sm" disabled={!picked.size || bulkBusy} onClick={() => void bulkDistribution(true)}>
+                Show
+              </button>
+              <button type="button" className="fo-btn fo-btn--secondary fo-btn--sm" disabled={!picked.size || bulkBusy} onClick={() => void bulkDistribution(false)}>
+                Hide
+              </button>
+            </div>
+          )}
           <div className="fom-grid" aria-busy={loading}>
             {items.map((m) => {
               const thumb = thumbFor(m);
               const Icon = KIND_ICON[m.mediaType] ?? FileText;
               return (
-                <article key={m.id} className="fom-card">
+                <article key={m.id} className={"fom-card" + (picked.has(m.id) ? " is-picked" : "")}>
+                  {canManage && (
+                    <label className="fom-card__pick" title="Select">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${m.title}`}
+                        checked={picked.has(m.id)}
+                        onChange={(e) =>
+                          setPicked((p) => {
+                            const n = new Set(p);
+                            if (e.target.checked) n.add(m.id);
+                            else n.delete(m.id);
+                            return n;
+                          })
+                        }
+                      />
+                    </label>
+                  )}
                   <button type="button" className="fom-card__thumb" onClick={() => setViewing(m)} aria-label={`Open ${m.title}`}>
                     {thumb ? <img src={thumb} alt="" loading="lazy" /> : <Icon aria-hidden="true" className="fom-card__icon" />}
                     <span className="fom-card__type">
@@ -916,6 +1016,11 @@ export default function OrganizationMediaLibrary(): React.JSX.Element {
                         <span className={"fo-badge" + (m.visibility === "public" ? " fo-badge--ok" : m.visibility === "private" ? " fo-badge--muted" : "")}>
                           {m.visibility === "public" ? "Public" : m.visibility === "members" ? "Members" : "Admins only"}
                         </span>
+                        {m.visibility === "public" && m.published && (m.distribution?.showOnOrganizationsHome || m.distribution?.showOnCategoryDiscovery) && (
+                          <span className="fo-badge fo-badge--info" title="Shown on Fockis Organizations">
+                            Organizations
+                          </span>
+                        )}
                         <span className="fom-card__actions">
                           <button type="button" className="fo-iconbtn" aria-label={`Edit ${m.title}`} onClick={() => setEditing(m)}>
                             <Pencil aria-hidden="true" />

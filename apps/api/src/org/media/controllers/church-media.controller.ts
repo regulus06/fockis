@@ -49,7 +49,7 @@ import {
   type ListMediaQuery,
 } from "../services/church-media.service";
 
-import { CreateMediaDto } from "../dto/create-media.dto";
+import { CreateMediaDto, MediaDistributionDto } from "../dto/create-media.dto";
 import { UpdateMediaDto } from "../dto/update-media.dto";
 
 const INCOMING = join(MEDIA_UPLOAD_ROOT, "_incoming");
@@ -125,6 +125,12 @@ export class ChurchMediaController {
   )
   upload(@Param("organizationId") organizationId: string, @UploadedFile() file: Express.Multer.File, @Req() req: Request) {
     return this.mediaService.storeUpload(organizationId, requiredUserId(req), file);
+  }
+
+  /** Bulk: show / hide selected items on the Fockis Organizations homepage and category pages. */
+  @Post("distribution")
+  setDistribution(@Param("organizationId") organizationId: string, @Body() dto: MediaDistributionDto, @Req() req: Request) {
+    return this.mediaService.setDistribution(organizationId, dto, requiredUserId(req));
   }
 
   @Get(":mediaId")

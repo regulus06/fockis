@@ -1,124 +1,151 @@
 /**
  * OrganizationsHomePage.tsx
  * -----------------------------------------------------------------------------
- * /organizations (and the legacy /church) — the Fockis Organizations landing
- * page, recreated from the Fockis Organizations artwork:
+ * /organizations — the Fockis Organizations community homepage.
  *
- *   hero    big Fockis Organizations wordmark, tagline with brush underline,
- *           five slanted photo panels (Faith, Business, Nonprofit, Sports,
- *           Community) with navy label bands, blue waves, and the remaining
- *           categories as an icon row.
- *   then    introduction · organization management · member management ·
- *           public websites · administration tools · discover (live data) ·
- *           benefits · create call to action · footer
+ *   header      public navigation (adapts to signed in / guest)
+ *   hero        the original Fockis Organizations banner (wordmark, tagline,
+ *               five slanted photo panels with category bands, blue waves)
+ *   content     Featured Media | Latest News & Stories
+ *               13 category cards
+ *               Find Your People | Upcoming Events
+ *               Community Media & Resources | Live Now
+ *               Community Announcements
+ *   platform    Everything Your Organization Needs · public website · Why Fockis
+ *   support     How can we help you?
+ *   footer
  *
- * Every category links to Discover filtered by that category. The "Discover"
- * section lists real organizations from GET /organizations.
+ * All content comes from GET /church/org-home (real records, eligibility
+ * enforced on the server). Each section shows its own loading, empty and
+ * error state; nothing is filled with sample data.
  * -----------------------------------------------------------------------------
  */
 
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   BadgeCheck,
-  BarChart3,
+  Bookmark,
+  BookmarkCheck,
+  Building2,
   CalendarDays,
-  ClipboardCheck,
-  FileText,
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  ClipboardList,
+  CreditCard,
+  Eye,
+  Film,
   Globe,
+  Headphones,
+  HelpCircle,
+  History,
   IdCard,
   Image as ImageIcon,
   KeyRound,
-  LayoutDashboard,
-  Lock,
+  LifeBuoy,
   MapPin,
   Megaphone,
-  Menu,
+  MessageSquare,
   Network,
-  ShieldCheck,
-  Smartphone,
-  Sparkles,
-  UserCheck,
+  Newspaper,
+  PlayCircle,
+  Radio,
+  Search,
+  Share2,
   UserPlus,
   Users,
-  UsersRound,
-  X,
-  Zap,
+  WifiOff,
+  BarChart3,
+  FileText,
+  Video,
 } from "lucide-react";
 
-import LanguageSelector from "../../../i18n/components/LanguageSelector";
-import { listOrganizations } from "../api/organizationsApi";
 import { getAuthToken } from "../api/organizationApi";
-import type { OrganizationSummary } from "../types/organization.types";
+import { followOrganization, unfollowOrganization } from "../api/dashboardApi";
+import {
+  getOrgHome,
+  getOrgHomeMedia,
+  searchOrgDirectory,
+  type HomeAnnouncement,
+  type HomeEvent,
+  type HomeLive,
+  type HomeMedia,
+  type HomeNews,
+  type HomeOrg,
+  type MediaPage,
+  type OrgDirectory,
+  type OrgHomeResponse,
+  type SectionResult,
+} from "../api/orgHomeApi";
+import { newsApi } from "../../news/newsApi";
+import { ssApi, type Availability } from "../../services-support/ssApi";
 import FockisFMark from "../ui/FockisFMark";
 import { PLATFORM_CATEGORIES, categoryInfo, type CategoryInfo, type PlatformCategory } from "../ui/orgTerminology";
 import { typeLabel } from "../ui/orgCategories";
 import { OrgLogoBox, useOrgFonts } from "../ui/orgUi";
+import { HeadLink, OrgPublicFooter, OrgPublicHeader } from "../home/OrgPublicChrome";
+import { MediaCard, assetUrl, orgUrl, shareLink, useDate, useFlash } from "../home/MediaParts";
+import ShareMediaDialog from "../home/ShareMediaDialog";
+import { useOrgHomeText, type OrgHomeKey } from "../home/orgHomeText";
 import "../ui/fockisOrgTheme.scss";
 import "../styles/OrganizationsLanding.scss";
+import "../styles/OrganizationsCommunityHome.scss";
 
 const BASE = import.meta.env.BASE_URL || "/";
 const HERO_PANELS = `${BASE}organizations/hero-panels.jpg`;
 const HERO_PANELS_WEBP = `${BASE}organizations/hero-panels.webp`;
 
-const discoverLink = (c: PlatformCategory) => `/organizations/discover?category=${encodeURIComponent(c)}`;
+const discoverLink = (c: string) => `/organizations/discover?category=${encodeURIComponent(c)}`;
 const byId = (id: PlatformCategory) => PLATFORM_CATEGORIES.find((c) => c.id === id) as CategoryInfo;
 
-/** The five photo panels of the artwork, left to right, with their band shapes. */
-const PANELS: { id: PlatformCategory; label: [string, string]; clip: string; cx: number }[] = [
-  { id: "faith", label: ["Faith &", "Religion"], clip: "polygon(5.6% 69.12%, 25.52% 69.12%, 20.61% 100%, 0.67% 100%)", cx: 13.1 },
-  { id: "business", label: ["Business &", "Professional"], clip: "polygon(26.49% 69.12%, 45.44% 69.12%, 40.75% 100%, 21.59% 100%)", cx: 33.57 },
-  { id: "nonprofit", label: ["Nonprofit", "& Charity"], clip: "polygon(46.41% 69.12%, 65.45% 69.12%, 60.79% 100%, 41.72% 100%)", cx: 53.59 },
-  { id: "sports", label: ["Sports &", "Recreation"], clip: "polygon(66.43% 69.12%, 85.23% 69.12%, 79.93% 100%, 61.77% 100%)", cx: 73.34 },
-  { id: "social", label: ["Community", "& Social"], clip: "polygon(86.21% 69.12%, 100% 69.12%, 100% 100%, 80.91% 100%)", cx: 91.78 },
+/** The five photo panels of the original banner, left to right, with their band shapes. */
+const PANELS: { id: PlatformCategory; clip: string; cx: number }[] = [
+  { id: "faith", clip: "polygon(5.6% 69.12%, 25.52% 69.12%, 20.61% 100%, 0.67% 100%)", cx: 13.1 },
+  { id: "business", clip: "polygon(26.49% 69.12%, 45.44% 69.12%, 40.75% 100%, 21.59% 100%)", cx: 33.57 },
+  { id: "nonprofit", clip: "polygon(46.41% 69.12%, 65.45% 69.12%, 60.79% 100%, 41.72% 100%)", cx: 53.59 },
+  { id: "sports", clip: "polygon(66.43% 69.12%, 85.23% 69.12%, 79.93% 100%, 61.77% 100%)", cx: 73.34 },
+  { id: "social", clip: "polygon(86.21% 69.12%, 100% 69.12%, 100% 100%, 80.91% 100%)", cx: 91.78 },
 ];
 
-/** The icon row under the waves. Civic & Political completes the platform's list. */
-const ROW: { id: PlatformCategory; label: [string, string?]; tone: string }[] = [
-  { id: "clubs", label: ["Clubs &", "Associations"], tone: "blue" },
-  { id: "arts", label: ["Arts &", "Culture"], tone: "teal" },
-  { id: "health", label: ["Health &", "Wellness"], tone: "red" },
-  { id: "youth", label: ["Youth &", "Family"], tone: "blue" },
-  { id: "civic", label: ["Civic &", "Political"], tone: "navy" },
-  { id: "technology", label: ["Technology"], tone: "navy" },
-  { id: "environment", label: ["Environment"], tone: "green" },
-  { id: "other", label: ["Other"], tone: "navy" },
+/** Existing organization tools (informational; each lives in the organization workspace). */
+const TOOLS: { icon: typeof Globe; key: string; label: Record<"en" | "fr" | "ht" | "es", string> }[] = [
+  { icon: Globe, key: "web", label: { en: "Public Website", fr: "Site public", ht: "Sit piblik", es: "Sitio público" } },
+  { icon: Users, key: "members", label: { en: "Member Management", fr: "Gestion des membres", ht: "Jesyon manm", es: "Gestión de miembros" } },
+  { icon: MapPin, key: "branches", label: { en: "Branches & Locations", fr: "Sites & lieux", ht: "Branch & kote", es: "Sedes & ubicaciones" } },
+  { icon: Network, key: "depts", label: { en: "Departments & Groups", fr: "Départements & groupes", ht: "Depatman & gwoup", es: "Departamentos & grupos" } },
+  { icon: CalendarDays, key: "events", label: { en: "Events & Attendance", fr: "Événements & présence", ht: "Evènman & prezans", es: "Eventos & asistencia" } },
+  { icon: Film, key: "media", label: { en: "Media & Live", fr: "Médias & direct", ht: "Medya & dirèk", es: "Medios & en vivo" } },
+  { icon: MessageSquare, key: "comms", label: { en: "Communication", fr: "Communication", ht: "Kominikasyon", es: "Comunicación" } },
+  { icon: KeyRound, key: "roles", label: { en: "Roles & Permissions", fr: "Rôles & permissions", ht: "Wòl & otorizasyon", es: "Roles & permisos" } },
+  { icon: CreditCard, key: "giving", label: { en: "Giving & Payments", fr: "Dons & paiements", ht: "Don & peman", es: "Donaciones & pagos" } },
+  { icon: BarChart3, key: "reports", label: { en: "Reports & Analytics", fr: "Rapports & analyses", ht: "Rapò & analiz", es: "Informes & análisis" } },
+  { icon: IdCard, key: "badges", label: { en: "Member ID Badges", fr: "Cartes de membre", ht: "Kat manm", es: "Credenciales de miembro" } },
+  { icon: Building2, key: "domains", label: { en: "Organization Domains", fr: "Domaines d'organisation", ht: "Domèn òganizasyon", es: "Dominios de organización" } },
+  { icon: UserPlus, key: "apps", label: { en: "Membership Applications", fr: "Demandes d'adhésion", ht: "Demann manm", es: "Solicitudes de membresía" } },
+  { icon: History, key: "records", label: { en: "Records & History", fr: "Dossiers & historique", ht: "Dosye & istwa", es: "Registros & historial" } },
 ];
 
-const ORG_FEATURES = [
-  { icon: Sparkles, title: "Branded profile", text: "Logo, cover, description, mission and vision — your organization's identity in one place." },
-  { icon: MapPin, title: "Branches & locations", text: "One main location and as many branches as you need, each with its own address and contact." },
-  { icon: Network, title: "Departments & groups", text: "Ministries, departments, committees, teams and small groups with their own leaders." },
-  { icon: CalendarDays, title: "Events & attendance", text: "Publish events, collect RSVPs and record who attended — with absence reports." },
-  { icon: Megaphone, title: "Communication", text: "Announcements, messages and notifications that reach the right people." },
-  { icon: ImageIcon, title: "Media & live", text: "A media library for photos, videos and documents, plus livestreams." },
+const WHY: Record<"en" | "fr" | "ht" | "es", string[]> = {
+  en: ["Integrated Fockis accounts", "Custom organization domains", "Privacy & security", "Responsive design", "Easy organization setup", "Member management", "Centralized administration", "For every type of organization"],
+  fr: ["Comptes Fockis intégrés", "Domaines d'organisation", "Confidentialité & sécurité", "Design adaptatif", "Création facile", "Gestion des membres", "Administration centralisée", "Pour tout type d'organisation"],
+  ht: ["Kont Fockis entegre", "Domèn pou òganizasyon", "Konfidansyalite & sekirite", "Fonksyone sou tout aparèy", "Fasil pou kreye", "Jesyon manm", "Administrasyon santralize", "Pou tout kalite òganizasyon"],
+  es: ["Cuentas Fockis integradas", "Dominios de organización", "Privacidad & seguridad", "Diseño adaptable", "Configuración sencilla", "Gestión de miembros", "Administración centralizada", "Para todo tipo de organización"],
+};
+
+const MEDIA_TABS: { id: string; key: OrgHomeKey }[] = [
+  { id: "for_you", key: "forYou" },
+  { id: "latest", key: "latest" },
+  { id: "video", key: "videos" },
+  { id: "photo", key: "photos" },
+  { id: "audio", key: "audio" },
+  { id: "document", key: "documents" },
 ];
 
-const MEMBER_FEATURES = [
-  { icon: UserPlus, title: "Applications & approvals", text: "People ask to join with one link; administrators approve or decline." },
-  { icon: KeyRound, title: "Roles & permissions", text: "Owner, administrators, leaders and members — each permission granted on purpose." },
-  { icon: FileText, title: "Records & history", text: "Join dates, role changes, groups and attendance kept as an auditable history." },
-  { icon: IdCard, title: "Member badges", text: "A digital membership card with a QR code anyone can verify." },
-  { icon: Users, title: "Directory & search", text: "Search and filter by role, status and department in seconds." },
-  { icon: UserCheck, title: "Your words", text: "Members, employees, volunteers or athletes — the platform speaks your language." },
-];
-
-const ADMIN_TOOLS = [
-  { icon: LayoutDashboard, title: "Live dashboard", text: "Members, pending applications, upcoming events, growth and attendance at a glance." },
-  { icon: BarChart3, title: "Growth & attendance", text: "Charts built from your real records — never sample numbers." },
-  { icon: ClipboardCheck, title: "Quick actions", text: "Add or invite members, create events, send announcements, record attendance." },
-  { icon: ShieldCheck, title: "Secure by design", text: "Every action is checked on the server. Private information stays private." },
-];
-
-const BENEFITS = [
-  { icon: UsersRound, title: "Built into Fockis", text: "Your members already have Fockis accounts — no second sign-in, no new app to learn." },
-  { icon: Globe, title: "Your own Fockis domain", text: "A permanent address like yourname.fockis.com for your organization and members." },
-  { icon: Smartphone, title: "Everywhere", text: "Designed for phones, tablets and desktops from the first pixel." },
-  { icon: Lock, title: "Private where it matters", text: "Visitors see only what you publish. Members see only what they are allowed to." },
-  { icon: Zap, title: "Ready in minutes", text: "Create your organization in four short steps and start inviting people today." },
-  { icon: BadgeCheck, title: "For every organization", text: "Faith, business, nonprofit, sports, community, civic, arts and more." },
-];
+/* ============================================================================
+   Small helpers
+============================================================================ */
 
 function Waves(): React.JSX.Element {
   return (
@@ -131,7 +158,7 @@ function Waves(): React.JSX.Element {
         </linearGradient>
         <linearGradient id="fol-wave-light" x1="0" x2="0" y1="0" y2="1">
           <stop offset="0%" stopColor="#ffffff" />
-          <stop offset="100%" stopColor="#f4f8fd" />
+          <stop offset="100%" stopColor="#f3f7fc" />
         </linearGradient>
         <linearGradient id="fol-wave-right" x1="0" x2="1" y1="0" y2="0">
           <stop offset="0%" stopColor="#1a8cff" stopOpacity="0" />
@@ -155,69 +182,643 @@ function BrushUnderline(): React.JSX.Element {
   );
 }
 
-export default function OrganizationsHomePage(): React.JSX.Element {
-  useOrgFonts("#ffffff");
-  const signedIn = Boolean(getAuthToken());
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [orgs, setOrgs] = useState<OrganizationSummary[]>([]);
-  const [orgsState, setOrgsState] = useState<"loading" | "ready" | "error">("loading");
+/** "Faith & Religion" → two lines, as on the original banner. */
+function TwoLines({ text }: { text: string }): React.JSX.Element {
+  const i = text.indexOf(" & ");
+  if (i < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, i)} &amp;
+      <br />
+      {text.slice(i + 3)}
+    </>
+  );
+}
 
+function Card({
+  icon: Icon,
+  title,
+  sub,
+  action,
+  className = "",
+  id,
+  children,
+}: {
+  icon: typeof Globe;
+  title: string;
+  sub?: string;
+  action?: React.ReactNode;
+  className?: string;
+  id?: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const hid = `foh-h-${title.replace(/\W+/g, "-").toLowerCase()}`;
+  return (
+    <section className={`foh-card ${className}`} aria-labelledby={hid} id={id}>
+      <header className="foh-card__head">
+        <Icon className="foh-card__icon" aria-hidden="true" />
+        <div className="foh-card__titles">
+          <h2 id={hid}>{title}</h2>
+          {sub && <p>{sub}</p>}
+        </div>
+        {action && <div className="foh-card__action">{action}</div>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function SectionError({ onRetry }: { onRetry: () => void }): React.JSX.Element {
+  const { tx } = useOrgHomeText();
+  return (
+    <div className="foh-state foh-state--error" role="alert">
+      <span>{tx("sectionError")}</span>
+      <button type="button" className="foh-btn foh-btn--ghost foh-btn--sm" onClick={onRetry}>
+        {tx("retry")}
+      </button>
+    </div>
+  );
+}
+
+function Empty({ children }: { children: React.ReactNode }): React.JSX.Element {
+  return <p className="foh-state">{children}</p>;
+}
+
+function Skeletons({ n, h, className = "" }: { n: number; h: number; className?: string }): React.JSX.Element {
+  return (
+    <div className={`foh-skels ${className}`} aria-busy="true">
+      {Array.from({ length: n }).map((_, i) => (
+        <div key={i} className="foh-skel" style={{ height: h }} />
+      ))}
+    </div>
+  );
+}
+
+function useOnline(): boolean {
+  const [on, setOn] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   useEffect(() => {
-    const controller = new AbortController();
-    listOrganizations({ page: 1, pageSize: 6 }, controller.signal)
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        setOrgs(Array.isArray(res?.items) ? res.items.slice(0, 6) : []);
-        setOrgsState("ready");
-      })
-      .catch(() => !controller.signal.aborted && setOrgsState("error"));
-    return () => controller.abort();
+    const up = () => setOn(true);
+    const down = () => setOn(false);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    return () => {
+      window.removeEventListener("online", up);
+      window.removeEventListener("offline", down);
+    };
+  }, []);
+  return on;
+}
+
+type Load<T> = { state: "loading" } | { state: "error" } | { state: "ready"; data: T };
+const fromSection = <T,>(s: SectionResult<T> | undefined): Load<T> =>
+  !s ? { state: "loading" } : s.ok ? { state: "ready", data: s.data } : { state: "error" };
+
+/* ============================================================================
+   Featured Media (carousel)
+============================================================================ */
+
+function FeaturedMedia({ load, onRetry }: { load: Load<HomeMedia[]>; onRetry: () => void }): React.JSX.Element {
+  const { tx } = useOrgHomeText();
+  const track = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ start: true, end: true, page: 0, pages: 1 });
+
+  const measure = useCallback(() => {
+    const el = track.current;
+    if (!el) return;
+    const pages = Math.max(1, Math.ceil(el.scrollWidth / Math.max(1, el.clientWidth) - 0.05));
+    const page = Math.round(el.scrollLeft / Math.max(1, el.clientWidth));
+    setEdges({ start: el.scrollLeft <= 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2, page: Math.min(page, pages - 1), pages });
   }, []);
 
-  return (
-    <div className="fo fol">
-      {/* ------------------------------------------------------------ nav */}
-      <header className="fol-nav">
-        <Link to="/organizations" className="fol-nav__brand" aria-label="Fockis Organizations home">
-          <FockisFMark size={28} />
-          <span>
-            <strong>Fockis</strong> Organizations
-          </span>
-        </Link>
-        <button
-          type="button"
-          className="fol-nav__toggle"
-          onClick={() => setMenuOpen((v) => !v)}
-          aria-expanded={menuOpen}
-          aria-controls="fol-nav-links"
-          aria-label={menuOpen ? "Close menu" : "Open menu"}
-        >
-          {menuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
-        </button>
-        <nav id="fol-nav-links" className={"fol-nav__links" + (menuOpen ? " is-open" : "")} aria-label="Fockis Organizations">
-          <Link to="/organizations" aria-current="page">
-            Home
-          </Link>
-          <Link to="/organizations/discover">Discover Organizations</Link>
-          <Link to="/organization/me">My Organizations</Link>
-          <Link to="/organizations/new">Create Organization</Link>
-          <span className="fol-nav__lang">
-            <LanguageSelector />
-          </span>
-          {signedIn ? (
-            <Link to="/organization/me" className="fo-btn fo-btn--primary fo-btn--sm">
-              Open my portal
-            </Link>
-          ) : (
-            <Link to={"/login?returnTo=" + encodeURIComponent("/organizations")} className="fo-btn fo-btn--primary fo-btn--sm">
-              Sign In
-            </Link>
-          )}
-        </nav>
-      </header>
+  useEffect(() => {
+    measure();
+    const el = track.current;
+    if (!el) return;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [measure, load]);
 
-      {/* ----------------------------------------------------------- hero */}
-      <section className="fol-hero" aria-labelledby="fol-hero-title">
+  const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const go = (dir: number) => {
+    const el = track.current;
+    if (el) el.scrollBy({ left: dir * el.clientWidth, behavior: reduced ? "auto" : "smooth" });
+  };
+
+  return (
+    <Card icon={PlayCircle} title={tx("featuredMedia")} action={<HeadLink to="/organizations/media">{tx("viewAllMedia")}</HeadLink>} className="foh-featured">
+      {load.state === "loading" ? (
+        <Skeletons n={3} h={190} className="foh-skels--row" />
+      ) : load.state === "error" ? (
+        <SectionError onRetry={onRetry} />
+      ) : load.data.length === 0 ? (
+        <Empty>{tx("noFeatured")}</Empty>
+      ) : (
+        <div className="foh-carousel">
+          <button type="button" className="foh-carousel__nav foh-carousel__nav--prev" aria-label={tx("previous")} disabled={edges.start} onClick={() => go(-1)}>
+            <ChevronLeft aria-hidden="true" />
+          </button>
+          <div
+            className="foh-carousel__track"
+            ref={track}
+            onScroll={measure}
+            tabIndex={0}
+            role="region"
+            aria-roledescription="carousel"
+            aria-label={tx("featuredMedia")}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight") (e.preventDefault(), go(1));
+              if (e.key === "ArrowLeft") (e.preventDefault(), go(-1));
+            }}
+          >
+            {load.data.map((m) => (
+              <div className="foh-carousel__slide" key={m.id}>
+                <MediaCard m={m} compact />
+              </div>
+            ))}
+          </div>
+          <button type="button" className="foh-carousel__nav foh-carousel__nav--next" aria-label={tx("next")} disabled={edges.end} onClick={() => go(1)}>
+            <ChevronRight aria-hidden="true" />
+          </button>
+          {edges.pages > 1 && (
+            <div className="foh-dots" aria-hidden="true">
+              {Array.from({ length: edges.pages }).map((_, i) => (
+                <span key={i} className={i === edges.page ? "is-on" : ""} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/* ============================================================================
+   Latest News & Stories
+============================================================================ */
+
+function NewsCard({ load, onRetry }: { load: Load<HomeNews[]>; onRetry: () => void }): React.JSX.Element {
+  const { tx } = useOrgHomeText();
+  const fmt = useDate();
+  const navigate = useNavigate();
+  const [saved, setSaved] = useState<Record<string, boolean>>({});
+  const [flash, setFlash] = useFlash();
+  const [idx, setIdx] = useState(0);
+
+  const items = load.state === "ready" ? load.data : [];
+  const a = items[Math.min(idx, Math.max(0, items.length - 1))];
+
+  const save = async (n: HomeNews) => {
+    if (!getAuthToken()) {
+      navigate(`/login?returnTo=${encodeURIComponent("/organizations")}`);
+      return;
+    }
+    const on = !saved[n.id];
+    try {
+      const r = await newsApi.bookmark(n.id, on);
+      setSaved((s) => ({ ...s, [n.id]: Boolean(r?.on ?? on) }));
+    } catch {
+      setFlash(tx("sectionError"));
+    }
+  };
+
+  return (
+    <Card icon={Newspaper} title={tx("latestNews")} action={<HeadLink to="/news">{tx("viewAllNews")}</HeadLink>} className="foh-news">
+      {load.state === "loading" ? (
+        <Skeletons n={1} h={190} />
+      ) : load.state === "error" ? (
+        <SectionError onRetry={onRetry} />
+      ) : !a ? (
+        <Empty>{tx("noNews")}</Empty>
+      ) : (
+        <>
+          <article className="foh-news__lead">
+            <Link to={a.url} className="foh-news__img" aria-hidden="true" tabIndex={-1}>
+              {a.imageUrl ? <img src={a.imageUrl} alt="" loading="lazy" decoding="async" /> : <Newspaper />}
+            </Link>
+            <div className="foh-news__body">
+              {a.category && <span className="foh-tag">{a.category.replace(/_/g, " ")}</span>}
+              <h3>
+                <Link to={a.url}>{a.headline}</Link>
+              </h3>
+              <p className="foh-news__meta">
+                <span>{a.outlet.name}</span>
+                {a.publishedAt && <span>· {fmt(a.publishedAt)}</span>}
+                {a.views > 0 && (
+                  <span>
+                    · {a.views.toLocaleString()} {tx("views")}
+                  </span>
+                )}
+              </p>
+              <div className="foh-news__actions">
+                <Link to={a.url} className="foh-btn foh-btn--outline foh-btn--sm">
+                  {tx("readArticle")} <ArrowRight aria-hidden="true" />
+                </Link>
+                <button type="button" className="foh-icon-btn" aria-pressed={Boolean(saved[a.id])} aria-label={saved[a.id] ? tx("saved") : tx("save")} onClick={() => save(a)}>
+                  {saved[a.id] ? <BookmarkCheck aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
+                </button>
+                <button
+                  type="button"
+                  className="foh-icon-btn"
+                  aria-label={tx("share")}
+                  onClick={async () => (await shareLink(a.url, a.headline)) === "copied" && setFlash(tx("linkCopied"))}
+                >
+                  <Share2 aria-hidden="true" />
+                </button>
+                {flash && (
+                  <span className="foh-flash" role="status">
+                    {flash}
+                  </span>
+                )}
+              </div>
+            </div>
+          </article>
+          {items.length > 1 && (
+            <ul className="foh-news__more" aria-label={tx("moreStories")}>
+              {items.map((n, i) =>
+                i === idx ? null : (
+                  <li key={n.id}>
+                    <button type="button" onClick={() => setIdx(i)} className="foh-news__pick">
+                      <span>{n.headline}</span>
+                      <small>
+                        {n.outlet.name}
+                        {n.publishedAt ? ` · ${fmt(n.publishedAt, { month: "short", day: "numeric" })}` : ""}
+                      </small>
+                    </button>
+                  </li>
+                ),
+              )}
+            </ul>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+/* ============================================================================
+   Find Your People
+============================================================================ */
+
+function OrgCard({ o, onFollow }: { o: HomeOrg; onFollow: (o: HomeOrg) => void }): React.JSX.Element {
+  const { tx } = useOrgHomeText();
+  const cat = categoryInfo(o.type);
+  return (
+    <article className="foh-org">
+      <OrgLogoBox name={o.name} url={o.logoUrl || null} icon={cat.icon} className="foh-org__logo" />
+      <h3 title={o.name}>{o.name}</h3>
+      <small className="foh-org__type">{typeLabel(o.type) || cat.label}</small>
+      {o.location && (o.location.city || o.location.country) && (
+        <small className="foh-org__loc">
+          <MapPin aria-hidden="true" /> {[o.location.city, o.location.country].filter(Boolean).join(", ")}
+        </small>
+      )}
+      <div className="foh-org__btns">
+        <Link to={orgUrl(o.id)} className="foh-btn foh-btn--outline foh-btn--xs">
+          {tx("view")}
+        </Link>
+        <button type="button" className={"foh-btn foh-btn--xs " + (o.following ? "foh-btn--soft" : "foh-btn--outline")} aria-pressed={o.following} onClick={() => onFollow(o)}>
+          {o.following ? tx("following") : tx("follow")}
+        </button>
+      </div>
+    </article>
+  );
+}
+
+function FindPeople({ load, onRetry }: { load: Load<OrgDirectory>; onRetry: () => void }): React.JSX.Element {
+  const { tx } = useOrgHomeText();
+  const navigate = useNavigate();
+  const [q, setQ] = useState("");
+  const [result, setResult] = useState<Load<OrgDirectory>>(load);
+  const [msg, setMsg] = useFlash();
+
+  useEffect(() => setResult(load), [load]);
+
+  useEffect(() => {
+    const text = q.trim();
+    if (!text) {
+      setResult(load);
+      return;
+    }
+    const c = new AbortController();
+    const t = window.setTimeout(() => {
+      setResult({ state: "loading" });
+      searchOrgDirectory({ q: text }, c.signal)
+        .then((r) => !c.signal.aborted && setResult({ state: "ready", data: r }))
+        .catch(() => !c.signal.aborted && setResult({ state: "error" }));
+    }, 300);
+    return () => {
+      window.clearTimeout(t);
+      c.abort();
+    };
+  }, [q, load]);
+
+  const follow = async (o: HomeOrg) => {
+    if (!getAuthToken()) {
+      setMsg(tx("signInToFollow"));
+      navigate(`/login?returnTo=${encodeURIComponent("/organizations")}`);
+      return;
+    }
+    const set = (following: boolean) =>
+      setResult((r) => (r.state === "ready" ? { state: "ready", data: { ...r.data, items: r.data.items.map((x) => (x.id === o.id ? { ...x, following } : x)) } } : r));
+    set(!o.following);
+    try {
+      const s = o.following ? await unfollowOrganization(o.id) : await followOrganization(o.id);
+      set(Boolean(s.following));
+    } catch {
+      set(o.following);
+      setMsg(tx("sectionError"));
+    }
+  };
+
+  return (
+    <Card
+      icon={Users}
+      title={tx("findPeople")}
+      sub={tx("findPeopleSub")}
+      action={<HeadLink to={q.trim() ? `/organizations/discover?search=${encodeURIComponent(q.trim())}` : "/organizations/discover"}>{tx("browseAll")}</HeadLink>}
+      className="foh-people"
+    >
+      <label className="foh-search">
+        <Search aria-hidden="true" />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx("searchOrgs")} aria-label={tx("searchOrgs")} maxLength={80} />
+      </label>
+      {msg && (
+        <p className="foh-flash" role="status">
+          {msg}
+        </p>
+      )}
+      {result.state === "loading" ? (
+        <Skeletons n={5} h={150} className="foh-orgs" />
+      ) : result.state === "error" ? (
+        <SectionError onRetry={onRetry} />
+      ) : result.data.items.length === 0 ? (
+        <Empty>{tx("noOrgs")}</Empty>
+      ) : (
+        <div className="foh-orgs">
+          {result.data.items.slice(0, 5).map((o) => (
+            <OrgCard key={o.id} o={o} onFollow={follow} />
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/* ============================================================================
+   Upcoming Events
+============================================================================ */
+
+function eventWhen(e: HomeEvent, locale: string): string {
+  if (!e.startDate) return "";
+  try {
+    const d = new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: e.timeZone || undefined, timeZoneName: "short" });
+    return d.format(new Date(e.startDate));
+  } catch {
+    return new Date(e.startDate).toLocaleString();
+  }
+}
+
+function Events({ load, onRetry }: { load: Load<HomeEvent[]>; onRetry: () => void }): React.JSX.Element {
+  const { tx, locale } = useOrgHomeText();
+  return (
+    <Card icon={CalendarDays} title={tx("upcomingEvents")} action={<HeadLink to="/events">{tx("viewCalendar")}</HeadLink>} className="foh-events">
+      {load.state === "loading" ? (
+        <Skeletons n={3} h={64} />
+      ) : load.state === "error" ? (
+        <SectionError onRetry={onRetry} />
+      ) : load.data.length === 0 ? (
+        <Empty>{tx("noEvents")}</Empty>
+      ) : (
+        <ul className="foh-evlist">
+          {load.data.map((e) => (
+            <li key={e.id} className="foh-ev">
+              <Link to={`/events/${encodeURIComponent(e.id)}`} className="foh-ev__img" tabIndex={-1} aria-hidden="true">
+                {e.coverImageUrl ? <img src={assetUrl(e.coverImageUrl) ?? ""} alt="" loading="lazy" decoding="async" /> : <CalendarDays />}
+              </Link>
+              <div className="foh-ev__body">
+                <Link to={`/events/${encodeURIComponent(e.id)}`} className="foh-ev__title">
+                  {e.title}
+                </Link>
+                <small>
+                  {[e.organization?.name, e.category].filter(Boolean).join(" · ")}
+                  {e.registration && ` · ${e.registration === "paid" ? tx("paid") : tx("free")}`}
+                </small>
+                <small className="foh-ev__when">
+                  <CalendarDays aria-hidden="true" /> {eventWhen(e, locale)}
+                </small>
+                <small className="foh-ev__where">
+                  {e.isOnline ? <Video aria-hidden="true" /> : <MapPin aria-hidden="true" />} {e.isOnline ? tx("online") : e.location}
+                </small>
+              </div>
+              {e.registration ? (
+                <Link to={`/events/${encodeURIComponent(e.id)}/register`} className="foh-btn foh-btn--primary foh-btn--sm">
+                  {tx("register")}
+                </Link>
+              ) : (
+                <Link to={`/events/${encodeURIComponent(e.id)}`} className="foh-btn foh-btn--outline foh-btn--sm">
+                  {tx("viewEvent")}
+                </Link>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/* ============================================================================
+   Community Media & Resources
+============================================================================ */
+
+function CommunityMedia({ first, onShare }: { first: Load<MediaPage>; onShare: () => void }): React.JSX.Element {
+  const { tx } = useOrgHomeText();
+  const [tab, setTab] = useState("for_you");
+  const [q, setQ] = useState("");
+  const [load, setLoad] = useState<Load<MediaPage>>(first);
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    if (tab === "for_you" && !q.trim() && nonce === 0) {
+      setLoad(first);
+      return;
+    }
+    const c = new AbortController();
+    const t = window.setTimeout(
+      () => {
+        setLoad({ state: "loading" });
+        getOrgHomeMedia({ filter: tab, q: q.trim() }, c.signal)
+          .then((r) => !c.signal.aborted && setLoad({ state: "ready", data: r }))
+          .catch(() => !c.signal.aborted && setLoad({ state: "error" }));
+      },
+      q.trim() ? 300 : 0,
+    );
+    return () => {
+      window.clearTimeout(t);
+      c.abort();
+    };
+  }, [tab, q, first, nonce]);
+
+  const all = `/organizations/media?filter=${encodeURIComponent(tab)}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ""}`;
+
+  return (
+    <Card
+      icon={PlayCircle}
+      title={tx("communityMedia")}
+      sub={tx("communityMediaSub")}
+      action={
+        <button type="button" className="foh-btn foh-btn--primary foh-btn--sm" onClick={onShare}>
+          + {tx("shareMedia")}
+        </button>
+      }
+      className="foh-community"
+    >
+      <div className="foh-filters">
+        <div className="foh-tabs" role="tablist" aria-label={tx("communityMedia")}>
+          {MEDIA_TABS.map((t) => (
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? "is-on" : ""} onClick={() => setTab(t.id)}>
+              {tx(t.key)}
+            </button>
+          ))}
+        </div>
+        <label className="foh-search foh-search--sm">
+          <Search aria-hidden="true" />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx("searchMedia")} aria-label={tx("searchMedia")} maxLength={80} />
+        </label>
+      </div>
+      {load.state === "loading" ? (
+        <Skeletons n={4} h={210} className="foh-mgrid" />
+      ) : load.state === "error" ? (
+        <SectionError onRetry={() => setNonce((n) => n + 1)} />
+      ) : load.data.items.length === 0 ? (
+        <Empty>{tx("noMedia")}</Empty>
+      ) : (
+        <div className="foh-mgrid">
+          {load.data.items.slice(0, 4).map((m) => (
+            <MediaCard key={m.id} m={m} />
+          ))}
+        </div>
+      )}
+      <div className="foh-center">
+        <Link to={all} className="foh-btn foh-btn--outline foh-btn--sm">
+          {tx("exploreAll")} <ArrowRight aria-hidden="true" />
+        </Link>
+      </div>
+    </Card>
+  );
+}
+
+/* ============================================================================
+   Live Now
+============================================================================ */
+
+function LiveNow({ items }: { items: HomeLive[] }): React.JSX.Element {
+  const { tx } = useOrgHomeText();
+  const [first, ...rest] = items;
+  return (
+    <Card icon={Radio} title={tx("liveNow")} className="foh-live" id="live-now">
+      <Link to={first.url} className="foh-live__main">
+        <span className="foh-live__img">
+          {first.thumbnailUrl ? <img src={assetUrl(first.thumbnailUrl) ?? ""} alt="" loading="lazy" decoding="async" /> : <Radio aria-hidden="true" />}
+          <span className="foh-live__badge">● LIVE</span>
+          {first.viewers !== null && (
+            <span className="foh-live__viewers">
+              <Eye aria-hidden="true" /> {first.viewers.toLocaleString()} <span className="foh-sr">{tx("watching")}</span>
+            </span>
+          )}
+        </span>
+        <strong>{first.title}</strong>
+        {first.organization && <small>{first.organization.name}</small>}
+      </Link>
+      {rest.map((l) => (
+        <Link key={l.id} to={l.url} className="foh-live__row">
+          <span className="foh-live__dot" aria-hidden="true" />
+          <span>
+            <strong>{l.title}</strong>
+            {l.organization && <small>{l.organization.name}</small>}
+          </span>
+          <span className="foh-live__watch">{tx("watchLive")}</span>
+        </Link>
+      ))}
+    </Card>
+  );
+}
+
+/* ============================================================================
+   Page
+============================================================================ */
+
+export default function OrganizationsHomePage(): React.JSX.Element {
+  useOrgFonts("#ffffff");
+  const { tx, cat, language } = useOrgHomeText();
+  const fmt = useDate();
+  const online = useOnline();
+  const [data, setData] = useState<OrgHomeResponse | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  const [sharing, setSharing] = useState(false);
+  const [support, setSupport] = useState<Availability | null>(null);
+
+  useEffect(() => {
+    const c = new AbortController();
+    setFailed(false);
+    getOrgHome(null, c.signal)
+      .then((r) => !c.signal.aborted && setData(r))
+      .catch(() => !c.signal.aborted && setFailed(true));
+    return () => c.abort();
+  }, [nonce]);
+
+  useEffect(() => {
+    let alive = true;
+    ssApi
+      .availability()
+      .then((a) => alive && setSupport(a))
+      .catch(() => alive && setSupport(null));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    document.title = "Fockis Organizations — Create, Manage, and Grow Your Organization";
+  }, []);
+
+  const retry = useCallback(() => {
+    setData(null);
+    setNonce((n) => n + 1);
+  }, []);
+
+  const section = useMemo(
+    () =>
+      function pick<T>(s: SectionResult<T> | undefined): Load<T> {
+        if (failed) return { state: "error" };
+        return fromSection(s);
+      },
+    [failed],
+  );
+
+  const featured = section(data?.featuredMedia);
+  const news = section(data?.news);
+  const orgs = section(data?.organizations);
+  const events = section(data?.events);
+  const media = section(data?.media);
+  const live = data?.live.ok ? data.live.data : [];
+  const ann = section<HomeAnnouncement[]>(data?.announcements);
+  const lang = (["en", "fr", "ht", "es"].includes(language) ? language : "en") as "en" | "fr" | "ht" | "es";
+
+  return (
+    <div className="fo fol foh">
+      <OrgPublicHeader />
+
+      {!online && (
+        <div className="foh-offline" role="status">
+          <WifiOff aria-hidden="true" /> {tx("offline")}
+        </div>
+      )}
+
+      {/* ------------------------------------------------ original banner */}
+      <section className="fol-hero foh-hero" aria-labelledby="fol-hero-title">
         <div className="fol-hero__canvas">
           <div className="fol-hero__text">
             <h1 id="fol-hero-title" className="fol-hero__logo">
@@ -231,37 +832,21 @@ export default function OrganizationsHomePage(): React.JSX.Element {
               Your Organization on Fockis.
             </p>
             <BrushUnderline />
-            <div className="fol-hero__cta">
-              <Link to="/organizations/new" className="fo-btn fo-btn--primary fo-btn--lg">
-                Create your organization <ArrowRight aria-hidden="true" />
-              </Link>
-              <Link to="/organizations/discover" className="fo-btn fo-btn--secondary fo-btn--lg">
-                Discover organizations
-              </Link>
-            </div>
           </div>
 
           <div className="fol-panels">
             <picture>
               <source srcSet={HERO_PANELS_WEBP} type="image/webp" />
-              <img className="fol-panels__photo" src={HERO_PANELS} alt="" draggable={false} />
+              <img className="fol-panels__photo" src={HERO_PANELS} alt="" draggable={false} fetchPriority="high" width={1022} height={680} />
             </picture>
             {PANELS.map((p) => {
               const Icon = byId(p.id).icon;
               return (
-                <Link
-                  key={p.id}
-                  to={discoverLink(p.id)}
-                  className="fol-band"
-                  style={{ clipPath: p.clip, WebkitClipPath: p.clip }}
-                  aria-label={`Discover ${byId(p.id).label} organizations`}
-                >
+                <Link key={p.id} to={discoverLink(p.id)} className="fol-band" style={{ clipPath: p.clip, WebkitClipPath: p.clip }} aria-label={cat(p.id)}>
                   <span className="fol-band__label" style={{ left: `${p.cx}%` }}>
                     <Icon className="fol-band__icon" aria-hidden="true" strokeWidth={1.6} />
                     <span>
-                      {p.label[0]}
-                      <br />
-                      {p.label[1]}
+                      <TwoLines text={cat(p.id)} />
                     </span>
                   </span>
                 </Link>
@@ -271,300 +856,181 @@ export default function OrganizationsHomePage(): React.JSX.Element {
 
           <Waves />
         </div>
+      </section>
 
-        <ul className="fol-row" aria-label="More organization categories">
-          {ROW.map((r) => {
-            const Icon = byId(r.id).icon;
-            return (
-              <li key={r.id}>
-                <Link to={discoverLink(r.id)} className={`fol-row__item fol-row__item--${r.tone}`}>
-                  <Icon aria-hidden="true" strokeWidth={1.7} />
+      <main className="foh-main">
+        {/* ------------------------------------ featured media + news */}
+        <div className="foh-wrap foh-row foh-row--60-40 foh-row--lift">
+          <FeaturedMedia load={featured} onRetry={retry} />
+          <NewsCard load={news} onRetry={retry} />
+        </div>
+
+        {/* ------------------------------------------------ categories */}
+        <nav className="foh-wrap" aria-label={tx("categories")}>
+          <ul className="foh-cats">
+            {PLATFORM_CATEGORIES.map((c) => (
+              <li key={c.id}>
+                <Link to={discoverLink(c.id)} className="foh-cat">
+                  <c.icon aria-hidden="true" strokeWidth={1.7} />
                   <span>
-                    {r.label[0]}
-                    {r.label[1] && (
-                      <>
-                        <br />
-                        {r.label[1]}
-                      </>
-                    )}
+                    <TwoLines text={cat(c.id)} />
                   </span>
                 </Link>
               </li>
-            );
-          })}
-        </ul>
-      </section>
-
-      {/* ---------------------------------------------------- 1. intro */}
-      <section className="fol-section fol-intro">
-        <div className="fol-wrap fol-intro__grid">
-          <div>
-            <span className="fol-eyebrow">Fockis Organizations</span>
-            <h2>One professional home for every kind of organization.</h2>
-          </div>
-          <div className="fol-intro__text">
-            <p>
-              Fockis Organizations gives churches, companies, charities, clubs, teams, civic groups and communities everything they
-              need to run their organization and bring their people together — a public website, a member portal and a complete
-              administration workspace, all connected to the Fockis accounts your people already use.
-            </p>
-            <p>
-              Start with the essentials and switch on the tools that fit your organization. A church sees ministries and services; a
-              business sees employees and teams; a sports club sees athletes and teams.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* ------------------------------------- 2. organization management */}
-      <section className="fol-section">
-        <div className="fol-wrap">
-          <header className="fol-heading">
-            <span className="fol-eyebrow">Organization management</span>
-            <h2>Everything your organization runs on</h2>
-            <p>Structure, activities and communication, organized the way you work.</p>
-          </header>
-          <div className="fol-cards">
-            {ORG_FEATURES.map((f) => (
-              <article key={f.title} className="fol-card">
-                <span className="fol-card__icon">
-                  <f.icon aria-hidden="true" />
-                </span>
-                <h3>{f.title}</h3>
-                <p>{f.text}</p>
-              </article>
             ))}
-          </div>
-        </div>
-      </section>
+          </ul>
+        </nav>
 
-      {/* ------------------------------------------- 3. member management */}
-      <section className="fol-section fol-section--tint">
-        <div className="fol-wrap">
-          <header className="fol-heading">
-            <span className="fol-eyebrow">Member management</span>
-            <h2>Know your people. Serve them well.</h2>
-            <p>From the first application to years of history, every member has a clear, secure record.</p>
-          </header>
-          <div className="fol-cards">
-            {MEMBER_FEATURES.map((f) => (
-              <article key={f.title} className="fol-card">
-                <span className="fol-card__icon fol-card__icon--violet">
-                  <f.icon aria-hidden="true" />
-                </span>
-                <h3>{f.title}</h3>
-                <p>{f.text}</p>
-              </article>
-            ))}
-          </div>
+        {/* ---------------------------------------- people + events */}
+        <div className="foh-wrap foh-row foh-row--66-34">
+          <FindPeople load={orgs} onRetry={retry} />
+          <Events load={events} onRetry={retry} />
         </div>
-      </section>
 
-      {/* ------------------------------------------ 4. public websites */}
-      <section className="fol-section">
-        <div className="fol-wrap fol-split">
-          <div>
-            <span className="fol-eyebrow">Public organization websites</span>
-            <h2>A beautiful public page, ready on day one</h2>
-            <p className="fol-lead">
-              Every organization gets its own public website on Fockis — cover photo, about, mission and vision, departments, groups,
-              events, announcements, media and locations — with Follow, Join and membership requests built in.
-            </p>
-            <ul className="fol-checks">
-              <li>Works for visitors without signing in</li>
-              <li>Shows only what you publish — private details never appear</li>
-              <li>Adapts to your kind of organization</li>
-              <li>Your permanent address: yourname.fockis.com</li>
+        {/* ---------------------------------------- media + live now */}
+        <div className={"foh-wrap foh-row" + (live.length ? " foh-row--66-34" : "")}>
+          <CommunityMedia first={media} onShare={() => setSharing(true)} />
+          {live.length > 0 && <LiveNow items={live} />}
+        </div>
+
+        {/* ------------------------------------------- announcements */}
+        <div className="foh-wrap">
+          <Card icon={Megaphone} title={tx("announcements")} sub={tx("announcementsSub")} className="foh-ann" id="announcements">
+            {ann.state === "loading" ? (
+              <Skeletons n={2} h={64} className="foh-annlist" />
+            ) : ann.state === "error" ? (
+              <SectionError onRetry={retry} />
+            ) : ann.data.length === 0 ? (
+              <Empty>{tx("noAnnouncements")}</Empty>
+            ) : (
+              <ul className="foh-annlist">
+                {ann.data.map((a) => (
+                  <li key={a.id}>
+                    <Link to={a.url} className="foh-annitem">
+                      <OrgLogoBox name={a.organization?.name} url={a.organization?.logoUrl || null} icon={Megaphone} className="foh-annitem__icon" />
+                      <span>
+                        <strong>{a.title}</strong>
+                        <small>
+                          {a.organization?.name}
+                          {a.publishedAt ? ` · ${fmt(a.publishedAt)}` : ""}
+                        </small>
+                        {a.preview && <em>{a.preview}</em>}
+                      </span>
+                      <span className="foh-annitem__more">{tx("viewDetails")}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+
+        {/* ----------------------------- everything your organization needs */}
+        <section className="foh-wrap" aria-labelledby="foh-needs">
+          <div className="foh-needs">
+            <header className="foh-needs__head">
+              <ClipboardList className="foh-needs__icon" aria-hidden="true" />
+              <div>
+                <h2 id="foh-needs">{tx("everything")}</h2>
+                <p>{tx("everythingSub")}</p>
+              </div>
+              <Link to="/organizations/new" className="foh-btn foh-btn--gold">
+                {tx("createYourOrg")} <ArrowRight aria-hidden="true" />
+              </Link>
+            </header>
+            <ul className="foh-needs__grid">
+              {TOOLS.map((t) => (
+                <li key={t.key} className="foh-tool">
+                  <t.icon aria-hidden="true" />
+                  <span>{t.label[lang]}</span>
+                </li>
+              ))}
             </ul>
           </div>
-          <div className="fol-browser" aria-hidden="true">
-            <div className="fol-browser__bar">
-              <span />
-              <span />
-              <span />
-              <em>yourname.fockis.com</em>
-            </div>
-            <div className="fol-browser__hero">
-              <strong>Your Organization</strong>
-              <small>Your mission, in one line.</small>
-              <span className="fol-browser__btns">
-                <i>Join</i>
-                <i className="is-light">Plan a visit</i>
-              </span>
-            </div>
-            <div className="fol-browser__tiles">
-              <span>
-                <CalendarDays /> Events
-              </span>
-              <span>
-                <Network /> Departments
-              </span>
-              <span>
-                <UsersRound /> Groups
-              </span>
-              <span>
-                <ImageIcon /> Media
-              </span>
-            </div>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ----------------------------------------- 5. administration */}
-      <section className="fol-section fol-section--navy">
-        <div className="fol-wrap">
-          <header className="fol-heading fol-heading--light">
-            <span className="fol-eyebrow">Organization administration</span>
-            <h2>A complete administration workspace</h2>
-            <p>Built for owners, administrators and leaders — each sees exactly the tools their role allows.</p>
-          </header>
-          <div className="fol-cards fol-cards--4">
-            {ADMIN_TOOLS.map((f) => (
-              <article key={f.title} className="fol-card fol-card--glass">
-                <span className="fol-card__icon fol-card__icon--light">
-                  <f.icon aria-hidden="true" />
-                </span>
-                <h3>{f.title}</h3>
-                <p>{f.text}</p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ----------------------------------------------- 6. discover */}
-      <section className="fol-section">
-        <div className="fol-wrap">
-          <header className="fol-heading fol-heading--row">
-            <div>
-              <span className="fol-eyebrow">Discover organizations</span>
-              <h2>Find your people on Fockis</h2>
-            </div>
-            <Link to="/organizations/discover" className="fo-btn fo-btn--secondary">
-              Browse all <ArrowRight aria-hidden="true" />
-            </Link>
-          </header>
-
-          <div className="fol-chips">
-            {PLATFORM_CATEGORIES.map((c) => (
-              <Link key={c.id} to={discoverLink(c.id)} className="fol-chip">
-                <c.icon aria-hidden="true" />
-                {c.label}
+        {/* ------------------------------- public presence + why fockis */}
+        <div className="foh-wrap">
+          <div className="foh-presence">
+            <div className="foh-presence__text">
+              <h2>{tx("presence")}</h2>
+              <p>{tx("presenceText")}</p>
+              <Link to="/organizations/discover" className="foh-btn foh-btn--primary foh-btn--sm">
+                {tx("explorePublic")} <ArrowRight aria-hidden="true" />
               </Link>
-            ))}
-          </div>
-
-          {orgsState === "loading" ? (
-            <div className="fol-orgs" aria-busy="true">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="fo-skeleton" style={{ height: 150 }} />
-              ))}
             </div>
-          ) : orgsState === "error" ? (
-            <p className="fol-note">Organizations could not be loaded right now. You can still browse the full directory.</p>
-          ) : orgs.length === 0 ? (
-            <p className="fol-note">
-              No public organizations yet. <Link to="/organizations/new">Be the first to create one.</Link>
-            </p>
-          ) : (
-            <div className="fol-orgs">
-              {orgs.map((o) => {
-                const cat = categoryInfo(o.organizationType);
-                return (
-                  <Link key={o.id} to={`/organizations/${encodeURIComponent(o.id)}`} className="fol-org">
-                    <OrgLogoBox name={o.name} url={o.logoUrl} icon={cat.icon} className="fol-org__logo" />
-                    <span className="fol-org__body">
-                      <strong>{o.name}</strong>
-                      <small>
-                        {typeLabel(o.organizationType)}
-                        {o.mainLocation?.city ? ` · ${o.mainLocation.city}` : ""}
-                      </small>
-                      {o.description && <span className="fol-org__desc">{o.description}</span>}
-                    </span>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* ----------------------------------------------- 7. benefits */}
-      <section className="fol-section fol-section--tint">
-        <div className="fol-wrap">
-          <header className="fol-heading">
-            <span className="fol-eyebrow">Why Fockis</span>
-            <h2>The benefits of running your organization on Fockis</h2>
-          </header>
-          <div className="fol-benefits">
-            {BENEFITS.map((b) => (
-              <div key={b.title} className="fol-benefit">
-                <b.icon aria-hidden="true" />
-                <div>
-                  <h3>{b.title}</h3>
-                  <p>{b.text}</p>
-                </div>
+            <div className="foh-browser" aria-hidden="true">
+              <div className="foh-browser__bar">
+                <FockisFMark size={14} />
+                <b>Your Organization</b>
+                <span>yourname.fockis.com</span>
               </div>
-            ))}
+              <div className="foh-browser__hero">
+                <strong>Welcome to Your Organization</strong>
+                <small>Your mission, in one line.</small>
+                <i>Join</i>
+              </div>
+              <div className="foh-browser__tiles">
+                <span>
+                  <CalendarDays /> Events
+                </span>
+                <span>
+                  <Network /> Groups
+                </span>
+                <span>
+                  <ImageIcon /> Media
+                </span>
+                <span>
+                  <Headphones /> Live
+                </span>
+              </div>
+            </div>
+            <div className="foh-why">
+              <h2>{tx("whyFockis")}</h2>
+              <ul>
+                {WHY[lang].map((w) => (
+                  <li key={w}>
+                    <CircleCheck aria-hidden="true" /> {w}
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </div>
-      </section>
 
-      {/* -------------------------------------------------- 8. CTA */}
-      <section className="fol-cta">
-        <div className="fol-wrap fol-cta__inner">
-          <div>
-            <h2>Create your organization on Fockis today.</h2>
-            <p>Four short steps: details, branding, locations and settings. Free to start.</p>
-          </div>
-          <div className="fol-cta__actions">
-            <Link to="/organizations/new" className="fo-btn fo-btn--light fo-btn--lg">
-              Create Organization <ArrowRight aria-hidden="true" />
+        {/* --------------------------------------------------- support */}
+        <section className="foh-wrap" aria-labelledby="foh-help">
+          <div className="foh-help">
+            <div className="foh-help__text">
+              <LifeBuoy className="foh-help__icon" aria-hidden="true" />
+              <div>
+                <h2 id="foh-help">{tx("helpTitle")}</h2>
+                <p>
+                  {tx("helpSub")}
+                  {support?.enabled && support.label && (
+                    <span className={`foh-support foh-support--${support.state}`}>
+                      <BadgeCheck aria-hidden="true" /> {support.label}
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+            <Link to="/support/help-center" className="foh-helpbtn">
+              <HelpCircle aria-hidden="true" /> {tx("helpCenter")}
             </Link>
-            {!signedIn && (
-              <Link to={"/login?returnTo=" + encodeURIComponent("/organizations/new")} className="fol-cta__link">
-                Sign in first
-              </Link>
-            )}
+            <Link to="/support/request-service" className="foh-helpbtn">
+              <FileText aria-hidden="true" /> {tx("requestService")}
+            </Link>
+            <Link to="/support/contact" className="foh-helpbtn">
+              <Headphones aria-hidden="true" /> {tx("contactSupport")}
+            </Link>
           </div>
-        </div>
-      </section>
+        </section>
+      </main>
 
-      {/* ----------------------------------------------- 9. footer */}
-      <footer className="fol-footer">
-        <div className="fol-wrap fol-footer__grid">
-          <div className="fol-footer__brand">
-            <span className="fol-footer__logo">
-              <FockisFMark size={30} />
-              <span>
-                <strong>Fockis</strong> Organizations
-              </span>
-            </span>
-            <p>Create, manage and grow your organization on Fockis.</p>
-          </div>
-          <nav aria-label="Organizations">
-            <h3>Organizations</h3>
-            <Link to="/organizations/discover">Discover</Link>
-            <Link to="/organization/me">My Organizations</Link>
-            <Link to="/organizations/new">Create Organization</Link>
-          </nav>
-          <nav aria-label="Categories">
-            <h3>Categories</h3>
-            {(["faith", "business", "nonprofit", "sports", "social"] as PlatformCategory[]).map((id) => (
-              <Link key={id} to={discoverLink(id)}>
-                {byId(id).label}
-              </Link>
-            ))}
-          </nav>
-          <nav aria-label="Fockis">
-            <h3>Fockis</h3>
-            <Link to="/">Fockis home</Link>
-            <Link to="/organization-identity">Organization identity</Link>
-            {!signedIn && <Link to={"/login?returnTo=" + encodeURIComponent("/organizations")}>Sign In</Link>}
-          </nav>
-        </div>
-        <div className="fol-wrap fol-footer__bottom">© {new Date().getFullYear()} Fockis. All rights reserved.</div>
-      </footer>
+      <OrgPublicFooter />
+
+      {sharing && <ShareMediaDialog onClose={() => setSharing(false)} />}
     </div>
   );
 }

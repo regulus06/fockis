@@ -11,7 +11,7 @@ import { BarChart3, Bell, BellOff, CheckCircle2, Clock, Copy, ExternalLink, Eye,
 
 import { websiteStudioApi } from "../../website-studio/services/websiteStudioApi";
 import type { WebsiteDomain } from "../../website-studio/types/studio";
-import { CATEGORY_LABELS, FOLLOW_PREF_LABELS, LANGUAGE_LABELS, MEDIA_TYPE_LABELS, compact, fmtDate, money, newsApi, newsError, timeAgo, type Analytics } from "../newsApi";
+import { ORGANIZATION_CATEGORIES, CATEGORY_LABELS, FOLLOW_PREF_LABELS, LANGUAGE_LABELS, MEDIA_TYPE_LABELS, compact, fmtDate, money, newsApi, newsError, timeAgo, type Analytics } from "../newsApi";
 import { Empty, Field, OutletLogo, Skeleton } from "../NewsParts";
 import { PageTitle, useAdmin } from "./AdminShell";
 import { Stat } from "./AdminDashboard";
@@ -906,6 +906,42 @@ export function SettingsPage() {
           <Field label="Support message" hint="Shown on your Support page.">
             <textarea className="nm-input" rows={3} maxLength={600} value={s.supportMessage} onChange={(e) => setS({ ...s, supportMessage: e.target.value })} placeholder="Your support helps us continue independent journalism, investigate important stories, and serve our community." />
           </Field>
+          <h2 className="nm-card__title nm-mt">Fockis Organizations</h2>
+          <label className="nm-check">
+            <input
+              type="checkbox"
+              checked={Boolean(s.organizationsDefault?.enabled)}
+              onChange={(e) => setS({ ...s, organizationsDefault: { categories: [], allowFeatured: false, ...s.organizationsDefault, enabled: e.target.checked } })}
+            />{" "}
+            Show new articles on Fockis Organizations by default
+          </label>
+          {s.organizationsDefault?.enabled && (
+            <div role="group" aria-label="Default organization categories" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: "2px 10px" }}>
+              {ORGANIZATION_CATEGORIES.map((c) => {
+                const cur = s.organizationsDefault?.categories ?? [];
+                return (
+                  <label key={c.id} className="nm-check nm-small">
+                    <input
+                      type="checkbox"
+                      checked={cur.includes(c.id)}
+                      onChange={() =>
+                        setS({
+                          ...s,
+                          organizationsDefault: {
+                            enabled: true,
+                            allowFeatured: Boolean(s.organizationsDefault?.allowFeatured),
+                            categories: cur.includes(c.id) ? cur.filter((x) => x !== c.id) : [...cur, c.id],
+                          },
+                        })
+                      }
+                    />{" "}
+                    {c.label}
+                  </label>
+                );
+              })}
+            </div>
+          )}
+          <p className="nm-muted nm-small">Each article can still be changed in its Publication & Distribution settings. Existing articles are not changed.</p>
           <h2 className="nm-card__title nm-mt">Verification</h2>
           <p className="nm-muted">{outlet.verified ? "Your media is officially verified by Fockis." : "The verification badge is granted only through Fockis's verification review. It cannot be added from here."}</p>
           <h2 className="nm-card__title nm-mt">Media type</h2>

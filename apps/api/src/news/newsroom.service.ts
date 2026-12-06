@@ -17,6 +17,7 @@ import { Model, Types } from 'mongoose';
 
 import type { RequestUser } from '../website-studio/common/request-user';
 import { websiteUrl } from '../website-studio/common/website-studio.config';
+import { cleanOrganizationsDistribution } from '../org/home/org-categories';
 import { WebsitesService } from '../website-studio/websites/websites.service';
 import { WebsiteAiService } from '../website-studio/ai/website-ai.service';
 import { DEFAULT_ROLE_PERMISSIONS, NewsAccessService, ROLE_LABELS, iso, isOid, oid, safeUrl, sameId, sanitizeHtml, slugify, str, textOf, type Actor } from './news-access.service';
@@ -174,6 +175,11 @@ export class NewsroomService implements OnModuleInit, OnModuleDestroy {
         seoTitle: o.settings?.seoTitle || '',
         seoDescription: o.settings?.seoDescription || '',
         allowIndexing: o.settings?.allowIndexing !== false,
+        organizationsDefault: {
+          enabled: Boolean(o.settings?.organizationsDefault?.enabled),
+          categories: o.settings?.organizationsDefault?.categories ?? [],
+          allowFeatured: Boolean(o.settings?.organizationsDefault?.allowFeatured),
+        },
       },
       live: {
         tvStreamUrl: o.live?.tvStreamUrl || '',
@@ -353,6 +359,14 @@ export class NewsroomService implements OnModuleInit, OnModuleDestroy {
         seoTitle: s.seoTitle === undefined ? cur.seoTitle ?? '' : str(s.seoTitle, 70),
         seoDescription: s.seoDescription === undefined ? cur.seoDescription ?? '' : str(s.seoDescription, 170),
         allowIndexing: s.allowIndexing === undefined ? cur.allowIndexing !== false : Boolean(s.allowIndexing),
+        organizationsDefault:
+          s.organizationsDefault === undefined
+            ? cur.organizationsDefault ?? { enabled: false, categories: [], allowFeatured: false }
+            : (() => {
+                const d = (s.organizationsDefault ?? {}) as Record<string, unknown>;
+                const c = cleanOrganizationsDistribution({ organizations: d.enabled, organizationCategories: d.categories, allowFeatured: d.allowFeatured }, true);
+                return { enabled: c.organizations, categories: c.organizationCategories, allowFeatured: c.allowFeatured };
+              })(),
       };
     }
     await this.access.outlets.updateOne({ _id: outlet._id }, { $set: set }).exec();
@@ -549,7 +563,14 @@ export class NewsroomService implements OnModuleInit, OnModuleDestroy {
       isBreaking: Boolean(a.isBreaking),
       featured: Boolean(a.featured),
       featureRequested: Boolean(a.featureRequested),
-      distribution: { website: a.distribution?.website !== false, fockisNews: Boolean(a.distribution?.fockisNews), fockisNewsAt: iso(a.distribution?.fockisNewsAt) },
+      distribution: {
+        website: a.distribution?.website !== false,
+        fockisNews: Boolean(a.distribution?.fockisNews),
+        fockisNewsAt: iso(a.distribution?.fockisNewsAt),
+        organizations: Boolean(a.distribution?.organizations),
+        organizationCategories: a.distribution?.organizationCategories ?? [],
+        allowFeatured: Boolean(a.distribution?.allowFeatured),
+      },
       authorName: a.authorName,
       authorUserId: String(a.authorUserId),
       isMine: sameId(a.authorUserId, actor.userId),
@@ -684,7 +705,13 @@ export class NewsroomService implements OnModuleInit, OnModuleDestroy {
     if (input.distribution !== undefined) {
       const d = (input.distribution ?? {}) as Record<string, unknown>;
       const at = d.fockisNewsAt && !Number.isNaN(Date.parse(String(d.fockisNewsAt))) ? new Date(String(d.fockisNewsAt)) : null;
-      out.distribution = { website: true, fockisNews: Boolean(d.fockisNews), fockisNewsAt: at };
+      out.distribution = {
+        website: true,
+        fockisNews: Boolean(d.fockisNews),
+        fockisNewsAt: at,
+        // Organizations settings only when the form sends them (merged with the stored ones otherwise).
+        ...(d.organizations !== undefined ? cleanOrganizationsDistribution(d, actor.can('publish_articles')) : {}),
+      };
     }
     if (input.isBreaking !== undefined) {
       if (Boolean(input.isBreaking) && !actor.can('manage_breaking')) throw new ForbiddenException('Your role cannot mark breaking news.');
@@ -713,6 +740,13 @@ export class NewsroomService implements OnModuleInit, OnModuleDestroy {
     const { outlet, actor } = await this.access.require(outletId, userId, 'write_articles', 'Your role cannot write articles.');
     const data = this.cleanArticle(input, actor);
     if (!data.headline || String(data.headline).length < 4) throw new BadRequestException('Write a headline.');
+    // Fockis Organizations: the publisher's default unless the article says otherwise.
+    const def = outlet.settings?.organizationsDefault;
+    const dist = (data.distribution ?? { website: true, fockisNews: false, fockisNewsAt: null }) as Record<string, unknown>;
+    if (dist.organizations === undefined) {
+      Object.assign(dist, def?.enabled ? cleanOrganizationsDistribution({ organizations: true, organizationCategories: def.categories, allowFeatured: def.allowFeatured }, actor.can('publish_articles')) : { organizations: false, organizationCategories: [], allowFeatured: false });
+    }
+    data.distribution = dist;
     const slug = await this.uniqueArticleSlug(outlet._id, String(data.headline));
     const doc = await this.articles.create({
       language: outlet.primaryLanguage || 'en',
@@ -740,6 +774,16 @@ export class NewsroomService implements OnModuleInit, OnModuleDestroy {
     if (input.slug !== undefined && a.status !== 'published') {
       const s = slugify(String(input.slug), 110);
       if (s && s !== a.slug) a.slug = await this.uniqueArticleSlug(outlet._id, s, a._id);
+    }
+    if (data.distribution) {
+      // Keep the stored Organizations settings when the form did not send them.
+      const cur = a.distribution ?? {};
+      const next = data.distribution as Record<string, unknown>;
+      if (next.organizations === undefined) {
+        next.organizations = Boolean(cur.organizations);
+        next.organizationCategories = cur.organizationCategories ?? [];
+        next.allowFeatured = Boolean(cur.allowFeatured);
+      }
     }
     Object.assign(a, data);
     if (a.status === 'published' && a.distribution?.fockisNews && !a.fockisPublishedAt) a.fockisPublishedAt = a.distribution.fockisNewsAt && a.distribution.fockisNewsAt > new Date() ? a.distribution.fockisNewsAt : new Date();
@@ -1203,5 +1247,6 @@ export class NewsroomService implements OnModuleInit, OnModuleDestroy {
 function escapeHtml(s: string) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
+
 
 

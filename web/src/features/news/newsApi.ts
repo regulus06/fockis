@@ -383,7 +383,18 @@ export interface OutletAdmin {
   followerCount: number;
   organizationId: string | null;
   websiteId: string | null;
-  settings: { commentsEnabled: boolean; donationsEnabled: boolean; requestsEnabled: boolean; supportMessage: string; currency: string; seoTitle: string; seoDescription: string; allowIndexing: boolean };
+  settings: {
+    commentsEnabled: boolean;
+    donationsEnabled: boolean;
+    requestsEnabled: boolean;
+    supportMessage: string;
+    currency: string;
+    seoTitle: string;
+    seoDescription: string;
+    allowIndexing: boolean;
+    /** Default Fockis Organizations distribution for new articles. */
+    organizationsDefault?: { enabled: boolean; categories: string[]; allowFeatured: boolean };
+  };
   live: { tvStreamUrl: string; tvLive: boolean; tvTitle: string; radioStreamUrl: string; radioLive: boolean; radioTitle: string };
   viewer: { role: string | null; roleLabel: string; permissions: string[] };
 }
@@ -433,7 +444,15 @@ export interface ArticleRow {
   isBreaking: boolean;
   featured: boolean;
   featureRequested: boolean;
-  distribution: { website: boolean; fockisNews: boolean; fockisNewsAt: string | null };
+  distribution: {
+    website: boolean;
+    fockisNews: boolean;
+    fockisNewsAt: string | null;
+    /** Fockis Organizations homepage and category pages (off unless the publisher turns it on). */
+    organizations?: boolean;
+    organizationCategories?: string[];
+    allowFeatured?: boolean;
+  };
   authorName: string;
   authorUserId: string;
   isMine: boolean;
@@ -725,3 +744,20 @@ export const initials = (name: string) =>
     .slice(0, 2)
     .map((w) => w[0]!.toUpperCase())
     .join("");
+
+/** The 13 Fockis Organizations categories an article can be shown in (same ids as the server). */
+export const ORGANIZATION_CATEGORIES: { id: string; label: string }[] = [
+  { id: "faith", label: "Faith & Religion" },
+  { id: "business", label: "Business & Professional" },
+  { id: "nonprofit", label: "Nonprofit & Charity" },
+  { id: "sports", label: "Sports & Recreation" },
+  { id: "social", label: "Community & Social" },
+  { id: "civic", label: "Civic & Political" },
+  { id: "clubs", label: "Clubs & Associations" },
+  { id: "arts", label: "Arts & Culture" },
+  { id: "health", label: "Health & Wellness" },
+  { id: "youth", label: "Youth & Family" },
+  { id: "technology", label: "Technology" },
+  { id: "environment", label: "Environment" },
+  { id: "other", label: "Other" },
+];

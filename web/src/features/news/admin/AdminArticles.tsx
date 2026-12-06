@@ -35,7 +35,7 @@ import {
 } from "lucide-react";
 
 import { Empty, Modal, Skeleton, Thumb } from "../NewsParts";
-import { ARTICLE_STATUS_LABELS, CATEGORY_LABELS, LANGUAGE_LABELS, compact, fmtDate, newsApi, newsError, timeAgo, type AiResult, type ArticleEditorData, type ArticleRow } from "../newsApi";
+import { ORGANIZATION_CATEGORIES, ARTICLE_STATUS_LABELS, CATEGORY_LABELS, LANGUAGE_LABELS, compact, fmtDate, newsApi, newsError, timeAgo, type AiResult, type ArticleEditorData, type ArticleRow } from "../newsApi";
 import { PageTitle, useAdmin } from "./AdminShell";
 
 const STATUS_TONE: Record<string, string> = {
@@ -187,6 +187,7 @@ export function ArticlesPage({ preset = "all" }: { preset?: "all" | "review" | "
                     <td>
                       <small className="nm-block">Website</small>
                       {a.distribution.fockisNews && <small className="nm-block nm-blue">+ Fockis News</small>}
+                      {a.distribution.organizations && <small className="nm-block nm-blue">+ Organizations</small>}
                     </td>
                     <td>{timeAgo(a.updatedAt)}</td>
                     <td className="nm-num">{compact(a.views)}</td>
@@ -313,7 +314,7 @@ type Draft = {
   country: string;
   city: string;
   seo: { title: string; description: string; canonicalUrl: string; shareImage: string };
-  distribution: { fockisNews: boolean; fockisNewsAt: string };
+  distribution: { fockisNews: boolean; fockisNewsAt: string; organizations: boolean; organizationCategories: string[]; allowFeatured: boolean };
   isBreaking: boolean;
   featureRequested: boolean;
   sponsored: boolean;
@@ -328,7 +329,9 @@ const toLocal = (iso: string | null | undefined) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-function fromArticle(a: ArticleEditorData | null, defaults: { language: string; country: string; city: string; breaking: boolean }): Draft {
+type OrgDefault = { enabled: boolean; categories: string[]; allowFeatured: boolean } | undefined;
+
+function fromArticle(a: ArticleEditorData | null, defaults: { language: string; country: string; city: string; breaking: boolean; orgs?: OrgDefault }): Draft {
   return {
     headline: a?.headline ?? "",
     subtitle: a?.subtitle ?? "",
@@ -345,7 +348,14 @@ function fromArticle(a: ArticleEditorData | null, defaults: { language: string; 
     country: a?.country ?? defaults.country,
     city: a?.city ?? defaults.city,
     seo: { title: a?.seo.title ?? "", description: a?.seo.description ?? "", canonicalUrl: a?.seo.canonicalUrl ?? "", shareImage: a?.seo.shareImage ?? "" },
-    distribution: { fockisNews: a?.distribution.fockisNews ?? true, fockisNewsAt: toLocal(a?.distribution.fockisNewsAt) },
+    distribution: {
+      fockisNews: a?.distribution.fockisNews ?? true,
+      fockisNewsAt: toLocal(a?.distribution.fockisNewsAt),
+      // Existing articles: their own setting (off when never set). New articles: the publisher's default.
+      organizations: a ? Boolean(a.distribution.organizations) : Boolean(defaults.orgs?.enabled),
+      organizationCategories: a ? (a.distribution.organizationCategories ?? []) : (defaults.orgs?.categories ?? []),
+      allowFeatured: a ? Boolean(a.distribution.allowFeatured) : Boolean(defaults.orgs?.allowFeatured),
+    },
     isBreaking: a?.isBreaking ?? defaults.breaking,
     featureRequested: a?.featureRequested ?? false,
     sponsored: a?.sponsored ?? false,
@@ -359,7 +369,13 @@ function payload(d: Draft) {
     ...d,
     featuredImage: d.featuredImage.url ? d.featuredImage : null,
     tags: d.tags,
-    distribution: { fockisNews: d.distribution.fockisNews, fockisNewsAt: d.distribution.fockisNewsAt ? new Date(d.distribution.fockisNewsAt).toISOString() : null },
+    distribution: {
+      fockisNews: d.distribution.fockisNews,
+      fockisNewsAt: d.distribution.fockisNewsAt ? new Date(d.distribution.fockisNewsAt).toISOString() : null,
+      organizations: d.distribution.organizations,
+      organizationCategories: d.distribution.organizationCategories,
+      allowFeatured: d.distribution.allowFeatured,
+    },
   };
 }
 
@@ -370,7 +386,7 @@ export function ArticleEditor() {
   const navigate = useNavigate();
   const base = `/news/admin/${outlet.id}`;
   const [article, setArticle] = useState<ArticleEditorData | null>(null);
-  const [d, setD] = useState<Draft>(() => fromArticle(null, { language: outlet.primaryLanguage, country: outlet.country, city: outlet.city, breaking: params.get("breaking") === "1" && can("manage_breaking") }));
+  const [d, setD] = useState<Draft>(() => fromArticle(null, { language: outlet.primaryLanguage, country: outlet.country, city: outlet.city, breaking: params.get("breaking") === "1" && can("manage_breaking"), orgs: outlet.settings.organizationsDefault }));
   const [loading, setLoading] = useState(Boolean(articleId));
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -745,7 +761,7 @@ export function ArticleEditor() {
           </section>
 
           <section className="nm-card">
-            <h2 className="nm-card__title">Distribution</h2>
+            <h2 className="nm-card__title">Publication & Distribution</h2>
             <label className="nm-radio">
               <input type="radio" name="dist" checked={!d.distribution.fockisNews} onChange={() => set("distribution", { ...d.distribution, fockisNews: false })} disabled={!editable} /> Publish on Website Only
             </label>
@@ -766,6 +782,8 @@ export function ArticleEditor() {
             )}
             <p className="nm-muted nm-small">Only published articles appear on Fockis News. Drafts and reviews stay private.</p>
           </section>
+
+          <OrganizationsDistribution d={d} editable={editable} canFeature={can("publish_articles")} onChange={(dist) => set("distribution", dist)} />
 
           <section className="nm-card">
             <h2 className="nm-card__title">Details</h2>
@@ -1056,5 +1074,62 @@ function AiDialog({ outletId, draft, onClose, onApply }: { outletId: string; dra
         )}
       </div>
     </Modal>
+  );
+}
+
+/* ============================================================================
+   Fockis Organizations distribution (article editor)
+============================================================================ */
+
+function OrganizationsDistribution({
+  d,
+  editable,
+  canFeature,
+  onChange,
+}: {
+  d: Draft;
+  editable: boolean;
+  canFeature: boolean;
+  onChange: (dist: Draft["distribution"]) => void;
+}) {
+  const dist = d.distribution;
+  const toggleCat = (id: string) =>
+    onChange({
+      ...dist,
+      organizationCategories: dist.organizationCategories.includes(id) ? dist.organizationCategories.filter((c) => c !== id) : [...dist.organizationCategories, id],
+    });
+  const labels = ORGANIZATION_CATEGORIES.filter((c) => dist.organizationCategories.includes(c.id)).map((c) => c.label);
+  return (
+    <section className="nm-card">
+      <h2 className="nm-card__title">Display on Fockis Organizations</h2>
+      <label className="nm-check">
+        <input type="checkbox" checked={dist.organizations} onChange={(ev) => onChange({ ...dist, organizations: ev.target.checked })} disabled={!editable} /> Allow this article to appear on the public Fockis
+        Organizations homepage and selected organization discovery pages
+      </label>
+      {dist.organizations && (
+        <>
+          <p className="nm-field__label" style={{ marginTop: 10 }}>
+            Organization categories
+          </p>
+          <div role="group" aria-label="Organization categories" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: "2px 10px" }}>
+            {ORGANIZATION_CATEGORIES.map((c) => (
+              <label key={c.id} className="nm-check nm-small">
+                <input type="checkbox" checked={dist.organizationCategories.includes(c.id)} onChange={() => toggleCat(c.id)} disabled={!editable} /> {c.label}
+              </label>
+            ))}
+          </div>
+          {canFeature && (
+            <label className="nm-check">
+              <input type="checkbox" checked={dist.allowFeatured} onChange={(ev) => onChange({ ...dist, allowFeatured: ev.target.checked })} disabled={!editable} /> Allow featured placement
+            </label>
+          )}
+          <p className="nm-muted nm-small">
+            <strong>Preview:</strong> once published, this article appears in Latest News & Stories on fockis.com/organizations
+            {labels.length ? ` and on the ${labels.join(", ")} discovery page${labels.length > 1 ? "s" : ""}` : ""}. Views, likes and comments stay on the original article.
+          </p>
+        </>
+      )}
+      {!dist.organizations && <p className="nm-muted nm-small">Not shown on Fockis Organizations. Your website and Fockis News are not affected.</p>}
+    </section>
   );
 }

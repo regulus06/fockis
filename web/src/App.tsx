@@ -84,6 +84,7 @@ import OrganizationAttendancePage from "./features/organizations/pages/Organizat
 import OrganizationAttendanceHubPage from "./features/organizations/pages/OrganizationAttendanceHubPage";
 import OrganizationCommunicationPage from "./features/organizations/pages/OrganizationCommunicationPage";
 import OrganizationMediaLibrary from "./features/organizations/pages/OrganizationMediaLibrary";
+import { OrganizationMediaDetailPage, OrganizationsMediaPage } from "./features/organizations/home/OrganizationsMediaPages";
 import OrganizationPlanVisitPage from "./features/organizations/pages/OrganizationPlanVisitPage";
 import OrganizationJoinPage from "./features/organizations/pages/OrganizationJoinPage";
 import OrganizationMyHistoryPage from "./features/organizations/pages/OrganizationMyHistoryPage";
@@ -1241,6 +1242,17 @@ function FockisApp(): React.JSX.Element {
       <Route
         path="/organizations/discover"
         element={<OrganizationsPage />}
+      />
+
+      {/* Community Media & Resources (public media distributed to Fockis Organizations). */}
+      <Route
+        path="/organizations/media"
+        element={<OrganizationsMediaPage />}
+      />
+
+      <Route
+        path="/organizations/media/:mediaId"
+        element={<OrganizationMediaDetailPage />}
       />
 
       <Route

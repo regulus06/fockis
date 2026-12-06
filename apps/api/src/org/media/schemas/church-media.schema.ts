@@ -276,6 +276,35 @@ export class ChurchMedia {
   featured!: boolean;
 
   /* --------------------------------------------------------------------------
+   * DISTRIBUTION (Fockis Organizations homepage)
+   *
+   * Where a public item may appear besides the organization's own page.
+   * Off by default, including for items created before these fields existed:
+   * an administrator turns them on per item (or in bulk). Only items that are
+   * public and published are ever shown, whatever these flags say.
+   * ------------------------------------------------------------------------ */
+
+  @Prop({
+    type: Boolean,
+    default: false,
+    index: true,
+  })
+  showOnOrganizationsHome?: boolean;
+
+  @Prop({
+    type: Boolean,
+    default: false,
+    index: true,
+  })
+  showOnCategoryDiscovery?: boolean;
+
+  @Prop({
+    type: Boolean,
+    default: false,
+  })
+  allowFeaturedPlacement?: boolean;
+
+  /* --------------------------------------------------------------------------
    * DISPLAY ORDER
    * ------------------------------------------------------------------------ */
 
@@ -382,6 +411,21 @@ ChurchMediaSchema.index({
   organizationId: 1,
   branchId: 1,
   createdAt: -1,
+});
+
+/**
+ * Fockis Organizations homepage / category discovery (public, published).
+ */
+ChurchMediaSchema.index({
+  visibility: 1,
+  showOnOrganizationsHome: 1,
+  publishedAt: -1,
+});
+
+ChurchMediaSchema.index({
+  visibility: 1,
+  showOnCategoryDiscovery: 1,
+  publishedAt: -1,
 });
 
 /**

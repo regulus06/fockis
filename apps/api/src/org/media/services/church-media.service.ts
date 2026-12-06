@@ -39,7 +39,7 @@ import {
   ChurchMediaVisibility,
 } from "../schemas/church-media.schema";
 
-import { CreateMediaDto } from "../dto/create-media.dto";
+import { CreateMediaDto, MediaDistributionDto } from "../dto/create-media.dto";
 import { UpdateMediaDto } from "../dto/update-media.dto";
 
 import { MembersService } from "../../members/services/members.service";
@@ -131,6 +131,11 @@ function toResponse(doc: ChurchMediaDocument) {
     durationSeconds: doc.durationSeconds ?? null,
     speaker: doc.speaker ?? "",
     featured: Boolean(doc.featured),
+    distribution: {
+      showOnOrganizationsHome: Boolean(doc.showOnOrganizationsHome),
+      showOnCategoryDiscovery: Boolean(doc.showOnCategoryDiscovery),
+      allowFeaturedPlacement: Boolean(doc.allowFeaturedPlacement),
+    },
     published: Boolean(doc.publishedAt),
     publishedAt: doc.publishedAt ?? null,
     createdAt: doc.createdAt ?? null,
@@ -376,6 +381,9 @@ export class ChurchMediaService {
       speaker: dto.speaker?.trim() || null,
       tags: (dto.tags ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 20),
       featured: Boolean(dto.featured),
+      showOnOrganizationsHome: Boolean(dto.showOnOrganizationsHome),
+      showOnCategoryDiscovery: Boolean(dto.showOnCategoryDiscovery),
+      allowFeaturedPlacement: Boolean(dto.allowFeaturedPlacement),
       publishedAt: dto.published === false ? null : new Date(),
       uploadedByUserId: this.oid(actorUserId, "user ID"),
       uploadedByMembershipId: actor?._id ?? null,
@@ -415,6 +423,9 @@ export class ChurchMediaService {
     if (dto.speaker !== undefined) doc.speaker = dto.speaker.trim() || null;
     if (dto.tags !== undefined) doc.tags = dto.tags.map((t) => t.trim()).filter(Boolean).slice(0, 20);
     if (dto.featured !== undefined) doc.featured = dto.featured;
+    if (dto.showOnOrganizationsHome !== undefined) doc.showOnOrganizationsHome = dto.showOnOrganizationsHome;
+    if (dto.showOnCategoryDiscovery !== undefined) doc.showOnCategoryDiscovery = dto.showOnCategoryDiscovery;
+    if (dto.allowFeaturedPlacement !== undefined) doc.allowFeaturedPlacement = dto.allowFeaturedPlacement;
     if (dto.published !== undefined) {
       if (dto.published && !doc.publishedAt) doc.publishedAt = new Date();
       if (!dto.published) doc.publishedAt = null;
@@ -437,6 +448,27 @@ export class ChurchMediaService {
     if (oldThumb && oldThumb !== doc.thumbnailUrl) await this.deleteUploadedFile(organizationId, oldThumb);
 
     return toResponse(doc);
+  }
+
+  /* ------------------------------------------------------ distribution */
+
+  /**
+   * Turns homepage / category / featured distribution on or off for several
+   * items of this organization at once. Items that are not public stay out
+   * of public discovery regardless (the public queries check visibility).
+   */
+  async setDistribution(organizationId: string, dto: MediaDistributionDto, actorUserId: string) {
+    const orgId = this.oid(organizationId, "organization ID");
+    await this.requireManager(organizationId, actorUserId);
+    const ids = [...new Set((dto.ids ?? []).filter((id) => Types.ObjectId.isValid(id)))].slice(0, 200).map((id) => new Types.ObjectId(id));
+    if (!ids.length) throw new BadRequestException("Select at least one item.");
+    const set: Record<string, boolean> = {};
+    if (dto.showOnOrganizationsHome !== undefined) set.showOnOrganizationsHome = dto.showOnOrganizationsHome;
+    if (dto.showOnCategoryDiscovery !== undefined) set.showOnCategoryDiscovery = dto.showOnCategoryDiscovery;
+    if (dto.allowFeaturedPlacement !== undefined) set.allowFeaturedPlacement = dto.allowFeaturedPlacement;
+    if (!Object.keys(set).length) throw new BadRequestException("Choose what to change.");
+    const res = await this.mediaModel.updateMany({ _id: { $in: ids }, organizationId: orgId }, { $set: set }).exec();
+    return { updated: Number(res.modifiedCount ?? 0), matched: Number(res.matchedCount ?? 0) };
   }
 
   /* ------------------------------------------------- retry conversion */
