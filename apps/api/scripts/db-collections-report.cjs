@@ -41,6 +41,9 @@ function readEnv() {
     dbNames = [conn.db.databaseName];
   }
 
+  console.log(`The API uses the database: "${conn.db.databaseName}"`);
+  console.log(`Databases in this cluster: ${dbNames.join(", ")}`);
+
   let total = 0;
   const empty = [];
   for (const name of dbNames) {

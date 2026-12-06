@@ -5,7 +5,7 @@
  */
 
 import { useState } from "react";
-import { Baby, BookOpen, Church, Heart, HeartHandshake, HandHeart, Sparkles, UsersRound, type LucideIcon } from "lucide-react";
+import { Baby, BookOpen, Heart, HeartHandshake, HandHeart, Sparkles, UsersRound, type LucideIcon } from "lucide-react";
 
 import { mediaUrl } from "../api/dashboardApi";
 import { STATUS_LABELS } from "./communitiesApi";
@@ -22,7 +22,7 @@ export const CATEGORY_LOOK: Record<string, { icon: LucideIcon; color: string }> 
   custom: { icon: Sparkles, color: "#8b3df5" },
 };
 
-export const lookFor = (category: string) => CATEGORY_LOOK[category] ?? { icon: Church, color: "#1f63f2" };
+export const lookFor = (category: string) => CATEGORY_LOOK[category] ?? { icon: UsersRound, color: "#1f63f2" };
 
 export function GroupIcon({ category, logoUrl, size = 40 }: { category: string; logoUrl?: string | null; size?: number }) {
   const [broken, setBroken] = useState(false);

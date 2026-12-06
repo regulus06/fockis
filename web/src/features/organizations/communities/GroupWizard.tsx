@@ -11,7 +11,7 @@ import { Check, ChevronLeft, ChevronRight, ImagePlus, Loader2, Trash2, Upload } 
 import { uploadMediaFile } from "../api/mediaApi";
 import { errorMessage } from "../ui/orgUi";
 import { MemberPicker } from "../ministries/MinistryDialogs";
-import { GROUP_CATEGORIES, GROUP_ROLE_LABELS, SERVICE_LABELS, categoryLabel, communitiesApi, type GroupInput, type GroupSettings } from "./communitiesApi";
+import { GROUP_CATEGORIES, GROUP_ROLE_LABELS, SERVICE_LABELS, categoryLabel, communitiesApi, type GroupInput, type GroupSettings, type GroupTypeDef, type OrgKind } from "./communitiesApi";
 import { Field, GroupCover, GroupIcon, Modal } from "./GroupParts";
 
 const STEPS = ["Basic Information", "Leadership", "Membership", "Meeting Schedule", "Privacy", "Group Services", "Review & Publish"] as const;
@@ -44,12 +44,15 @@ export default function GroupWizard({
   groupId,
   defaults,
   canGovern,
+  groupTypes,
   onClose,
   onSaved,
 }: {
   organizationId: string;
   groupId?: string | null;
   defaults: GroupSettings | null;
+  /** The organization's group types (fetched here when not given). */
+  groupTypes?: GroupTypeDef[];
   /** Church leadership: may appoint group leaders and change status. */
   canGovern: boolean;
   onClose: () => void;
@@ -65,6 +68,23 @@ export default function GroupWizard({
 
   const [name, setName] = useState("");
   const [category, setCategory] = useState("fellowship");
+  const [typeKey, setTypeKey] = useState("");
+  const [types, setTypes] = useState<GroupTypeDef[]>(groupTypes ?? []);
+  const [kind, setKind] = useState<OrgKind>("church");
+  const faith = kind === "church" || kind === "faith";
+  const noun = kind === "church" ? "church" : "organization";
+
+  useEffect(() => {
+    const c = new AbortController();
+    communitiesApi
+      .groupTypes(organizationId, c.signal)
+      .then((r) => {
+        setKind(r.kind);
+        if (!groupTypes) setTypes(r.types);
+      })
+      .catch(() => undefined);
+    return () => c.abort();
+  }, [organizationId, groupTypes]);
   const [description, setDescription] = useState("");
   const [mission, setMission] = useState("");
   const [objectives, setObjectives] = useState("");
@@ -89,6 +109,7 @@ export default function GroupWizard({
       .then((g) => {
         setName(g.name);
         setCategory(g.category);
+        setTypeKey(g.typeKey ?? "");
         setDescription(g.description);
         setMission(g.mission);
         setObjectives(g.objectives);
@@ -108,11 +129,12 @@ export default function GroupWizard({
 
   const problem = useMemo(() => {
     if (name.trim().length < 2) return { step: 0, text: "Give the group a name." };
+    if (types.length && !typeKey && !editing) return { step: 0, text: "Choose a group type." };
     if (capacity && Number(capacity) < 1) return { step: 2, text: "Capacity must be at least 1." };
     if (s.minAge != null && s.maxAge != null && s.minAge > s.maxAge) return { step: 2, text: "The minimum age is above the maximum age." };
     if (s.meeting.startTime && s.meeting.endTime && s.meeting.endTime <= s.meeting.startTime) return { step: 3, text: "Meetings must end after they start." };
     return null;
-  }, [name, capacity, s]);
+  }, [name, capacity, s, types, typeKey, editing]);
 
   async function upload(kind: "logo" | "cover", file: File) {
     if (!IMAGE_TYPES.includes(file.type)) return setError("Choose a JPG, PNG or WebP image.");
@@ -140,7 +162,7 @@ export default function GroupWizard({
     setError(null);
     const input: GroupInput = {
       name: name.trim(),
-      category,
+      ...(typeKey ? { typeKey } : { category }),
       description: description.trim(),
       mission: mission.trim(),
       objectives: objectives.trim(),
@@ -220,8 +242,23 @@ export default function GroupWizard({
                 <div className="mn-form">
                   <div className="mn-form__row">
                     <Field label="Group name" required>
-                      <input className="mn-input" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="Prayer Group" />
+                      <input className="mn-input" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="Group name" />
                     </Field>
+                    {types.length ? (
+                      <Field label="Group type" required>
+                        <select className="mn-input" value={typeKey} onChange={(e) => setTypeKey(e.target.value)}>
+                          <option value="">Choose a type</option>
+                          {types
+                            .filter((t) => t.active || t.key === typeKey)
+                            .map((t) => (
+                              <option key={t.key} value={t.key}>
+                                {t.label}
+                                {t.active ? "" : " (inactive)"}
+                              </option>
+                            ))}
+                        </select>
+                      </Field>
+                    ) : (
                     <Field label="Group category">
                       <select className="mn-input" value={category} onChange={(e) => setCategory(e.target.value)}>
                         {GROUP_CATEGORIES.map(([k, l]) => (
@@ -231,8 +268,9 @@ export default function GroupWizard({
                         ))}
                       </select>
                     </Field>
+                    )}
                   </div>
-                  <Field label="Group type" hint="How people find and join the group (you can refine this under Privacy).">
+                  <Field label="Who can join" hint="How people find and join the group (you can refine this under Privacy).">
                     <select
                       className="mn-input"
                       value={s.visibility === "invitation" ? "invitation" : s.visibility === "private" ? "private" : s.requireApproval ? "approval" : "open"}
@@ -244,7 +282,7 @@ export default function GroupWizard({
                         if (v === "invitation") setS((x) => ({ ...x, visibility: "invitation", requireApproval: false }));
                       }}
                     >
-                      <option value="open">Open — anyone in the church can join</option>
+                      <option value="open">Open — anyone in the {noun} can join</option>
                       <option value="approval">Open with approval — request to join</option>
                       <option value="private">Private — only invited people can see it</option>
                       <option value="invitation">Invitation only</option>
@@ -310,7 +348,7 @@ export default function GroupWizard({
 
               {step === 1 && (
                 <div className="mn-form">
-                  {!canGovern && <div className="mn-callout">Group leaders are appointed by church leadership. You can assign assistants, a secretary and a treasurer.</div>}
+                  {!canGovern && <div className="mn-callout">Group leaders are appointed by {noun} leadership. You can assign assistants, a secretary and a treasurer.</div>}
                   <ul className="mn-leaders gc-leaders">
                     {leaders.length === 0 && <li className="mn-muted">No leadership yet.</li>}
                     {leaders.map((l, i) => {
@@ -336,7 +374,7 @@ export default function GroupWizard({
                     })}
                   </ul>
                   <div className="mn-form__row">
-                    <Field label="Add an existing church member" hint="No new accounts are created; leaders join the group automatically.">
+                    <Field label={`Add an existing ${noun} member`} hint="No new accounts are created; leaders join the group automatically.">
                       <MemberPicker
                         organizationId={organizationId}
                         value={pick}
@@ -382,8 +420,8 @@ export default function GroupWizard({
                   <div className="mn-form__row">
                     <Field label="Who approves requests">
                       <select className="mn-input" value={s.approver} onChange={(e) => set("approver", e.target.value as GroupSettings["approver"])}>
-                        <option value="leaders">Group leaders (and church leadership)</option>
-                        <option value="church">Church leadership only</option>
+                        <option value="leaders">Group leaders (and {noun} leadership)</option>
+                        <option value="church">{faith && noun === "church" ? "Church" : "Organization"} leadership only</option>
                       </select>
                     </Field>
                     <div />
@@ -392,7 +430,7 @@ export default function GroupWizard({
                     <input type="checkbox" checked={s.membersCanInvite} onChange={(e) => set("membersCanInvite", e.target.checked)} /> Members can invite others
                   </label>
                   <label className="mn-check">
-                    <input type="checkbox" checked={s.allowExternalInvites} onChange={(e) => set("allowExternalInvites", e.target.checked)} /> Allow email invitations to guests outside the church
+                    <input type="checkbox" checked={s.allowExternalInvites} onChange={(e) => set("allowExternalInvites", e.target.checked)} /> Allow email invitations to guests outside the {noun}
                   </label>
                   <label className="mn-check">
                     <input type="checkbox" checked={s.membersCanSeeMembers} onChange={(e) => set("membersCanSeeMembers", e.target.checked)} /> Members can see the member list
@@ -454,7 +492,7 @@ export default function GroupWizard({
                     <legend>Who can discover and join?</legend>
                     {[
                       ["public", "Public", "Anyone can discover the group and request to join."],
-                      ["members", "Church Members", "Only signed-in church members can discover and join."],
+                      ["members", `${noun === "church" ? "Church" : "Organization"} Members`, `Only signed-in ${noun} members can discover and join.`],
                       ["private", "Private", "Only invited people can access the group."],
                       ["invitation", "Invitation Only", "Visible to members, but joining requires an invitation."],
                     ].map(([k, l, t]) => (
@@ -480,7 +518,7 @@ export default function GroupWizard({
                 <div className="mn-form">
                   <p className="mn-muted">Turn features on or off. You can change these later in the group's settings.</p>
                   <div className="gc-services">
-                    {SERVICE_LABELS.map(([k, l, t]) => (
+                    {SERVICE_LABELS.filter(([k]) => faith || (k !== "bibleStudy" && k !== "prayer")).map(([k, l, t]) => (
                       <label key={k} className={"gc-service" + (s.services[k] ? " is-on" : "")}>
                         <input type="checkbox" checked={s.services[k]} onChange={(e) => setS((x) => ({ ...x, services: { ...x.services, [k]: e.target.checked } }))} />
                         <span>
@@ -513,13 +551,13 @@ export default function GroupWizard({
                     <h3>{name || "Untitled group"}</h3>
                     <p>{description || "No description yet."}</p>
                     <dl className="mn-dl gc-dl">
-                      <dt>Category</dt>
-                      <dd>{categoryLabel(category)}</dd>
+                      <dt>Type</dt>
+                      <dd>{types.find((t) => t.key === typeKey)?.label ?? categoryLabel(category)}</dd>
                       <dt>Leadership</dt>
                       <dd>{leaders.length ? leaders.map((l) => `${l.name} (${l.title || GROUP_ROLE_LABELS[l.role]})`).join(", ") : "None yet"}</dd>
                       <dt>Privacy</dt>
                       <dd>
-                        {{ public: "Public", members: "Church members", private: "Private", invitation: "Invitation only" }[s.visibility]}
+                        {{ public: "Public", members: `${noun === "church" ? "Church" : "Organization"} members`, private: "Private", invitation: "Invitation only" }[s.visibility]}
                         {s.requireApproval ? " · approval required" : ""}
                       </dd>
                       <dt>Capacity</dt>
@@ -528,7 +566,7 @@ export default function GroupWizard({
                       <dd>{[s.meeting.frequency, s.meeting.day, s.meeting.startTime, s.meeting.location].filter(Boolean).join(" · ") || "Not set"}</dd>
                       <dt>Services</dt>
                       <dd>
-                        {SERVICE_LABELS.filter(([k]) => s.services[k])
+                        {SERVICE_LABELS.filter(([k]) => s.services[k] && (faith || (k !== "bibleStudy" && k !== "prayer")))
                           .map(([, l]) => l)
                           .join(", ") || "None"}
                       </dd>

@@ -176,6 +176,10 @@ export class ChurchGroup {
   @Prop({ type: String, default: "", index: true })
   category?: string;
 
+  /** Group type chosen by the organization (see communities/group-types.ts). Empty = from category. */
+  @Prop({ type: String, default: "", index: true })
+  typeKey?: string;
+
   /** active | inactive | pending_approval | draft (archived stays isArchived). */
   @Prop({ type: String, default: "active", index: true })
   groupStatus?: string;

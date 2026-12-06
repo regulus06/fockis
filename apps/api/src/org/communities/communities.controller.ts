@@ -14,6 +14,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Patch,
@@ -101,6 +102,28 @@ export class CommunitiesController {
   @Put('policy')
   savePolicy(@Param('organizationId') org: string, @Body() b: Payload, @Req() req: Request) {
     return this.access.savePolicy(org, userIdOf(req), { roles: b?.roles ?? {}, allowProposals: b?.allowProposals, defaults: b?.defaults ?? {} });
+  }
+
+  /* -------------------------------------------------------- group types */
+
+  /** Types for this organization (presets for its kind + its own). Any signed-in member can read them. */
+  @Get('group-types')
+  async groupTypes(@Param('organizationId') org: string, @Req() req: Request) {
+    const actor = await this.access.actor(org, userIdOf(req));
+    if (!actor.active) throw new ForbiddenException('Only members of this organization can see its group types.');
+    const out = await this.access.groupTypes(org);
+    return { ...out, canManage: actor.canConfigure || actor.isFull };
+  }
+
+  @Throttle({ default: { limit: 60, ttl: 60 * 60 * 1000 } })
+  @Post('group-types')
+  createGroupType(@Param('organizationId') org: string, @Body() b: Payload, @Req() req: Request) {
+    return this.access.saveGroupType(org, userIdOf(req), null, { label: b?.label, description: b?.description });
+  }
+
+  @Patch('group-types/:key')
+  updateGroupType(@Param('organizationId') org: string, @Param('key') key: string, @Body() b: Payload, @Req() req: Request) {
+    return this.access.saveGroupType(org, userIdOf(req), key, { label: b?.label, description: b?.description, active: b?.active });
   }
 
   @Get('reports')

@@ -103,11 +103,24 @@ export interface GroupSettings {
   notifyMembersOnAnnouncement: boolean;
 }
 
+/** A group type ("Bible Study", "Volunteer Team"…): presets for the kind of organization plus its own. */
+export interface GroupTypeDef {
+  key: string;
+  label: string;
+  description: string;
+  active: boolean;
+  custom: boolean;
+}
+export type OrgKind = "church" | "faith" | "government" | "nonprofit" | "education" | "other";
+
 export interface GroupSummary {
   id: string;
   name: string;
   description: string;
   category: string;
+  /** Group type key ("" for older groups saved without one). */
+  typeKey: string;
+  meetingSchedule: string;
   status: string;
   visibility: GroupSettings["visibility"];
   requireApproval: boolean;
@@ -147,6 +160,8 @@ export interface Dashboard {
   stats: { totalGroups: number; totalMembers: number; activeGroups: number; featuredGroups: number };
   counts: { all: number; mine: number; featured: number; joined: number; archived: number; requests: number; invitations: number; deleted: number };
   categories: Record<string, number>;
+  groupTypes: GroupTypeDef[];
+  orgKind: OrgKind;
   groups: GroupSummary[];
 }
 
@@ -192,6 +207,7 @@ export interface GroupProfile extends Omit<GroupSummary, "activityScore" | "lead
 export interface GroupInput {
   name?: string;
   category?: string;
+  typeKey?: string;
   description?: string;
   photoUrl?: string | null;
   logoUrl?: string | null;
@@ -546,6 +562,9 @@ type Sig = AbortSignal | undefined;
 
 export const communitiesApi = {
   dashboard: (o: string, s?: Sig) => churchGet<Dashboard>(`${base(o)}/dashboard`, undefined, s),
+  groupTypes: (o: string, s?: Sig) => churchGet<{ kind: OrgKind; types: GroupTypeDef[]; canManage: boolean }>(`${base(o)}/group-types`, undefined, s),
+  createGroupType: (o: string, input: { label: string; description?: string }) => churchPost<GroupTypeDef>(`${base(o)}/group-types`, input),
+  updateGroupType: (o: string, key: string, input: { label?: string; description?: string; active?: boolean }) => churchPatch<GroupTypeDef>(`${base(o)}/group-types/${e(key)}`, input),
   policy: (o: string, s?: Sig) => churchGet<PolicyView>(`${base(o)}/policy`, undefined, s),
   savePolicy: (o: string, input: { roles?: Record<string, GroupPolicyLevel>; allowProposals?: boolean; defaults?: Partial<GroupSettings> }) => churchPut<PolicyView>(`${base(o)}/policy`, input),
   churchReport: (o: string, s?: Sig) => churchGet<ChurchReport>(`${base(o)}/reports`, undefined, s),

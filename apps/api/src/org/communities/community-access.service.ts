@@ -24,7 +24,7 @@
  * -----------------------------------------------------------------------------
  */
 
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
@@ -55,6 +55,7 @@ import {
   type GroupService,
   type GroupSettings,
 } from './community.schemas';
+import { MAX_CUSTOM_TYPES, cleanKey, effectiveGroupTypes, orgKindOf, type GroupTypeDef, type OrgKind, type StoredGroupType } from './group-types';
 
 const RANK: Record<GroupPolicyLevel, number> = { none: 0, propose: 1, create: 2, full: 3 };
 export const sameId = (a: unknown, b: unknown) => a != null && b != null && String(a) === String(b);
@@ -101,6 +102,7 @@ export type LeanGroup = {
   capacity?: number | null;
   isArchived?: boolean;
   category?: string;
+  typeKey?: string;
   groupStatus?: string;
   featured?: boolean;
   mission?: string;
@@ -261,6 +263,84 @@ export class CommunityAccessService {
     );
     await this.audit(organizationId, null, actor, 'policy_updated', 'Group permissions updated');
     return this.policy(organizationId);
+  }
+
+  /* ------------------------------------------------------------ group types */
+
+  /** Kind of organization (church, government, nonprofit, education…). */
+  async orgKind(organizationId: string): Promise<OrgKind> {
+    const org = (await this.membersService.getOrganization(organizationId).catch(() => null)) as { organizationType?: string } | null;
+    return orgKindOf(org?.organizationType);
+  }
+
+  private async storedTypes(organizationId: string): Promise<StoredGroupType[]> {
+    const doc = (await this.policyModel.findOne({ organizationId: this.toId(organizationId, 'Organization ID') }).select('groupTypes').lean().exec()) as { groupTypes?: StoredGroupType[] } | null;
+    return Array.isArray(doc?.groupTypes) ? doc!.groupTypes! : [];
+  }
+
+  async groupTypes(organizationId: string): Promise<{ kind: OrgKind; types: GroupTypeDef[] }> {
+    const kind = await this.orgKind(organizationId);
+    return { kind, types: effectiveGroupTypes(kind, await this.storedTypes(organizationId)) };
+  }
+
+  /** The type to store for a group; must be an active type (or the group's current one). */
+  async resolveGroupType(organizationId: string, key: unknown, current?: string | null): Promise<string> {
+    const k = cleanKey(key);
+    if (!k) throw new BadRequestException('Choose a group type.');
+    if (current && k === current) return k;
+    const { types } = await this.groupTypes(organizationId);
+    const t = types.find((x) => x.key === k);
+    if (!t) throw new BadRequestException('This group type does not exist.');
+    if (!t.active) throw new BadRequestException(`"${t.label}" is no longer available. Choose another type.`);
+    return k;
+  }
+
+  /** Administrators add, rename, describe, deactivate or reactivate a group type. */
+  async saveGroupType(organizationId: string, userId: string, keyIn: string | null, input: { label?: unknown; description?: unknown; active?: unknown }) {
+    const actor = await this.actor(organizationId, userId);
+    if (!(actor.canConfigure || actor.isFull)) throw new ForbiddenException('Only organization administrators can manage group types.');
+    const kind = await this.orgKind(organizationId);
+    const stored = await this.storedTypes(organizationId);
+    const current = effectiveGroupTypes(kind, stored);
+    const label = input.label === undefined ? undefined : String(input.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const description = input.description === undefined ? undefined : String(input.description ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (label !== undefined && label.length < 2) throw new BadRequestException('Give the group type a name (at least 2 characters).');
+
+    let key = keyIn ? cleanKey(keyIn) : '';
+    let action: string;
+    if (!key) {
+      // New custom type.
+      if (!label) throw new BadRequestException('Give the group type a name.');
+      if (current.some((t) => t.label.toLowerCase() === label.toLowerCase())) throw new BadRequestException(`A group type named "${label}" already exists.`);
+      if (current.filter((t) => t.custom).length >= MAX_CUSTOM_TYPES) throw new BadRequestException(`You can add up to ${MAX_CUSTOM_TYPES} group types.`);
+      const base = cleanKey(label) || 'type';
+      key = `c_${base}`.slice(0, 40);
+      let n = 2;
+      while (current.some((t) => t.key === key)) key = `c_${base}`.slice(0, 36) + `_${n++}`;
+      stored.push({ key, label, description: description ?? '', active: true, custom: true });
+      action = 'group_type_created';
+    } else {
+      const t = current.find((x) => x.key === key);
+      if (!t) throw new NotFoundException('This group type does not exist.');
+      if (label && label.toLowerCase() !== t.label.toLowerCase() && current.some((x) => x.key !== key && x.label.toLowerCase() === label.toLowerCase()))
+        throw new BadRequestException(`A group type named "${label}" already exists.`);
+      const i = stored.findIndex((x) => x.key === key);
+      const next: StoredGroupType = { ...(i >= 0 ? stored[i] : { key }), custom: t.custom };
+      if (label !== undefined) next.label = label;
+      if (description !== undefined) next.description = description;
+      if (input.active !== undefined) next.active = Boolean(input.active);
+      if (i >= 0) stored[i] = next;
+      else stored.push(next);
+      action = input.active === false ? 'group_type_deactivated' : input.active === true && !t.active ? 'group_type_reactivated' : 'group_type_updated';
+    }
+    await this.policyModel.updateOne(
+      { organizationId: this.toId(organizationId, 'Organization ID') },
+      { $set: { groupTypes: stored, updatedByUserId: this.toId(userId, 'User ID') } },
+      { upsert: true },
+    );
+    const saved = effectiveGroupTypes(kind, stored).find((t) => t.key === key)!;
+    await this.audit(organizationId, null, actor, action, saved.label);
+    return saved;
   }
 
   /* ------------------------------------------------------------------ actor */

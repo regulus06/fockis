@@ -53,13 +53,13 @@ import { ChurchAuthError } from "../api/organizationApi";
 import { mediaUrl } from "../api/dashboardApi";
 import { errorMessage } from "../ui/orgUi";
 import { platformCategoryOf } from "../ui/orgTerminology";
-import OrganizationGroupManagement from "../admin/OrganizationGroupManagement";
 import OrganizationGroupsPage from "../pages/OrganizationGroupsPage";
 import { GROUP_CATEGORIES, GROUP_TYPES, categoryLabel, communitiesApi, matchesType, type Dashboard, type GroupSummary, type PolicyView } from "./communitiesApi";
 import { DotsMenu, Empty, GroupCover, GroupIcon, GroupStatus, SkeletonCards, groupPath, lookFor, useToast, type MenuItem } from "./GroupParts";
 import { GroupPolicyDialog, InviteDialog, JoinDialog, ProposalDialog } from "./GroupDialogs";
 import { DeletedPanel, FinancesPanel, InvitationsPanel, ReportsPanel, RequestsPanel } from "./GroupPanels";
 import GroupWizard from "./GroupWizard";
+import GroupManagement from "./GroupManagement";
 import "../ministries/ministries.scss";
 import "./groups.scss";
 
@@ -114,7 +114,11 @@ export default function GroupsPage(): React.JSX.Element {
   const [dialog, setDialog] = useState<null | "propose" | "policy" | { wizard: string | null } | { invite: GroupSummary } | { join: GroupSummary }>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  // Administration (no ?view=…) is the Group Management screen; it loads its own data.
+  const management = location.pathname.includes("/admin/") && !view;
+
   useEffect(() => {
+    if (management) return;
     const c = new AbortController();
     setError(null);
     communitiesApi
@@ -126,7 +130,7 @@ export default function GroupsPage(): React.JSX.Element {
       .then(setPolicy)
       .catch(() => undefined);
     return () => c.abort();
-  }, [organizationId, tick]);
+  }, [organizationId, tick, management]);
 
   useEffect(() => setPage(1), [search, category, type, status, sort, tab]);
   useEffect(() => {
@@ -235,8 +239,10 @@ export default function GroupsPage(): React.JSX.Element {
   const org = admin.org;
   const banner = mediaUrl((org as unknown as { bannerUrl?: string | null } | null)?.bannerUrl ?? null);
 
-  // Non-church organizations keep the original groups screens.
-  if (org && platformCategoryOf(org.organizationType) !== "faith") return isAdminRoute ? <OrganizationGroupManagement /> : <OrganizationGroupsPage />;
+  // Administration: the Group Management screen, for every kind of organization.
+  if (management) return <GroupManagement organizationId={organizationId} admin={admin} />;
+  // Members of non-church organizations keep the original groups screen.
+  if (org && !isAdminRoute && platformCategoryOf(org.organizationType) !== "faith") return <OrganizationGroupsPage />;
 
   /* ------------------------------------------------------------- pieces */
 
@@ -406,7 +412,11 @@ export default function GroupsPage(): React.JSX.Element {
             <div className="gc-hero__text">
               <p className="gc-hero__church">{org?.name ?? ""}</p>
               <h1>Groups &amp; Communities</h1>
-              <p>Discover, join, and participate in groups that build fellowship, grow your faith, and serve together.</p>
+              <p>
+                {org && platformCategoryOf(org.organizationType) === "faith"
+                  ? "Discover, join, and participate in groups that build fellowship, grow your faith, and serve together."
+                  : "Discover, join, and take part in groups that bring people together around shared work and interests."}
+              </p>
               <ul className="gc-hero__stats">
                 {(
                   [

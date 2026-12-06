@@ -24,6 +24,7 @@ import { NotificationsService } from '../../notifications/notifications.service'
 import { ConversationsService } from '../../messages/conversations.service';
 import { MessagesService } from '../../messages/messages.service';
 import { RegistrationMailer } from '../../events/registrations/registration-mailer';
+import { legacyCategoryFor, typeKeyOfGroup } from './group-types';
 import { CommunityAccessService, sameId, type GroupActor, type GroupRights, type LeanGroup } from './community-access.service';
 import {
   GROUP_CATEGORIES,
@@ -65,6 +66,8 @@ const ROLE_LABEL: Record<string, string> = {
 export interface GroupInput {
   name?: string;
   category?: string;
+  /** Group type key (see group-types.ts); validated against the organization's active types. */
+  typeKey?: string;
   description?: string;
   photoUrl?: string | null;
   logoUrl?: string | null;
@@ -182,6 +185,8 @@ export class CommunitiesService {
       name: g.name,
       description: g.description ?? '',
       category: CommunityAccessService.categoryOf(g),
+      typeKey: typeKeyOfGroup(g),
+      meetingSchedule: g.meetingSchedule ?? '',
       status: CommunityAccessService.statusOf(g),
       visibility: settings.visibility,
       requireApproval: settings.requireApproval,
@@ -285,6 +290,7 @@ export class CommunitiesService {
     const deletedCount = actor.isFull ? await this.m.group.countDocuments({ organizationId: orgId, deletedAt: { $ne: null } }) : 0;
 
     const categories = Object.fromEntries(GROUP_CATEGORIES.map((c) => [c, live.filter((g) => g.category === c).length]));
+    const types = await this.access.groupTypes(organizationId);
 
     return {
       viewer: {
@@ -317,6 +323,8 @@ export class CommunitiesService {
         deleted: deletedCount,
       },
       categories,
+      groupTypes: types.types,
+      orgKind: types.kind,
       groups,
     };
   }
@@ -415,6 +423,7 @@ export class CommunitiesService {
       set.category = c;
       set.groupType = CommunityAccessService.typeForCategory(c);
     }
+    if (input.typeKey !== undefined) set.typeKey = String(input.typeKey);
     if (input.description !== undefined) set.description = str(input.description, 2000);
     if (input.photoUrl !== undefined) set.photoUrl = input.photoUrl ? str(input.photoUrl, 600) : null;
     if (input.logoUrl !== undefined) set.logoUrl = input.logoUrl ? str(input.logoUrl, 600) : null;
@@ -447,11 +456,19 @@ export class CommunitiesService {
     await this.m.group.updateOne({ _id: g._id }, { $set: { leaderIds: leaders } });
   }
 
+  /** Validates the group type and keeps the older category in step with it. */
+  private async withGroupType(organizationId: string, input: GroupInput, existing?: LeanGroup): Promise<GroupInput> {
+    if (input.typeKey === undefined || input.typeKey === null || input.typeKey === '') return input;
+    const typeKey = await this.access.resolveGroupType(organizationId, input.typeKey, existing ? typeKeyOfGroup(existing) : null);
+    return { ...input, typeKey, category: input.category ?? legacyCategoryFor(typeKey) };
+  }
+
   async create(organizationId: string, userId: string, input: GroupInput, fromProposal = false) {
     const actor = await this.access.actor(organizationId, userId);
     if (!actor.canCreate) throw new ForbiddenException(actor.canPropose ? 'You cannot create groups directly. Propose a group for review instead.' : 'You do not have permission to create groups.');
     if (!input.name) throw new BadRequestException('Give the group a name.');
     const policy = await this.access.policy(organizationId);
+    input = await this.withGroupType(organizationId, input);
     const fields = this.groupFields({ category: 'custom', settings: {}, ...input }, policy.defaults);
     let departmentId: Types.ObjectId | null = null;
     if (input.departmentId && Types.ObjectId.isValid(input.departmentId)) departmentId = new Types.ObjectId(input.departmentId);
@@ -485,6 +502,7 @@ export class CommunitiesService {
     const r = await this.access.rights(organizationId, userId, groupId);
     if (!r.canManage) throw new ForbiddenException('You do not have permission to edit this group.');
     if (CommunityAccessService.statusOf(r.group) === 'archived' && input.status === undefined) throw new ConflictException('Restore the group before editing it.');
+    input = await this.withGroupType(organizationId, input, r.group);
     const set = this.groupFields(input, this.access.settingsOf(r.group), r.group);
     // Church leadership decides featuring, status, ministry links and group leaders.
     if (input.featured !== undefined) {

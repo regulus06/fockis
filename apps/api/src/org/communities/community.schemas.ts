@@ -148,6 +148,8 @@ export class GroupPolicy {
   @Prop({ type: Boolean, default: true }) allowProposals!: boolean;
   /** Settings new groups start with. */
   @Prop({ type: Object, default: {} }) defaults!: Partial<GroupSettings>;
+  /** Group types: changes to the presets for the organization's kind, plus its own types (see group-types.ts). */
+  @Prop({ type: [Object], default: undefined }) groupTypes?: Record<string, unknown>[];
   @Prop({ type: OID, ref: 'User', default: null }) updatedByUserId?: Types.ObjectId | null;
   updatedAt?: Date;
 }
