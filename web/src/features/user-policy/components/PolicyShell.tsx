@@ -1,11 +1,13 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { NavLink, useLocation } from "react-router-dom";
-import { ShieldCheck } from "lucide-react";
+import { Link, NavLink, useLocation } from "react-router-dom";
+import { ChevronRight, ShieldCheck, Users } from "lucide-react";
 
 import HelpShell from "../../support/components/HelpShell";
 import { POLICY_TABS } from "./PolicyUi";
+import { useFamilyText } from "../../family/familyShared";
 
 import "../styles/PolicyCenter.scss";
+import "../../family/Family.scss";
 
 /** Banner illustration: policy document, padlock and the Fockis shield. */
 export function PolicyArt() {
@@ -71,6 +73,7 @@ export function PolicyArt() {
 export default function PolicyShell({ children }: { children: ReactNode }) {
   const tabs = useRef<HTMLElement | null>(null);
   const { pathname } = useLocation();
+  const { t: ft } = useFamilyText();
   // Keep the active tab visible when the row scrolls (phones, tablets).
   useEffect(() => {
     const active = tabs.current?.querySelector<HTMLElement>(".fk-pol-tab.is-active");
@@ -101,6 +104,16 @@ export default function PolicyShell({ children }: { children: ReactNode }) {
             </NavLink>
           ))}
         </nav>
+
+        {/* Shortcut to the one Family Center (Settings is the main place to manage it). */}
+        <Link className="fk-pol-family" to="/settings/family">
+          <Users size={20} aria-hidden="true" />
+          <span>
+            <strong>{ft("brandFamily")}</strong>
+            <small>{ft("cardText")}</small>
+          </span>
+          <ChevronRight size={18} aria-hidden="true" />
+        </Link>
 
         <div className="fk-pol-body">{children}</div>
       </div>

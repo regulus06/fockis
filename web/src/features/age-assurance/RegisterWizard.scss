@@ -618,6 +618,29 @@
     &:hover {
       background: var(--su-blue-soft);
     }
+
+    & + & {
+      margin-top: 8px;
+    }
+
+    &--solid {
+      border-color: transparent;
+      background: var(--su-blue-soft);
+
+      &:hover {
+        border-color: var(--su-blue);
+      }
+    }
+  }
+
+  &__social-note {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--su-blue-soft);
+    color: var(--su-text);
+    font-size: 14px;
+    line-height: 1.45;
   }
 
   &__nav {

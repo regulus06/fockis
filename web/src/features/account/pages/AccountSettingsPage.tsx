@@ -55,6 +55,8 @@ import AppearanceSettings from "../components/AppearanceSettings";
 import LoginHistorySection from "../components/LoginHistorySection";
 
 import AgeAssuranceCard from "../components/AgeAssuranceCard";
+import FamilySettingsCard from "../../family/FamilySettingsCard";
+import SocialSignInCard from "../../family/SocialSignInCard";
 
 import "./AccountSettingsPage.scss";
 
@@ -1597,6 +1599,15 @@ export default function AccountSettingsPage() {
 
               {/* ==========================================================
 
+                  FAMILY & PARENTAL MANAGEMENT (right after Age Assurance;
+                  always shown — content depends on the account)
+
+              ========================================================== */}
+
+              <FamilySettingsCard idPrefix={idPrefix} />
+
+              {/* ==========================================================
+
                   YOUR FOCKIS DOMAIN (john.fockis.com — price set by Fockis)
 
               ========================================================== */}
@@ -2246,6 +2257,10 @@ export default function AccountSettingsPage() {
                   LOGIN HISTORY
 
               ========================================================== */}
+
+              {/* Connected sign-in methods (Apple / Google / Microsoft) — only when set up on the server. */}
+
+              <SocialSignInCard idPrefix={idPrefix} />
 
               <LoginHistorySection />
 

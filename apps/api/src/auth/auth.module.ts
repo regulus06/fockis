@@ -7,6 +7,8 @@ import {
 } from "@nestjs/config";
 
 import { AuthService } from "./auth.service";
+import { SocialAuthController } from "./social-auth.controller";
+import { SocialAuthService } from "./social-auth.service";
 import { AuthController } from "./auth.controller";
 import { JwtStrategy } from "./jwt.strategy";
 
@@ -79,6 +81,7 @@ import {
 
   controllers: [
     AuthController,
+    SocialAuthController,
   ],
 
   providers: [
@@ -90,6 +93,7 @@ import {
     JwtStrategy,
     MfaService,
     LoginVerificationService,
+    SocialAuthService,
   ],
 
   exports: [

@@ -47,7 +47,7 @@ export function AgeAssuranceDetails({ data, t }: { data: AgeAssuranceStatus; t: 
     { label: t("method"), value: t(`method_${data.method}` as keyof AgeText) },
     { label: t("status"), value: t(`status_${data.status}` as keyof AgeText), tone: data.independentlyVerified ? "good" : undefined },
   ];
-  if (data.ageGroup === "teen") rows.push({ label: t("supervision"), value: t("supervisionNA") });
+  if (data.ageGroup === "teen") rows.push({ label: t("supervision"), value: data.supervision?.status === "active" ? t("supervisionActive") : t("supervisionNone") });
   return (
     <>
       <dl className="fk-age__facts">

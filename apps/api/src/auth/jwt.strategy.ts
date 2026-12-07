@@ -100,6 +100,10 @@ const NON_ACCESS_TOKEN_TYPES = new Set([
   "mfa_challenge",
   "reauth",
   "login_verification",
+  // Social sign-in flow tokens (state, sign-up ticket, link ticket).
+  "social_state",
+  "social_signup",
+  "social_link",
 ]);
 
 // ============================================================================

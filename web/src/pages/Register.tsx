@@ -47,6 +47,7 @@ import { withReturnTo } from "../utils/returnTo";
 import { useFockisTranslation } from "../i18n/useFockisTranslation";
 import LanguageSelector from "../i18n/components/LanguageSelector";
 import { ageText, type AgeText } from "../features/age-assurance/ageI18n";
+import { familyText } from "../features/family/familyI18n";
 import { TEEN_PROTECTIONS, checkAge, rulesFor } from "../features/age-assurance/ageRules";
 import PolicyReviewModal from "../features/user-policy/components/PolicyReviewModal";
 import { policyCenterApi, type PublicPolicy } from "../features/user-policy/api/policyCenterApi";
@@ -2660,8 +2661,8 @@ type FieldErrors = Partial<Record<"firstName" | "lastName" | "username" | "email
 /** Kept for this browser session once someone under the minimum age continues. */
 const AGE_BLOCK_KEY = "fockis_signup_age_block";
 
-/** Public Child Safety Policy (opens in a new tab so the form is kept). */
-const CHILD_SAFETY_PATH = "/policies/child-safety";
+/** Public Family & Child Safety page (opens in a new tab so the form is kept). */
+const FAMILY_PATH = "/family?from=register";
 
 const REQUIRED_POLICY_SLUGS = [
   "terms",
@@ -2747,6 +2748,24 @@ export default function Register() {
 
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState("");
+
+  // Finishing a sign-up started with Apple / Google / Microsoft (signed ticket from the server).
+  const ft = useMemo(() => familyText(language), [language]);
+  const socialTicket = useMemo(() => new URLSearchParams(window.location.search).get("social_ticket") ?? "", []);
+  const [social, setSocial] = useState<{ provider: string; email: string } | null>(null);
+  useEffect(() => {
+    if (!socialTicket) return;
+    axios
+      .post(`${API_BASE_URL}/auth/social/ticket`, { ticket: socialTicket }, { timeout: 15000 })
+      .then((r) => {
+        const d = r.data as { provider: string; email: string; firstName: string; lastName: string };
+        setSocial({ provider: d.provider, email: d.email });
+        setEmail(d.email);
+        if (d.firstName) setFirstName((v) => v || d.firstName);
+        if (d.lastName) setLastName((v) => v || d.lastName);
+      })
+      .catch(() => setFormError(ft("so_err_expired")));
+  }, [socialTicket, ft]);
 
   const sortedCountries = useMemo(() => [...COUNTRIES].sort((a, b) => a.name.localeCompare(b.name)), []);
   const selectedCountry = useMemo<Country | null>(() => COUNTRIES.find((c) => c.code === countryCode) ?? null, [countryCode]);
@@ -2853,9 +2872,10 @@ export default function Register() {
     setFormError("");
     setLoading(true);
     try {
-      await axios.post(
-        `${API_BASE_URL}/auth/register`,
+      const res = await axios.post(
+        `${API_BASE_URL}/auth/${social ? "social/register" : "register"}`,
         {
+          ...(social ? { ticket: socialTicket } : {}),
           firstName: firstName.trim(),
           lastName: lastName.trim(),
           username: username.trim(),
@@ -2871,6 +2891,12 @@ export default function Register() {
         },
         { headers: { "Content-Type": "application/json", Accept: "application/json" }, timeout: 15000 },
       );
+      const socialCode = (res.data as { socialCode?: string } | undefined)?.socialCode;
+      if (social && socialCode) {
+        // Signed in through the usual sign-in checks (two-factor etc.) on the Sign In page.
+        navigate(withReturnTo(`/login?social_code=${encodeURIComponent(socialCode)}`), { replace: true });
+        return;
+      }
       window.alert(t("created"));
       navigate(withReturnTo("/login"), { replace: true });
     } catch (error: unknown) {
@@ -3013,6 +3039,12 @@ export default function Register() {
               </div>
             </div>
 
+            {social && (
+              <p className="fk-su__social-note" role="status">
+                {ft("so_signupBanner", { provider: social.provider.charAt(0).toUpperCase() + social.provider.slice(1), email: social.email })}
+              </p>
+            )}
+
             {step === 1 ? (
               <form
                 noValidate
@@ -3054,7 +3086,7 @@ export default function Register() {
                     t("email"),
                     <>
                       <Mail size={18} aria-hidden="true" />
-                      <input id="email" type="email" inputMode="email" placeholder={t("emailPh")} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={254} required aria-invalid={Boolean(err1("email"))} aria-describedby={err1("email") ? "email-err" : undefined} />
+                      <input id="email" type="email" inputMode="email" placeholder={t("emailPh")} value={email} onChange={(e) => setEmail(e.target.value)} readOnly={Boolean(social)} autoComplete="email" maxLength={254} required aria-invalid={Boolean(err1("email"))} aria-describedby={err1("email") ? "email-err" : undefined} />
                     </>,
                   )}
                 </div>
@@ -3334,8 +3366,12 @@ export default function Register() {
                   </li>
                 ))}
               </ul>
-              <a className="fk-su__outline" href={CHILD_SAFETY_PATH} target="_blank" rel="noreferrer">
+              {/* Both open the public Family & Child Safety page in a new tab, so this form keeps what was typed. */}
+              <a className="fk-su__outline" href={FAMILY_PATH} target="_blank" rel="noreferrer">
                 <BookOpen size={18} aria-hidden="true" /> {t("learnChildSafety")}
+              </a>
+              <a className="fk-su__outline fk-su__outline--solid" href={FAMILY_PATH} target="_blank" rel="noreferrer">
+                <Users size={18} aria-hidden="true" /> {t("openFamilyCenter")}
               </a>
             </section>
 

@@ -363,6 +363,15 @@ export class User {
     verifiedAt: Date | null;
   } | null;
 
+  // ============================================================
+  // SOCIAL SIGN-IN (Apple, Google, Microsoft)
+  // Provider subject IDs linked by the account owner. No provider tokens
+  // or passwords are stored.
+  // ============================================================
+
+  @Prop({ type: Object, default: null })
+  socialAccounts!: Partial<Record<"apple" | "google" | "microsoft", { subject: string; email: string; linkedAt: Date }>> | null;
+
   // EMAIL / PASSWORD
 
   // ============================================================
@@ -1400,3 +1409,8 @@ UserSchema.index({
 UserSchema.index({
   adminRoleId: 1,
 });
+
+// Social sign-in lookups by provider subject.
+UserSchema.index({ "socialAccounts.google.subject": 1 }, { sparse: true });
+UserSchema.index({ "socialAccounts.microsoft.subject": 1 }, { sparse: true });
+UserSchema.index({ "socialAccounts.apple.subject": 1 }, { sparse: true });

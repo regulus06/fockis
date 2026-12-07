@@ -44,6 +44,7 @@ import { ServicesSupportModule } from "./services-support/ss.module";
 import { PersonalWorkspaceModule } from "./workspace/ws.module";
 import { LegalModule } from "./legal/legal.module";
 import { PolicyCenterModule } from "./policy-center/policy-center.module";
+import { FamilyModule } from "./family/family.module";
 import { MessagesModule } from "./messages/messages.module";
 import { MessageAdminModule } from "./message-admin/message-admin.module";
 
@@ -387,6 +388,7 @@ import {
     PersonalWorkspaceModule,
     LegalModule,
     PolicyCenterModule,
+    FamilyModule,
     MessagesModule,
     MessageAdminModule,
 

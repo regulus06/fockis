@@ -1,13 +1,14 @@
-import "../styles/Login.scss";
+import "../styles/SignIn.scss";
 import LoginBrandPanel from "./Login/LoginBrandPanel";
 import LoginForm from "./Login/LoginForm";
 import { useLoginController } from "./Login/useLoginController";
 
+/** Sign In: navy brand panel + sign-in card (desktop), compact header + card (tablet/phone). */
 export default function Login() {
   const login = useLoginController();
 
   return (
-    <div className="login-page">
+    <div className="fk-si">
       <LoginBrandPanel />
 
       <LoginForm
@@ -34,6 +35,9 @@ export default function Login() {
         onCancelVerification={login.cancelVerification}
         showRecovery={login.showRecovery}
         onShowRecovery={login.setShowRecovery}
+        socialProviders={login.socialProviders}
+        socialError={login.socialError}
+        socialBusy={login.socialBusy}
       />
     </div>
   );

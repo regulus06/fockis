@@ -160,6 +160,10 @@ import ResetPassword from "./pages/ResetPassword";
 import FockisFeedPage from "./pages/FockisFeedPage";
 import AccountSettingsPage from "./features/account/pages/AccountSettingsPage";
 import AgeAssurancePage from "./features/account/pages/AgeAssurancePage";
+import FamilyCenterPage from "./features/family/FamilyCenterPage";
+import FamilyJoinPage from "./features/family/FamilyJoinPage";
+import FamilyRouteGate from "./features/family/FamilyRouteGate";
+import PublicFamilyPage from "./features/family/PublicFamilyPage";
 import MyFockisDomainPage from "./features/account/fockis-domain/MyFockisDomainPage";
 import MyFockisDomainPayPage from "./features/account/fockis-domain/MyFockisDomainPayPage";
 import FockisProfilePage from "./features/gifts/fockisprofile/pages/FockisProfilePage";
@@ -1042,6 +1046,8 @@ function FockisApp(): React.JSX.Element {
     <>
     {/* Incoming / outgoing calls ring on every page, not only in Messages. */}
     <CallLayer />
+    {/* A supervised teen sees why a restricted page is unavailable (the API enforces it too). */}
+    <FamilyRouteGate>
     <Routes>
       {/* ====================================================================
           AUTH
@@ -1056,6 +1062,10 @@ function FockisApp(): React.JSX.Element {
         path="/register"
         element={<Register />}
       />
+
+      {/* Family & Child Safety: public page, invitation link (no sign-in needed to open). */}
+      <Route path="/family" element={<PublicFamilyPage />} />
+      <Route path="/family/join" element={<FamilyJoinPage />} />
 
       <Route
         path="/forgot-password"
@@ -2354,6 +2364,10 @@ function FockisApp(): React.JSX.Element {
           element={<AccountSettingsPage />}
         />
 
+        {/* Settings → Family & Parental Management: the one Family Center. */}
+        <Route path="/settings/family" element={<FamilyCenterPage />} />
+        <Route path="/settings/family/:section" element={<FamilyCenterPage />} />
+
         {/* Settings → Age Assurance (own account). */}
         <Route
           path="/settings/age-assurance"
@@ -3004,6 +3018,7 @@ function FockisApp(): React.JSX.Element {
         }
       />
     </Routes>
+    </FamilyRouteGate>
     </>
   );
 }

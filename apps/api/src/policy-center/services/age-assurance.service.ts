@@ -64,6 +64,12 @@ export class AgeAssuranceService {
     return record;
   }
 
+  private async supervisedNow(userId: string) {
+    const Link = this.common.model("FockisFamilyLink");
+    if (!Link || !Types.ObjectId.isValid(userId)) return false;
+    return Boolean(await Link.exists({ teenId: new Types.ObjectId(userId), status: "active" }));
+  }
+
   async status(userId: string) {
     const u = await this.account(userId);
     const record = await this.migrateProfileDate(userId, u);
@@ -88,8 +94,8 @@ export class AgeAssuranceService {
       independentlyVerified: record?.status === "verified",
       recordedAt: record?.recordedAt ?? null,
       protections: ageGroup === "teen" ? [...TEEN_PROTECTIONS] : [],
-      // Parental supervision is not available yet (Family Center is a later phase).
-      supervision: { available: false, status: "not_available" },
+      // Family & Parental Management (Settings → Family). Only real links count.
+      supervision: { available: true, status: ageGroup === "teen" ? ((await this.supervisedNow(userId)) ? "active" : "none") : "not_applicable" },
       pendingCorrection: open ? { number: open.number, status: open.status, createdAt: open.createdAt } : null,
       lastCorrection: last ? { number: last.number, status: last.status, response: last.response ?? "", completedAt: last.completedAt ?? null } : null,
       canAddDateOfBirth: !check.valid,

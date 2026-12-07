@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import axios from "axios";
 
@@ -16,6 +16,9 @@ import {
   mfaSetupRequest,
   mfaConfirmRequest,
   mfaVerifyRequest,
+  socialExchangeRequest,
+  socialProvidersRequest,
+  type SocialProvider,
 } from "./loginApi";
 
 import type { AuthResponse, LoginUser, MfaMode, VerificationState } from "./loginTypes";
@@ -54,6 +57,12 @@ export function useLoginController() {
       setCurrentLanguage(nextLanguage);
     });
   }, []);
+
+  // Apple / Google / Microsoft: which buttons to show, and the result of a provider sign-in.
+  const [socialProviders, setSocialProviders] = useState<SocialProvider[]>([]);
+  const [socialError, setSocialError] = useState<{ reason: string; provider: string } | null>(null);
+  const [socialBusy, setSocialBusy] = useState(false);
+  const socialHandled = useRef(false);
 
   void language;
 
@@ -308,6 +317,26 @@ export function useLoginController() {
     throw new Error("Backend did not return a JWT token.");
   };
 
+  useEffect(() => {
+    void socialProvidersRequest().then(setSocialProviders);
+    if (socialHandled.current) return;
+    socialHandled.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("social_code");
+    const reason = params.get("social_error");
+    if (reason) setSocialError({ reason, provider: params.get("provider") ?? "" });
+    if (!code) return;
+    // Remove the one-time code from the address bar right away.
+    params.delete("social_code");
+    window.history.replaceState(null, "", `${window.location.pathname}${params.toString() ? `?${params}` : ""}`);
+    setSocialBusy(true);
+    socialExchangeRequest(code)
+      .then((res) => handleLoginData(res.data))
+      .catch(() => setSocialError({ reason: "expired", provider: "" }))
+      .finally(() => setSocialBusy(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
@@ -401,6 +430,9 @@ export function useLoginController() {
   };
 
   return {
+    socialProviders,
+    socialError,
+    socialBusy,
     verification,
     handleLoginData,
     cancelVerification,
