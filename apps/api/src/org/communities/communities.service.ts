@@ -45,6 +45,7 @@ import {
   type GroupSettings,
   type ProposalStatus,
 } from './community.schemas';
+import { publicAppUrl } from "../../config/public-url";
 
 type AnyModel = Model<any>;
 type LeanMember = { _id: Types.ObjectId; userId: Types.ObjectId; role?: string; status?: string; joinedAt?: Date; groupIds?: Types.ObjectId[]; profile?: { displayName?: string; avatarUrl?: string | null; email?: string } };
@@ -804,7 +805,7 @@ export class CommunitiesService {
         await this.notify([String(t.userId)], `Invitation to ${g.name}`, `${r.actor.displayName || 'A leader'} invited you to join ${g.name}.`, link, String(inv._id));
       }
       if (t.email) {
-        const base = (process.env.WEB_APP_URL || process.env.FRONTEND_URL || process.env.CLIENT_URL || '').replace(/\/$/, '');
+        const base = publicAppUrl();
         const url = `${base}${link}`;
         const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string);
         await this.mailer

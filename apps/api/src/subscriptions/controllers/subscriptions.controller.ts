@@ -27,6 +27,7 @@ import {
   SubscriptionPlanConfig,
   SubscriptionPlanDocument,
 } from "../schemas/subscription-plan.schema";
+import { publicAppUrl } from "../../config/public-url";
 
 interface AuthenticatedRequest {
   user?: {
@@ -210,9 +211,7 @@ export class SubscriptionsController {
         ? configuredStripePriceId.trim()
         : undefined;
 
-    const frontendUrl = (
-      process.env.FRONTEND_URL ?? "http://localhost:5173"
-    ).replace(/\/+$/, "");
+    const frontendUrl = publicAppUrl();
 
     const successUrl =
       process.env.STRIPE_SUBSCRIPTION_SUCCESS_URL ??

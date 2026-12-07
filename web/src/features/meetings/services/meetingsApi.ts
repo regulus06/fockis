@@ -3,6 +3,7 @@ import { FOCKIS_API_URL } from "../../../config/fockisConfig";
 import type {
   ApiResult,
   Meeting,
+  MeetingCapacityPolicy,
   MeetingAgendaItem,
   MeetingSecuritySettings,
   AiSecretaryConfig,
@@ -1490,6 +1491,18 @@ async function request<T>(
  * ========================================================================== */
 
 export const meetingsApi = {
+  /* ==========================================================================
+   * PARTICIPANT CAPACITY RULES (plan / platform limit, host counted)
+   * ======================================================================== */
+
+  async capacityPolicy(): Promise<
+    ApiResult<MeetingCapacityPolicy>
+  > {
+    return request<MeetingCapacityPolicy>(
+      "/meetings/capacity-policy",
+    );
+  },
+
   /* ==========================================================================
    * UPCOMING
    * ======================================================================== */

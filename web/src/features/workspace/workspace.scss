@@ -1875,3 +1875,19 @@ $muted: #55627f;
     font-size: 13px;
   }
 }
+
+/* Time zone picker on the meeting form, and the copyable meeting link. */
+.wsx-zone {
+  margin-top: 8px;
+  max-width: 380px;
+}
+.wsx-joinlink {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  a {
+    overflow-wrap: anywhere;
+  }
+}

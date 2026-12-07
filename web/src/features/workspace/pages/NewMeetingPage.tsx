@@ -37,7 +37,7 @@ import {
 
 import { useWs } from "../WorkspaceLayout";
 import { Check, ConflictDialog, EmailPreview, Field, Hint, Modal, Radio, Section, SubscriptionDialog, Toggle } from "../wsParts";
-import { METHOD_LABEL, browserZone, fmtDate, fmtTime, localToIso, newKey, wsApi, wsError, type Contact, type ListItem, type Template, type WsError } from "../wsApi";
+import { METHOD_LABEL, browserZone, fmtDate, fmtTime, localToIso, newKey, validZone, wsApi, wsError, zoneOptions, type Contact, type ListItem, type Template, type WsError } from "../wsApi";
 
 /* ------------------------------------------------------------------ state */
 
@@ -67,6 +67,8 @@ export interface MeetingForm {
   time: string;
   durationMin: number;
   timezone: string;
+  /** Fockis Meeting capacity for this meeting (host included). Kept as typed. */
+  maxParticipants: string;
   method: string;
   location: string;
   phoneInstructions: string;
@@ -86,6 +88,8 @@ export interface MeetingForm {
   fuTime: string;
   fuDuration: number;
   fuMethod: string;
+  /** Capacity of the follow-up Fockis Meeting (host included). Kept as typed. */
+  fuMax: string;
   fuPurpose: string;
   fuLocation: string;
   fuConfirm: boolean;
@@ -133,6 +137,7 @@ function blank(tz: string): MeetingForm {
     time: nowTime(),
     durationMin: 60,
     timezone: tz,
+    maxParticipants: "",
     method: "in_person",
     location: "",
     phoneInstructions: "",
@@ -152,6 +157,7 @@ function blank(tz: string): MeetingForm {
     fuTime: "10:00",
     fuDuration: 60,
     fuMethod: "fockis_meeting",
+    fuMax: "",
     fuPurpose: "",
     fuLocation: "",
     fuConfirm: true,
@@ -193,7 +199,8 @@ export default function NewMeetingPage(): React.JSX.Element {
   const { access, can, reload } = useWs();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const tz = access?.me.timezone || browserZone();
+  // The person's chosen zone, otherwise this device's zone (never a blanket UTC).
+  const tz = validZone(access?.me.timezone) || browserZone();
   const [f, setF] = useState<MeetingForm>(() => blank(tz));
   const [lists, setLists] = useState<Record<string, ListItem[]>>({});
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -207,6 +214,22 @@ export default function NewMeetingPage(): React.JSX.Element {
   const [restore, setRestore] = useState<MeetingForm | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const loaded = useRef(false);
+  const zoneTouched = useRef(false);
+  const [capacity, setCapacity] = useState<{ max: number | null; source: string | null } | null>(null);
+
+  useEffect(() => {
+    wsApi
+      .capacityPolicy()
+      .then((p) => setCapacity({ max: p.max, source: p.source }))
+      .catch(() => undefined);
+  }, []);
+
+  // The saved preference arrives after the first render: use it unless the
+  // person already picked a zone or a draft was restored.
+  useEffect(() => {
+    const saved = validZone(access?.me.timezone);
+    if (saved && !zoneTouched.current && !loaded.current) setF((x) => (x.timezone === saved ? x : { ...x, timezone: saved }));
+  }, [access?.me.timezone]);
 
   const set = useCallback(<K extends keyof MeetingForm>(k: K, v: MeetingForm[K]) => setF((x) => ({ ...x, [k]: v })), []);
   const patch = useCallback((p: Partial<MeetingForm>) => setF((x) => ({ ...x, ...p })), []);
@@ -348,9 +371,10 @@ export default function NewMeetingPage(): React.JSX.Element {
   );
 
   /* --------------------------------------------------- derived */
-  const startsIso = useMemo(() => localToIso(f.date, f.time), [f.date, f.time]);
+  // Date + time are read in the meeting's time zone (same rule as the server).
+  const startsIso = useMemo(() => localToIso(f.date, f.time, f.timezone), [f.date, f.time, f.timezone]);
   const future = startsIso ? new Date(startsIso).getTime() > Date.now() : false;
-  const fuIso = useMemo(() => (f.followUp === "yes" ? localToIso(f.fuDate, f.fuTime) : null), [f.followUp, f.fuDate, f.fuTime]);
+  const fuIso = useMemo(() => (f.followUp === "yes" ? localToIso(f.fuDate, f.fuTime, f.timezone) : null), [f.followUp, f.fuDate, f.fuTime, f.timezone]);
   const fullName = [f.firstName, f.lastName].filter(Boolean).join(" ");
   const label = (list: string, key: string, other?: string) => (key === "other" ? other || "Other" : (lists[list] ?? []).find((x) => x.key === key)?.label ?? "");
   const reasonLabel = label("meeting_reasons", f.reason, f.reasonOther);
@@ -406,7 +430,15 @@ export default function NewMeetingPage(): React.JSX.Element {
     if (!startsIso) return "Choose the meeting date and time.";
     if (f.reason === "other" && !f.reasonOther.trim()) return "Describe the meeting reason.";
     if (f.method === "external_online" && f.externalLink && !/^https:\/\//i.test(f.externalLink)) return "The meeting link must start with https://.";
-    if (f.followUp === "yes" && (!fuIso || new Date(fuIso).getTime() <= Date.now())) return "Choose a future date and time for the next meeting.";
+    if (f.followUp === "yes" && (!fuIso || new Date(fuIso).getTime() <= Date.now())) return `Choose a future date and time for the next meeting (${f.timezone}).`;
+    if (onlineNext && can("fockis_meeting", false)) {
+      const err = capacityProblem(f.fuMax, capacity);
+      if (err) return `Next meeting: ${err}`;
+    }
+    if (onlineNow && can("fockis_meeting", false)) {
+      const err = capacityProblem(f.maxParticipants, capacity);
+      if (err) return err;
+    }
     if (thankYouOn && !emailOk && !f.contactId) return "A thank you email needs the person's email address — add it or turn the email off.";
     if (thankYouOn && !f.agreedEmails) return 'Check "Person agreed to receive emails" or turn the thank you email off.';
     if (f.tyWhen === "custom" && thankYouOn && !f.tyCustomAt) return "Choose when to send the thank you email.";
@@ -433,6 +465,7 @@ export default function NewMeetingPage(): React.JSX.Element {
         timezone: f.timezone,
         durationMin: f.durationMin,
         method: f.method,
+        maxParticipants: onlineNow && /^\d+$/.test((f.maxParticipants ?? "").trim()) ? Number(f.maxParticipants) : undefined,
         location: f.location,
         phoneInstructions: f.phoneInstructions,
         externalLink: f.externalLink,
@@ -453,6 +486,7 @@ export default function NewMeetingPage(): React.JSX.Element {
         timezone: f.timezone,
         durationMin: f.fuDuration,
         method: f.fuMethod,
+        maxParticipants: onlineNext && /^\d+$/.test((f.fuMax ?? "").trim()) ? Number(f.fuMax) : undefined,
         purpose: f.fuPurpose,
         location: f.fuLocation,
         confirmation: { send: f.fuConfirm && f.agreedEmails },
@@ -783,6 +817,18 @@ export default function NewMeetingPage(): React.JSX.Element {
                       <p>
                         <CheckIcon /> Included in emails and reminders.
                       </p>
+                      <Field label="Maximum participants" required hint={capacityHint(capacity)}>
+                        <input
+                          className="wsx-input"
+                          type="number"
+                          inputMode="numeric"
+                          min={2}
+                          step={1}
+                          placeholder="e.g. 10"
+                          value={f.maxParticipants ?? ""}
+                          onChange={(e) => set("maxParticipants", e.target.value.replace(/[^\d]/g, "").slice(0, 5))}
+                        />
+                      </Field>
                     </>
                   ) : (
                     <p>
@@ -824,7 +870,24 @@ export default function NewMeetingPage(): React.JSX.Element {
                 )}
               </div>
             )}
-            <small style={{ display: "block", marginTop: 6, color: "#55627f" }}>Time zone: {f.timezone}</small>
+            <div className="wsx-zone">
+              <Field label="Time zone" hint="Times above and in emails and reminders use this zone.">
+                <select
+                  className="wsx-select"
+                  value={f.timezone}
+                  onChange={(e) => {
+                    zoneTouched.current = true;
+                    set("timezone", e.target.value);
+                  }}
+                >
+                  {zoneOptions(f.timezone, browserZone(), access?.me.timezone).map((z) => (
+                    <option key={z.value} value={z.value}>
+                      {z.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
           </Section>
 
           {/* 3. Actions + notes */}
@@ -950,6 +1013,20 @@ export default function NewMeetingPage(): React.JSX.Element {
                   <Field label="Purpose">
                     <input className="wsx-input" value={f.fuPurpose} onChange={(e) => set("fuPurpose", e.target.value)} placeholder="Follow-up meeting" />
                   </Field>
+                  {f.fuMethod === "fockis_meeting" && (
+                    <Field label="Maximum participants" required hint={capacityHint(capacity)}>
+                      <input
+                        className="wsx-input"
+                        type="number"
+                        inputMode="numeric"
+                        min={2}
+                        step={1}
+                        placeholder="e.g. 10"
+                        value={f.fuMax ?? ""}
+                        onChange={(e) => set("fuMax", e.target.value.replace(/[^\d]/g, "").slice(0, 5))}
+                      />
+                    </Field>
+                  )}
                   {f.fuMethod !== "fockis_meeting" && (
                     <Field label={f.fuMethod === "in_person" ? "Location" : f.fuMethod === "external_online" ? "Meeting link (https://)" : "Details"}>
                       <input className="wsx-input" value={f.fuLocation} onChange={(e) => set("fuLocation", e.target.value)} />
@@ -1153,4 +1230,22 @@ export default function NewMeetingPage(): React.JSX.Element {
       </span>
     </div>
   );
+}
+
+/** Capacity check shared by both online-meeting fields (same rules as the server). */
+function capacityProblem(raw: string | undefined, policy: { max: number | null; source: string | null } | null): string | null {
+  const v = String(raw ?? "").trim();
+  if (!v) return "Enter the maximum number of participants for the Fockis Meeting.";
+  if (!/^\d+$/.test(v)) return "Maximum participants must be a whole number.";
+  const n = Number(v);
+  if (n < 2) return "A meeting needs at least 2 participants (you and one other person).";
+  if (policy?.max != null && n > policy.max)
+    return policy.source === "plan"
+      ? `Your current subscription allows up to ${policy.max} participants per meeting. Please select a smaller capacity or upgrade your plan.`
+      : `Fockis Meeting currently allows up to ${policy.max} participants per meeting. Please select a smaller capacity.`;
+  return null;
+}
+
+function capacityHint(policy: { max: number | null } | null): string {
+  return policy?.max != null ? `You are counted as one of them. Your plan allows up to ${policy.max}.` : "You are counted as one of them.";
 }

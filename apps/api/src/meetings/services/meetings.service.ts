@@ -92,6 +92,19 @@ import {
 
 } from "../dto/create-reaction.dto";
 
+import {
+  CAPACITY_MIN,
+  MEETING_FULL_MESSAGE,
+  capacityError,
+  capacityPolicy,
+  seatHolders,
+  seatSummary,
+} from "../meeting-capacity";
+
+import {
+  publicLink,
+} from "../../config/public-url";
+
 @Injectable()
 
 export class MeetingsService {
@@ -360,6 +373,13 @@ export class MeetingsService {
 
         `/meet/${meeting?.joinToken}`,
 
+      /* Full link on the public domain (https://fockis.com in production). */
+      joinUrl:
+
+        meeting?.joinToken
+          ? publicLink(`/meet/${meeting.joinToken}`)
+          : null,
+
     };
 
   }
@@ -564,6 +584,10 @@ export class MeetingsService {
 
         `/meet/${meeting.joinToken}`,
 
+      joinUrl:
+
+        publicLink(`/meet/${meeting.joinToken}`),
+
     };
 
   }
@@ -723,6 +747,21 @@ export class MeetingsService {
       );
 
     /* ------------------------------------------------------------------------
+     * PARTICIPANT CAPACITY
+     *
+     * The chosen number is saved exactly as chosen when it is allowed.
+     * Over a limit → a clear error, never a silent change.
+     * Not given (older callers) → the highest allowed capacity when a limit
+     * applies, otherwise no limit (as before).
+     * ---------------------------------------------------------------------- */
+
+    const capacity =
+      await this.resolveRequestedCapacity(
+        userId,
+        dto.maxParticipants,
+      );
+
+    /* ------------------------------------------------------------------------
 
      * CREATE MEETING
 
@@ -788,7 +827,7 @@ export class MeetingsService {
 
         maxParticipants:
 
-          dto.maxParticipants ?? undefined,
+          capacity,
 
         meetingCode:
 
@@ -2230,6 +2269,19 @@ export class MeetingsService {
 
         participants.length,
 
+      /* Seats: host included; only connected people hold a seat. */
+      capacity:
+
+        seatSummary(
+          meeting.maxParticipants,
+          participants.filter(
+            (p: any) =>
+              p?.admitted === true &&
+              p?.waiting !== true &&
+              !p?.leftAt,
+          ).length,
+        ),
+
       agenda,
 
     };
@@ -2502,13 +2554,34 @@ export class MeetingsService {
 
       dto.maxParticipants !==
 
-      undefined
+      undefined &&
+
+      dto.maxParticipants !==
+
+      meeting.maxParticipants
 
     ) {
 
+      /*
+       * LiveKit fixes a room's capacity when the room opens, so the
+       * capacity of a meeting in progress cannot be changed safely.
+       */
+      if (
+        meeting.status ===
+        "live"
+      ) {
+        throw new BadRequestException(
+          "The participant capacity can't be changed while the meeting is in progress. Change it before the meeting starts or schedule a new meeting.",
+        );
+      }
+
       meeting.maxParticipants =
 
-        dto.maxParticipants;
+        await this.resolveRequestedCapacity(
+          meeting.hostId.toString(),
+          dto.maxParticipants,
+          true,
+        );
 
     }
 
@@ -3160,58 +3233,15 @@ export class MeetingsService {
 
     if (!participant) {
 
+      /* A new (non-invited) person needs a free seat before a record is made. */
       if (
-
-        meeting.maxParticipants !==
-
-          undefined &&
-
         meeting.hostId.toString() !==
-
-          userId
-
+        userId
       ) {
-
-        const activeParticipantCount =
-
-          await this.participantModel.countDocuments({
-
-            meetingId:
-
-              meeting._id,
-
-            admitted:
-
-              true,
-
-            invitationStatus:
-
-              "accepted",
-
-            leftAt: {
-
-              $exists: false,
-
-            },
-
-          });
-
-        if (
-
-          activeParticipantCount >=
-
-          meeting.maxParticipants
-
-        ) {
-
-          throw new BadRequestException(
-
-            "This meeting has reached its maximum participant capacity",
-
-          );
-
-        }
-
+        await this.assertSeatAvailable(
+          meeting,
+          null,
+        );
       }
 
       participant =
@@ -3366,6 +3396,21 @@ export class MeetingsService {
 
      */
 
+    /*
+     * Someone who is not already connected takes a seat now. Invited
+     * people are checked too — an invitation does not reserve a seat.
+     * Reconnecting (already admitted, not left) never takes a second seat.
+     */
+    if (
+      meeting.hostId.toString() !==
+      userId
+    ) {
+      await this.assertSeatAvailable(
+        meeting,
+        participant,
+      );
+    }
+
     participant.admitted =
 
       true;
@@ -3387,6 +3432,11 @@ export class MeetingsService {
       undefined;
 
     await participant.save();
+
+    await this.confirmSeat(
+      meeting,
+      participant,
+    );
 
     /*
 
@@ -3696,55 +3746,10 @@ export class MeetingsService {
 
     }
 
-    if (
-
-      meeting.maxParticipants !==
-
-        undefined
-
-    ) {
-
-      const activeParticipantCount =
-
-        await this.participantModel.countDocuments({
-
-          meetingId:
-
-            meeting._id,
-
-          admitted:
-
-            true,
-
-          invitationStatus:
-
-            "accepted",
-
-          leftAt: {
-
-            $exists: false,
-
-          },
-
-        });
-
-      if (
-
-        activeParticipantCount >=
-
-        meeting.maxParticipants
-
-      ) {
-
-        throw new BadRequestException(
-
-          "This meeting has reached its maximum participant capacity",
-
-        );
-
-      }
-
-    }
+    await this.assertSeatAvailable(
+      meeting,
+      participant,
+    );
 
     participant.admitted =
 
@@ -3759,6 +3764,11 @@ export class MeetingsService {
       "accepted";
 
     await participant.save();
+
+    await this.confirmSeat(
+      meeting,
+      participant,
+    );
 
     return {
 
@@ -4490,4 +4500,212 @@ export class MeetingsService {
 
   }
 
+
+  /* ==========================================================================
+   * PARTICIPANT CAPACITY
+   * ======================================================================== */
+
+  /** Capacity rules for this user — shown in the meeting forms. */
+  async getCapacityPolicy(
+    userId: string,
+  ) {
+    return capacityPolicy(
+      userId,
+    );
+  }
+
+  /**
+   * Validates a requested capacity against the host's limits.
+   * Returns the exact value to save. `required` is used when editing.
+   */
+  private async resolveRequestedCapacity(
+    hostId: string,
+    requested: unknown,
+    required = false,
+  ): Promise<number | undefined> {
+    const policy =
+      await capacityPolicy(
+        hostId,
+      );
+
+    if (
+      requested === undefined ||
+      requested === null ||
+      requested === ""
+    ) {
+      if (required) {
+        throw new BadRequestException(
+          "Enter the maximum number of participants.",
+        );
+      }
+      return policy.max ?? undefined;
+    }
+
+    const error =
+      capacityError(
+        requested,
+        policy,
+      );
+
+    if (error) {
+      throw new BadRequestException(
+        error,
+      );
+    }
+
+    return Number(
+      requested,
+    );
+  }
+
+  /** People holding a seat right now (admitted, not waiting, not left). */
+  private connectedFilter(
+    meetingId: unknown,
+  ): any {
+    return {
+      meetingId,
+      admitted: true,
+      waiting: { $ne: true },
+      $or: [
+        { leftAt: { $exists: false } },
+        { leftAt: null },
+      ],
+    };
+  }
+
+  /**
+   * Throws "meeting full" when the person cannot take a seat.
+   * Someone already connected keeps their seat (reconnect, second tab).
+   */
+  private async assertSeatAvailable(
+    meeting: any,
+    participant: any | null,
+  ): Promise<void> {
+    const max =
+      Number(
+        meeting?.maxParticipants,
+      );
+
+    if (
+      !Number.isFinite(max) ||
+      max < 1
+    ) {
+      return;
+    }
+
+    if (
+      participant &&
+      participant.admitted === true &&
+      participant.waiting !== true &&
+      !participant.leftAt
+    ) {
+      return;
+    }
+
+    const filter: any =
+      this.connectedFilter(
+        meeting._id,
+      );
+
+    if (participant?._id) {
+      filter._id = {
+        $ne: participant._id,
+      };
+    }
+
+    const connected =
+      await this.participantModel.countDocuments(
+        filter,
+      );
+
+    if (connected >= max) {
+      throw new BadRequestException(
+        MEETING_FULL_MESSAGE,
+      );
+    }
+  }
+
+  /**
+   * Two people admitted at the same moment can both pass the check above.
+   * After saving, the people who joined first keep their seats; the extra
+   * person is returned to "not admitted" and told the meeting is full.
+   */
+  private async confirmSeat(
+    meeting: any,
+    participant: any,
+  ): Promise<void> {
+    const max =
+      Number(
+        meeting?.maxParticipants,
+      );
+
+    if (
+      !Number.isFinite(max) ||
+      max < 1
+    ) {
+      return;
+    }
+
+    const rows =
+      (await this.participantModel
+        .find(
+          this.connectedFilter(
+            meeting._id,
+          ),
+        )
+        .select(
+          "_id userId joinedAt createdAt role",
+        )
+        .lean()
+        .exec()) as any[];
+
+    if (rows.length <= max) {
+      return;
+    }
+
+    const hostId =
+      String(
+        meeting.hostId,
+      );
+
+    const keep =
+      seatHolders(
+        rows.map((r) => ({
+          id: String(r._id),
+          isHost:
+            String(r.userId) === hostId,
+          joinedAt:
+            new Date(
+              r.joinedAt ??
+                r.createdAt ??
+                0,
+            ).getTime(),
+        })),
+        max,
+      );
+
+    if (
+      keep.has(
+        String(participant._id),
+      )
+    ) {
+      return;
+    }
+
+    await this.participantModel.updateOne(
+      {
+        _id: participant._id,
+      } as any,
+      {
+        $set: {
+          admitted: false,
+          leftAt: new Date(),
+        },
+      } as any,
+    );
+
+    throw new BadRequestException(
+      MEETING_FULL_MESSAGE,
+    );
+  }
 }

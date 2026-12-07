@@ -24,7 +24,8 @@
  * from the existing subscription_plan_configs collection.
  */
 
-import { HttpException, HttpStatus, Injectable } from "@nestjs/common";
+import { HttpException, HttpStatus, Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { registerPlanCapacityResolver } from "../meetings/meeting-capacity";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types } from "mongoose";
 
@@ -73,7 +74,16 @@ export function isStaff(actor: Actor | null | undefined): boolean {
 export const monthPeriod = (d = new Date()) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 
 @Injectable()
-export class WsAccessService {
+export class WsAccessService implements OnModuleInit, OnModuleDestroy {
+  /** Plan entitlement "Fockis Meeting participants per meeting" is the plan limit for every Fockis Meeting. */
+  onModuleInit(): void {
+    registerPlanCapacityResolver((userId) => this.limitFor(userId, "meeting_participants"));
+  }
+
+  onModuleDestroy(): void {
+    registerPlanCapacityResolver(null);
+  }
+
   private cache: { at: number; cfg: Lean } | null = null;
 
   constructor(
@@ -359,6 +369,7 @@ export class WsAccessService {
     const usage: Lean[] = [];
     for (const l of WS_LIMITS) {
       const limit = await this.limitFor(userId, l.key, { cfg, acc, plan: sub.plan, active: sub.active });
+      if (l.period === "cap") continue;
       const used = await this.used(userId, l.key);
       if (limit !== null || used > 0) usage.push({ key: l.key, label: l.label, period: l.period, used, limit });
     }

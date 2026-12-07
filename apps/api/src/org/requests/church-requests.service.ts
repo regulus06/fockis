@@ -54,6 +54,7 @@ import {
   type RequestStatus,
   type RequestType,
 } from './church-request.schema';
+import { publicAppUrl } from "../../config/public-url";
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -98,7 +99,7 @@ const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const rid = () => randomBytes(8).toString('hex');
 
 function webBase(): string {
-  return String(process.env.WEB_APP_URL || process.env.FRONTEND_URL || process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/+$/, '');
+  return publicAppUrl();
 }
 
 function emailHtml(orgName: string, heading: string, paragraphs: string[], quote?: string, footer?: string): { html: string; text: string } {

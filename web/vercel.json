@@ -1,4 +1,17 @@
 {
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "fockis.vercel.app"
+        }
+      ],
+      "destination": "https://fockis.com/:path*",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/uploads/:path*",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   Link,
@@ -36,6 +36,7 @@ import {
 
 import type {
   MeetingAgendaItem,
+  MeetingCapacityPolicy,
   MeetingSecuritySettings,
   AiSecretaryConfig,
 } from "../types";
@@ -384,9 +385,32 @@ export function ScheduleMeetingPage() {
     maxParticipants,
     setMaxParticipants,
   ] =
-    useState<
-      number | ""
-    >("");
+    useState<string>("");
+
+  /* Highest capacity this account may choose (plan / platform limit). */
+  const [
+    capacityPolicy,
+    setCapacityPolicy,
+  ] =
+    useState<MeetingCapacityPolicy | null>(
+      null,
+    );
+
+  useEffect(() => {
+    let alive = true;
+    void meetingsApi
+      .capacityPolicy()
+      .then((result) => {
+        if (alive && result.ok) {
+          setCapacityPolicy(
+            result.data,
+          );
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   /* --------------------------------------------------------------------------
    * AGENDA
@@ -454,13 +478,18 @@ export function ScheduleMeetingPage() {
    * DERIVED PARTICIPANT VALUES
    * ======================================================================== */
 
+  /*
+   * The field keeps exactly what the person types. It is only checked
+   * when they save — never corrected while typing (typing "10" used to
+   * pass through "1", which was raised to 2 and cut the invite list).
+   */
   const numericMaxParticipants =
-    typeof maxParticipants ===
-      "number" &&
-    Number.isFinite(
-      maxParticipants,
+    /^\d+$/.test(
+      maxParticipants.trim(),
     )
-      ? maxParticipants
+      ? Number(
+          maxParticipants.trim(),
+        )
       : null;
 
   /*
@@ -554,9 +583,31 @@ export function ScheduleMeetingPage() {
         2
       ) {
         setSubmitError(
-          "A private meeting must allow at least 2 participants.",
+          "A meeting needs at least 2 participants (you and one other person).",
         );
+        return;
+      }
 
+      if (
+        capacityPolicy?.max != null &&
+        numericMaxParticipants >
+          capacityPolicy.max
+      ) {
+        setSubmitError(
+          capacityPolicy.source === "plan"
+            ? `Your current subscription allows up to ${capacityPolicy.max} participants per meeting. Please select a smaller capacity or upgrade your plan.`
+            : `Fockis Meeting currently allows up to ${capacityPolicy.max} participants per meeting. Please select a smaller capacity.`,
+        );
+        return;
+      }
+
+      if (
+        inviteeIds.length >
+        numericMaxParticipants - 1
+      ) {
+        setSubmitError(
+          `You invited ${inviteeIds.length} people. With you as host, this meeting needs room for at least ${inviteeIds.length + 1} participants. Increase the maximum or remove some invitees.`,
+        );
         return;
       }
 
@@ -1232,73 +1283,24 @@ export function ScheduleMeetingPage() {
               onChange={(
                 event,
               ) => {
-                const raw =
-                  event.target
-                    .value;
-
-                if (
-                  raw ===
-                  ""
-                ) {
-                  setMaxParticipants(
-                    "",
-                  );
-
-                  setSubmitError(
-                    null,
-                  );
-
-                  return;
-                }
-
-                const value =
-                  Number(
-                    raw,
-                  );
-
-                if (
-                  Number.isFinite(
-                    value,
-                  )
-                ) {
-                  const nextValue =
-                    Math.max(
-                      2,
-                      Math.floor(
-                        value,
-                      ),
-                    );
-
-                  setMaxParticipants(
-                    nextValue,
-                  );
-
-                  /*
-                   * If the participant limit is reduced below
-                   * the current number of invitees, keep the
-                   * earliest selected invitees and remove only
-                   * those that no longer fit.
-                   */
-
-                  const nextMaximumInvitees =
-                    nextValue -
-                    1;
-
-                  setInviteeIds(
-                    (
-                      current,
-                    ) =>
-                      current.slice(
-                        0,
-                        nextMaximumInvitees,
-                      ),
-                  );
-
-                  setSubmitError(
-                    null,
-                  );
-                }
+                /*
+                 * Keep exactly what is typed (digits only).
+                 * No rounding up, no trimming of invitees.
+                 */
+                setMaxParticipants(
+                  event.target.value
+                    .replace(
+                      /[^\d]/g,
+                      "",
+                    )
+                    .slice(0, 5),
+                );
+                setSubmitError(
+                  null,
+                );
               }}
+              inputMode="numeric"
+              aria-describedby="fm-capacity-note"
               placeholder="Enter number"
               style={{
                 maxWidth:
@@ -1323,8 +1325,13 @@ export function ScheduleMeetingPage() {
                 1.5,
             }}
           >
-            Enter the maximum number of participants for this meeting.
-            You are automatically counted as the host.
+            <span id="fm-capacity-note">
+              Enter the maximum number of participants for this meeting.
+              You are automatically counted as the host.
+              {capacityPolicy?.max != null
+                ? ` Your plan allows up to ${capacityPolicy.max} participants per meeting.`
+                : ""}
+            </span>
           </p>
 
         </div>
@@ -1405,26 +1412,12 @@ export function ScheduleMeetingPage() {
               ids,
             ) => {
               /*
-               * The user is allowed to select invitees
-               * BEFORE entering a participant limit.
+               * Never drop people silently. If the list is longer
+               * than the capacity allows, saving explains it.
                */
-
-              if (
-                numericMaxParticipants !==
-                null
-              ) {
-                setInviteeIds(
-                  ids.slice(
-                    0,
-                    maximumInvitees ??
-                      0,
-                  ),
-                );
-              } else {
-                setInviteeIds(
-                  ids,
-                );
-              }
+              setInviteeIds(
+                ids,
+              );
 
               setSubmitError(
                 null,
@@ -1682,7 +1675,7 @@ export function ScheduleMeetingPage() {
 
             <br />
 
-            Maximum participants:{" "}
+            Maximum participants (you included):{" "}
             {numericMaxParticipants !==
             null
               ? numericMaxParticipants
@@ -1699,8 +1692,11 @@ export function ScheduleMeetingPage() {
                 <br />
 
                 Available invitation slots:{" "}
-                {maximumInvitees! -
-                  inviteeIds.length}
+                {Math.max(
+                  0,
+                  maximumInvitees! -
+                    inviteeIds.length,
+                )}
               </>
             )}
 

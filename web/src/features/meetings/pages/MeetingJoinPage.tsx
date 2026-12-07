@@ -36,6 +36,7 @@ import "../styles/global.scss";
 import "../styles/pages.scss";
 
 import FockisMark from "../../../components/fockis/FockisMark";
+import { publicLink } from "../../../config/publicUrl";
 type DeviceStatus = "checking" | "ready" | "blocked";
 
 const MEETINGS_API_BASE_URL = String(
@@ -623,8 +624,8 @@ export default function MeetingJoinPage() {
         /^\d{6,}$/.test(cleanId);
 
       const link = isNumericMeetingId
-        ? `${window.location.origin}/meetings/join?meetingId=${encodeURIComponent(cleanId)}`
-        : `${window.location.origin}/meet/${encodeURIComponent(cleanId)}`;
+        ? publicLink(`/meetings/join?meetingId=${encodeURIComponent(cleanId)}`)
+        : publicLink(`/meet/${encodeURIComponent(cleanId)}`);
 
       await navigator.clipboard.writeText(link);
 

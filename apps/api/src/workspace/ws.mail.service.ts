@@ -16,6 +16,7 @@ import { emailRow, WsRecordsService } from "./ws.records.service";
 import { type Lean } from "./ws.schemas";
 import { bool, date, esc, iso, oid, oidOrNull, str, WsStore, type Sender } from "./ws.store";
 import { emailLayout, escapeHtml, formatInZone, headerSafe, renderTemplate, sanitizeHtml, validEmail, validZone, type TemplateContext } from "./ws.template";
+import { toPublicLink } from "../config/public-url";
 
 export const CATEGORY_FEATURE: Record<WsEmailCategory, WsFeature> = {
   thank_you: "thank_you_emails",
@@ -229,7 +230,7 @@ export class WsMailService {
       out["nextMeeting.duration"] = dur >= 60 ? `${Math.floor(dur / 60)} h${dur % 60 ? ` ${dur % 60} min` : ""}` : `${dur} min`;
       out["nextMeeting.timezone"] = tz;
       // The real Fockis Meeting link only (never invented); external links as entered.
-      out["nextMeeting.link"] = m.method === "fockis_meeting" ? m.joinLink || "" : m.method === "external_online" ? m.externalLink || "" : "";
+      out["nextMeeting.link"] = m.method === "fockis_meeting" ? toPublicLink(m.joinLink) : m.method === "external_online" ? m.externalLink || "" : "";
     }
     return out as TemplateContext;
   }

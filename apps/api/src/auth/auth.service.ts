@@ -32,6 +32,7 @@ import {
   isPasswordReused,
   nextPasswordHistory,
 } from "../admin/security/platform-security/password-policy";
+import { publicAppUrl } from "../config/public-url";
 
 @Injectable()
 export class AuthService {
@@ -250,14 +251,8 @@ export class AuthService {
     );
 
     try {
-      const frontendUrl = this.configService
-        .get<string>("FRONTEND_URL")
-        ?.trim()
-        .replace(/\/+$/, "");
-
-      if (!frontendUrl) {
-        throw new Error("FRONTEND_URL is not set.");
-      }
+      // Public domain (https://fockis.com in production) — config/public-url.ts.
+      const frontendUrl = publicAppUrl();
 
       const resetUrl =
         `${frontendUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;

@@ -1,6 +1,6 @@
 import { FOCKIS_API_URL } from "../../../config/fockisConfig";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   useParams,
   Link,
@@ -35,6 +35,7 @@ import { EmptyState } from "../components/common/EmptyState";
 import { Avatar } from "../components/common/Avatar";
 
 import { MEETING_ROUTES } from "../constants";
+import { meetingJoinUrl } from "../../../config/publicUrl";
 
 import "../styles/global.scss";
 import "../styles/pages.scss";
@@ -1154,10 +1155,38 @@ export function MeetingDetailsPage() {
 
   const navigate = useNavigate();
 
-  const meeting =
+  const cached =
     useMeetingsStore((s) =>
       s.getById(id ?? ""),
     );
+
+  /*
+   * Always read the saved meeting from the server too, so a refresh or a
+   * direct link works and the capacity / connected seats are current.
+   */
+  const [fresh, setFresh] =
+    useState<typeof cached | null>(null);
+  const [loadingFresh, setLoadingFresh] =
+    useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    setLoadingFresh(true);
+    void meetingsApi
+      .getById(id ?? "")
+      .then((r) => {
+        if (alive && r.ok) setFresh(r.data);
+      })
+      .finally(() => {
+        if (alive) setLoadingFresh(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+
+  const meeting =
+    fresh ?? cached;
 
   const [message, setMessage] =
     useState<string | null>(null);
@@ -1167,6 +1196,16 @@ export function MeetingDetailsPage() {
 
   const [inviteOpen, setInviteOpen] =
     useState(false);
+
+  if (!meeting && loadingFresh) {
+    return (
+      <div className="fockis-meetings-root fm-page fm-page--light">
+        <div className="fm-subpage">
+          <p>Loading meeting…</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!meeting) {
     return (
@@ -1206,6 +1245,13 @@ export function MeetingDetailsPage() {
         ? meeting.participants.length
         : 0;
 
+  /* Full link on the public domain (https://fockis.com in production). */
+  const joinUrl =
+    meetingJoinUrl(meeting);
+
+  const seats =
+    meeting.capacity ?? null;
+
   const start = new Date(
     meeting.startTime,
   );
@@ -1240,7 +1286,7 @@ export function MeetingDetailsPage() {
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(
-        meeting.joinLink,
+        joinUrl,
       );
 
       setMessage(
@@ -1486,11 +1532,39 @@ export function MeetingDetailsPage() {
           <InfoRow
             label="Join link"
             value={
-              <span className="mono">
-                {meeting.joinLink}
+              <span
+                className="mono"
+                style={{
+                  overflowWrap:
+                    "anywhere",
+                }}
+              >
+                {joinUrl}
               </span>
             }
           />
+
+          <InfoRow
+            label="Maximum participants"
+            value={
+              typeof meeting.maxParticipants ===
+              "number"
+                ? `${meeting.maxParticipants} (host included)`
+                : "No limit set"
+            }
+          />
+
+          {seats && (
+            <InfoRow
+              label="Connected now"
+              value={
+                seats.available ===
+                null
+                  ? `${seats.connected}`
+                  : `${seats.connected} · ${seats.available} space${seats.available === 1 ? "" : "s"} available`
+              }
+            />
+          )}
 
           <InfoRow
             label="Participants"
@@ -1599,7 +1673,7 @@ export function MeetingDetailsPage() {
               meeting.topic
             }
             meetingJoinLink={
-              meeting.joinLink
+              joinUrl
             }
             onClose={() =>
               setInviteOpen(false)

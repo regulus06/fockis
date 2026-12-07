@@ -185,6 +185,7 @@ export class CreateMeetingDto {
   @IsOptional()
   @IsInt()
   @Min(1)
+  @Max(10000)
   maxParticipants?: number;
 
   /* --------------------------------------------------------------------------

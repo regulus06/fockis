@@ -56,6 +56,7 @@ import {
   StripeMode,
 } from "./org-payout.schemas";
 import { coverAmount, nextRunAt, orgFee, OrgFeeRuleInput, OrgSchedule, refundReversal } from "./org-payout-math";
+import { publicAppUrl } from "../../config/public-url";
 
 type Lean = Record<string, any>;
 
@@ -1024,7 +1025,7 @@ export class OrgPayoutsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private frontendUrl(): string {
-    return (process.env.FRONTEND_URL ?? "http://localhost:5173").trim().replace(/\/+$/, "");
+    return publicAppUrl();
   }
 
   private msg(e: unknown) {

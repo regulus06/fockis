@@ -15,6 +15,7 @@ import { ChurchPermission } from '../enums/permission.enum';
 import { MembershipStatus } from '../enums/membership-status.enum';
 import { MembersService } from '../members/services/members.service';
 import { INVITE_MODELS, type Lean } from './invitations.schemas';
+import { publicAppUrl } from "../../config/public-url";
 
 export const ADMIN_ROLES = ['administrator', 'pastor_director'];
 
@@ -22,7 +23,7 @@ const iso = (d: unknown) => (d instanceof Date ? d.toISOString() : d ? new Date(
 export { iso };
 
 export function siteOrigin(): string {
-  return String(process.env.WEB_APP_URL || process.env.FRONTEND_URL || process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/+$/, '');
+  return publicAppUrl();
 }
 
 export function str(v: unknown, max: number): string {

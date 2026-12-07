@@ -20,6 +20,7 @@ import { RolePermissions } from "../admin/rbac/role-permissions";
 import { ESCALATION_MINUTES, FINAL_STATUSES, NOTIFICATION_TYPE, REFERENCE_PREFIX, SS, STATUS_LABEL, type CaseKind } from "./ss.constants";
 import { DEFAULT_FAQS, DEFAULT_SERVICES, cleanPage, defaultPage } from "./ss.page";
 import { SS_MODELS, type Lean } from "./ss.schemas";
+import { publicAppUrl } from "../config/public-url";
 
 const PROCESS_SECRET = randomBytes(32).toString("hex");
 const secret = () => process.env.SERVICES_SUPPORT_SECRET || process.env.JWT_SECRET || PROCESS_SECRET;
@@ -49,7 +50,7 @@ export function verify(token: unknown): Record<string, any> | null {
 }
 
 export const fullName = (c: Lean | null | undefined) => `${c?.firstName ?? ""} ${c?.lastName ?? ""}`.trim();
-export const webOrigin = () => (process.env.WEB_APP_URL || process.env.FRONTEND_URL || process.env.APP_URL || "").replace(/\/+$/, "");
+export const webOrigin = () => publicAppUrl();
 
 @Injectable()
 export class SsStore implements OnModuleInit, OnModuleDestroy {

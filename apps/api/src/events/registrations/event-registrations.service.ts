@@ -81,6 +81,7 @@ import {
 } from "./registration-qr";
 import { layout, RegistrationMailer, type MailEvent } from "./registration-mailer";
 import { buildCsv, buildXlsx, type Cell } from "./xlsx-lite";
+import { publicAppUrl } from "../../config/public-url";
 
 /* ============================================================================
    TYPES
@@ -352,7 +353,7 @@ function oid(id: string | Types.ObjectId | null | undefined, label = "ID"): Type
 }
 
 function webUrl(path: string): string {
-  const base = String(process.env.WEB_APP_URL || process.env.FRONTEND_URL || process.env.CLIENT_URL || "http://localhost:5173").replace(/\/+$/, "");
+  const base = publicAppUrl();
   return `${base}${path}`;
 }
 

@@ -30,6 +30,7 @@ import { PaymentPurpose } from "../constants/payment-purpose.constants";
 import { PaymentStatus } from "../constants/payment-status.constants";
 import { NotificationsService } from "../../notifications/notifications.service";
 import { RegistrationMailer, escapeHtml } from "../../events/registrations/registration-mailer";
+import { publicAppUrl } from "../../config/public-url";
 
 /** Purposes whose module sends the receipt itself through sendReceipt(). */
 const DELEGATED = new Set<string>([PaymentPurpose.CHURCH]);
@@ -206,8 +207,8 @@ export function formatAmount(value: unknown, currency: unknown): string {
 
 function absoluteUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
-  const base = String(process.env.FRONTEND_URL ?? "").replace(/\/+$/, "");
-  return base ? `${base}${path.startsWith("/") ? "" : "/"}${path}` : "";
+  const base = publicAppUrl();
+  return `${base}${path.startsWith("/") ? "" : "/"}${path}`;
 }
 
 export interface ReceiptView {

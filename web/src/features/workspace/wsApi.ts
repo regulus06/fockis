@@ -123,6 +123,9 @@ export interface MeetingRow {
   participants: number;
   pendingActions: number;
   joinLink: string | null;
+  /** Seats of the linked Fockis Meeting (host included), on the details screen. */
+  capacity?: { maxParticipants: number | null; connected: number; available: number | null; hostIncluded: true } | null;
+  fockisMeetingId?: string | null;
   nextMeetingId: string | null;
   archived: boolean;
   emailStatus?: string;
@@ -153,6 +156,8 @@ const d = async <T = Lean>(url: string, params?: Lean) => (await api.delete<T>(u
 
 export const wsApi = {
   access: () => g<AccessSummary>("/workspace/access"),
+  /** Fockis Meeting capacity rules for this account (same endpoint as the meeting form). */
+  capacityPolicy: () => g<{ min: number; max: number | null; source: "plan" | "infrastructure" | null; hostIncluded: true; note: string }>("/meetings/capacity-policy"),
   plans: (features: string[]) => g<{ plans: Lean[]; subscription: Lean }>("/workspace/plans", { features: features.join(",") }),
   dashboard: () => g("/workspace/dashboard"),
   lists: (all = false) => g<Record<string, ListItem[]>>("/workspace/lists", all ? { all: 1 } : undefined),
@@ -292,11 +297,88 @@ export function newKey(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-/** Local wall-clock "YYYY-MM-DDTHH:mm" in the browser zone → ISO. */
-export function localToIso(dateStr: string, timeStr: string): string | null {
+/** Offset (minutes) of `zone` from UTC at instant `t`. */
+function zoneOffsetMin(t: number, zone: string): number {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(new Date(t))
+      .map((x) => [x.type, x.value]),
+  );
+  const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
+  return Math.round((asUtc - t) / 60000);
+}
+
+export function validZone(zone: string | null | undefined): string | null {
+  const z = String(zone ?? "").trim();
+  if (!z) return null;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: z });
+    return z;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Wall-clock date + time in `zone` (e.g. 19:00 in America/New_York) → ISO (UTC).
+ * Same rule as the server, including daylight saving time. Without a zone the
+ * browser's own zone is used.
+ */
+export function localToIso(dateStr: string, timeStr: string, zone?: string | null): string | null {
   if (!dateStr) return null;
-  const d = new Date(`${dateStr}T${timeStr || "09:00"}`);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  const dm = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const tm = (timeStr || "09:00").match(/^(\d{1,2}):(\d{2})$/);
+  if (!dm || !tm) return null;
+  const z = validZone(zone);
+  if (!z) {
+    const d = new Date(`${dateStr}T${timeStr || "09:00"}`);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  const wall = Date.UTC(+dm[1], +dm[2] - 1, +dm[3], +tm[1], +tm[2]);
+  let t = wall - zoneOffsetMin(wall, z) * 60000;
+  t = wall - zoneOffsetMin(t, z) * 60000;
+  return new Date(t).toISOString();
+}
+
+/** Date/time of an instant as shown in `zone`. */
+export function fmtInZone(iso: string | null | undefined, zone: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const z = validZone(zone) ?? undefined;
+  return new Intl.DateTimeFormat(undefined, { timeZone: z, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(d);
+}
+
+/** Common zones first; the device zone and any saved zone are always included. */
+export function zoneOptions(...extra: (string | null | undefined)[]): { value: string; label: string }[] {
+  const base: [string, string][] = [
+    ["America/New_York", "Eastern Time — New York, Ohio"],
+    ["America/Chicago", "Central Time — Chicago"],
+    ["America/Denver", "Mountain Time — Denver"],
+    ["America/Phoenix", "Arizona"],
+    ["America/Los_Angeles", "Pacific Time — Los Angeles"],
+    ["America/Anchorage", "Alaska"],
+    ["Pacific/Honolulu", "Hawaii"],
+    ["America/Port-au-Prince", "Haiti — Port-au-Prince"],
+    ["America/Santo_Domingo", "Dominican Republic"],
+    ["America/Puerto_Rico", "Puerto Rico"],
+    ["America/Toronto", "Toronto"],
+    ["America/Mexico_City", "Mexico City"],
+    ["America/Sao_Paulo", "São Paulo"],
+    ["Europe/London", "London"],
+    ["Europe/Paris", "Paris"],
+    ["Africa/Lagos", "Lagos"],
+    ["Asia/Kolkata", "India"],
+    ["Asia/Tokyo", "Tokyo"],
+    ["Australia/Sydney", "Sydney"],
+    ["UTC", "UTC"],
+  ];
+  const out = base.map(([value, label]) => ({ value, label }));
+  for (const z of extra) {
+    const v = validZone(z);
+    if (v && !out.some((o) => o.value === v)) out.unshift({ value: v, label: v.replace(/_/g, " ") });
+  }
+  return out;
 }
 
 export const browserZone = () => {

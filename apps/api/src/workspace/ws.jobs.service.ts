@@ -27,6 +27,7 @@ import { WsRecordsService } from "./ws.records.service";
 import { type Lean } from "./ws.schemas";
 import { date, iso, oid, oidOrNull, str, WsStore } from "./ws.store";
 import { nextOccurrence, renderTemplate, validEmail, validZone, zoneParts, type Recurrence } from "./ws.template";
+import { rebaseAppLinks, toPublicLink } from "../config/public-url";
 
 const LOCK_MS = 5 * 60_000;
 const backoff = (attempt: number) => Math.min(6 * 3_600_000, 60_000 * 2 ** Math.max(0, attempt - 1));
@@ -287,6 +288,11 @@ export class WsJobsService implements OnModuleInit, OnModuleDestroy {
     }
     // 5. send (idempotency key = job key: a retry is not a second delivery)
     const sender = await this.s.sender(owner);
+    // Emails queued before the public domain was fixed may still hold links to an
+    // old app host (e.g. *.vercel.app). Only our own legacy hosts are rewritten.
+    e.html = rebaseAppLinks(String(e.html ?? ""));
+    e.text = rebaseAppLinks(String(e.text ?? ""));
+    if (e.ics) e.ics = rebaseAppLinks(String(e.ics));
     const res = await this.mailer.send({ to: e.to, toName: e.toName, fromName: sender.fullName, replyTo: sender.email || undefined, subject: e.subject, html: e.html, text: e.text, ics: e.ics || undefined, icsMethod: e.category === "cancellation" ? "CANCEL" : "REQUEST", idempotencyKey: `ws:${String(e._id)}:${e.idemKey}`, listUnsubscribeUrl: undefined });
     if (res.ok) {
       await this.finish(e, { status: "sent", sentAt: new Date(), providerId: res.providerId, lastError: "" });
@@ -356,7 +362,7 @@ export class WsJobsService implements OnModuleInit, OnModuleDestroy {
         try {
           const tpl = await this.mail.effectiveTemplate(owner, task ? "task_reminder" : "personal_reminder", sender.language);
           const rendered = renderTemplate(tpl, this.mail.contextFor(sender, { reminder: r, task, nextMeeting: meeting }, sender.language), sender.language);
-          await this.mail.queue({ id: owner }, owner, { category: task ? "task_reminder" : "personal_reminder", to: sender.email, toName: sender.fullName, toSelf: true, meetingId: meeting?._id ?? null, taskId: task?._id ?? null, subject: rendered.subject || `Reminder: ${r.title}`, html: this.mail.compose(rendered, { owner, to: sender.email, toSelf: true, senderName: sender.fullName, joinUrl: meeting?.status === "scheduled" ? meeting?.joinLink || null : null, lang: sender.language }), text: rendered.text, sendAt: new Date(), idemKey: `rem:${String(r._id)}:${r.occurrences ?? 0}:me` });
+          await this.mail.queue({ id: owner }, owner, { category: task ? "task_reminder" : "personal_reminder", to: sender.email, toName: sender.fullName, toSelf: true, meetingId: meeting?._id ?? null, taskId: task?._id ?? null, subject: rendered.subject || `Reminder: ${r.title}`, html: this.mail.compose(rendered, { owner, to: sender.email, toSelf: true, senderName: sender.fullName, joinUrl: meeting?.status === "scheduled" ? toPublicLink(meeting?.joinLink) || null : null, lang: sender.language }), text: rendered.text, sendAt: new Date(), idemKey: `rem:${String(r._id)}:${r.occurrences ?? 0}:me` });
         } catch (e) {
           errors.push(`own email: ${(e as Error).message}`);
         }
@@ -371,7 +377,7 @@ export class WsJobsService implements OnModuleInit, OnModuleDestroy {
         const tpl = await this.mail.effectiveTemplate(owner, "reminder", lang);
         const rendered = renderTemplate(tpl, this.mail.contextFor(sender, { contact, nextMeeting: meeting, reminder: r }, lang), lang);
         if (rendered.missing.length) throw new Error(`Missing information: ${rendered.missing.join(", ")}`);
-        await this.mail.queue({ id: owner }, owner, { category: "reminder", to: contact.email, toName: [contact.firstName, contact.lastName].filter(Boolean).join(" "), contactId: contact._id, meetingId: meeting?._id ?? null, subject: rendered.subject, html: this.mail.compose(rendered, { owner, to: contact.email, toSelf: false, senderName: sender.fullName, joinUrl: meeting?.method === "fockis_meeting" ? meeting.joinLink || null : null, meetingId: meeting ? String(meeting._id) : null, lang }), text: rendered.text, language: lang, sendAt: new Date(), relevantUntil: meeting ? new Date(meeting.startsAt) : null, idemKey: `rem:${String(r._id)}:${r.occurrences ?? 0}:contact` });
+        await this.mail.queue({ id: owner }, owner, { category: "reminder", to: contact.email, toName: [contact.firstName, contact.lastName].filter(Boolean).join(" "), contactId: contact._id, meetingId: meeting?._id ?? null, subject: rendered.subject, html: this.mail.compose(rendered, { owner, to: contact.email, toSelf: false, senderName: sender.fullName, joinUrl: meeting?.method === "fockis_meeting" ? toPublicLink(meeting.joinLink) || null : null, meetingId: meeting ? String(meeting._id) : null, lang }), text: rendered.text, language: lang, sendAt: new Date(), relevantUntil: meeting ? new Date(meeting.startsAt) : null, idemKey: `rem:${String(r._id)}:${r.occurrences ?? 0}:contact` });
       } catch (e) {
         errors.push(`contact email: ${(e as Error).message}`);
       }

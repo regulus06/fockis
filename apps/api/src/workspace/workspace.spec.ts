@@ -651,3 +651,154 @@ describe("contacts and permissions", () => {
     await expect(t.mail.queue(t.actor, t.owner, { category: "personal_reminder", to: "someone@x.com", subject: "s", html: "h", text: "t", sendAt: new Date(), idemKey: "pr1" })).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
+
+/* ======================================================================== */
+/* Public URL, participant capacity and time zones (Personal Workspace side) */
+
+import { registerPlanCapacityResolver } from "../meetings/meeting-capacity";
+
+describe("follow-up meeting capacity, public links and time zones", () => {
+  afterEach(() => {
+    registerPlanCapacityResolver(null);
+    delete process.env.MEETING_MAX_PARTICIPANTS;
+  });
+
+  const online = (cap: unknown, extra: any = {}) =>
+    meetingBody({ thankYou: { send: true, when: "now", combine: true }, followUp: { answer: "yes", startsAt: future(72), durationMin: 60, timezone: "America/New_York", method: "fockis_meeting", maxParticipants: cap, confirmation: { send: true }, reminders: { me: [60] } }, ...extra });
+
+  it.each([2, 5, 10, 25, 50, 100, 250])("creates the follow-up Fockis Meeting with exactly %i participants", async (cap) => {
+    const t = setup();
+    t.access.onModuleInit();
+    await t.meetings.save(t.actor, t.owner, online(cap));
+    expect(t.fockis.create).toHaveBeenCalledTimes(1);
+    expect(t.fockisCalls[0].dto.maxParticipants).toBe(cap);
+  });
+
+  it("accepts a numeric string from a form and saves it as a number", async () => {
+    const t = setup();
+    await t.meetings.save(t.actor, t.owner, online("12"));
+    expect(t.fockisCalls[0].dto.maxParticipants).toBe(12);
+  });
+
+  it.each([[1], [0], [-3], [2.5], ["abc"], [true], [100000]])("rejects capacity %p before saving anything", async (cap) => {
+    const t = setup();
+    await expect(t.meetings.save(t.actor, t.owner, online(cap))).rejects.toBeInstanceOf(BadRequestException);
+    expect(t.m.WsMeeting.docs).toHaveLength(0);
+    expect(t.fockis.create).not.toHaveBeenCalled();
+  });
+
+  it("enforces the plan limit from the Admin Center with a clear message — no silent change", async () => {
+    const t = setup();
+    t.access.onModuleInit();
+    await t.cfg({ defaultLimits: { meeting_participants: 25 } });
+    let err: any;
+    try {
+      await t.meetings.save(t.actor, t.owner, online(50));
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(BadRequestException);
+    expect(err.message).toBe("Your current subscription allows up to 25 participants per meeting. Please select a smaller capacity or upgrade your plan.");
+    expect(t.m.WsMeeting.docs).toHaveLength(0);
+    await t.meetings.save(t.actor, t.owner, online(25));
+    expect(t.fockisCalls[0].dto.maxParticipants).toBe(25);
+  });
+
+  it("a per-user override in the Admin Center raises the plan limit for that person only", async () => {
+    const t = setup();
+    t.access.onModuleInit();
+    await t.cfg({ defaultLimits: { meeting_participants: 10 } });
+    await t.m.WsUserAccess.create({ userId: new Types.ObjectId(t.owner), status: "none", limits: { meeting_participants: 100 } });
+    t.access.invalidate();
+    await t.meetings.save(t.actor, t.owner, online(80));
+    expect(t.fockisCalls[0].dto.maxParticipants).toBe(80);
+  });
+
+  it("no follow-up: no Fockis Meeting, notes and contact still saved", async () => {
+    const t = setup();
+    const res: any = await t.meetings.save(t.actor, t.owner, meetingBody({ followUp: { answer: "no", maxParticipants: 30 } }));
+    expect(t.fockis.create).not.toHaveBeenCalled();
+    expect(res.meeting.notes).toContain("budget");
+    expect(t.m.WsContact.docs).toHaveLength(1);
+  });
+
+  it("a repeated save (double click / retry) creates one follow-up meeting only", async () => {
+    const t = setup();
+    const body = online(10);
+    await t.meetings.save(t.actor, t.owner, body);
+    await t.meetings.save(t.actor, t.owner, body);
+    expect(t.fockis.create).toHaveBeenCalledTimes(1);
+    expect(t.m.WsMeeting.docs).toHaveLength(2); // the record + its follow-up appointment
+  });
+
+  it("the thank-you email names the person and carries the public meeting link", async () => {
+    const t = setup();
+    const res: any = await t.meetings.save(t.actor, t.owner, online(10));
+    expect(res.nextMeeting.joinLink).toMatch(/^https:\/\/fockis\.test\/meet\/tok/);
+    const email = t.m.WsEmail.docs.find((e: any) => e.to === "jean.pierre@example.com");
+    expect(email.html).toContain("Jean");
+    expect(email.html).toContain(res.nextMeeting.joinLink);
+    expect(email.html).not.toMatch(/undefined|\{\{/);
+  });
+
+  it("in production, links use https://fockis.com even when FRONTEND_URL points at Vercel", async () => {
+    const env = { ...process.env };
+    try {
+      (process.env as any).NODE_ENV = "production";
+      process.env.FRONTEND_URL = "https://fockis.vercel.app";
+      const t = setup();
+      const res: any = await t.meetings.save(t.actor, t.owner, online(10));
+      expect(res.nextMeeting.joinLink).toMatch(/^https:\/\/fockis\.com\/meet\/tok/);
+    } finally {
+      process.env = env;
+    }
+  });
+
+  it("older records saved with a Vercel link are shown with the public domain (path and token kept)", async () => {
+    const t = setup();
+    const res: any = await t.meetings.save(t.actor, t.owner, online(10));
+    const appt = t.m.WsMeeting.docs.find((d: any) => d.kind === "appointment");
+    appt.joinLink = "https://fockis.vercel.app/meet/Tva7aR17ER9lmcYa1uhTNI-z?x=1";
+    const d: any = await t.meetings.detail(t.owner, res.meeting.id);
+    expect(d.nextMeeting.joinLink).toBe("https://fockis.test/meet/Tva7aR17ER9lmcYa1uhTNI-z?x=1");
+  });
+
+  it("pending emails written with an old Vercel link are corrected when sent; external links are untouched", async () => {
+    const t = setup();
+    await t.meetings.save(t.actor, t.owner, meetingBody());
+    const e = t.m.WsEmail.docs[0];
+    e.html = '<a href="https://fockis.vercel.app/meet/abc?p=1">Join</a> <a href="https://example.org/page">Site</a> <img src="https://fockis.onrender.com/uploads/x.png">';
+    e.text = "Join: https://fockis.vercel.app/meet/abc?p=1";
+    e.status = "scheduled";
+    e.sendAt = new Date(Date.now() - 1000);
+    await t.jobs.processEmails();
+    const sentMsg = t.sent.find((s: any) => String(s.html).includes("/meet/abc"));
+    expect(sentMsg.html).toContain('href="https://fockis.test/meet/abc?p=1"');
+    expect(sentMsg.html).toContain("https://example.org/page");
+    expect(sentMsg.html).toContain("https://fockis.onrender.com/uploads/x.png");
+    expect(sentMsg.text).toBe("Join: https://fockis.test/meet/abc?p=1");
+  });
+
+  it("time zone: no saved preference → empty (the app uses the device zone, not UTC); a chosen zone is returned", async () => {
+    const t = setup();
+    expect((await t.records.me(t.owner)).timezone).toBe("");
+    await t.records.savePrefs(t.owner, { timezone: "America/Port-au-Prince" });
+    expect((await t.records.me(t.owner)).timezone).toBe("America/Port-au-Prince");
+  });
+
+  it("time zone: 7:00 PM in Ohio is stored as 00:00 UTC next day and is a valid future follow-up", async () => {
+    const t = setup();
+    const d = new Date(Date.now() + 5 * 864e5);
+    const ymd = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+    const res: any = await t.meetings.save(t.actor, t.owner, meetingBody({ followUp: { answer: "yes", date: ymd, time: "19:00", timezone: "America/New_York", method: "phone" } }));
+    const local = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", hour12: false }).format(new Date(res.nextMeeting.startsAt));
+    expect(local).toBe("19:00");
+    expect(res.nextMeeting.timezone).toBe("America/New_York");
+  });
+
+  it("past meeting records are allowed; only a new follow-up must be in the future", async () => {
+    const t = setup();
+    await expect(t.meetings.save(t.actor, t.owner, meetingBody({ meeting: { ...meetingBody().meeting, startsAt: past(24 * 30) } }))).resolves.toBeTruthy();
+    await expect(t.meetings.save(t.actor, t.owner, meetingBody({ followUp: { answer: "yes", startsAt: past(1), method: "phone" } }))).rejects.toBeInstanceOf(BadRequestException);
+  });
+});

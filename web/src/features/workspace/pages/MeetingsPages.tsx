@@ -12,7 +12,7 @@ import { Archive, CalendarClock, CalendarPlus, CheckCircle2, Download, ExternalL
 
 import { Empty, FeatureGate, PageHead, StatusBadge, useWs } from "../WorkspaceLayout";
 import { Confirm, Field, Modal, Section } from "../wsParts";
-import { METHOD_LABEL, browserZone, fmtDate, fmtTime, fmtWhen, wsApi, wsError, type Lean, type MeetingRow } from "../wsApi";
+import { METHOD_LABEL, browserZone, fmtDate, fmtInZone, fmtTime, fmtWhen, wsApi, wsError, type Lean, type MeetingRow } from "../wsApi";
 
 const FILTERS: [string, string][] = [
   ["", "All"],
@@ -231,6 +231,7 @@ export function MeetingDetailPage(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(params.get("saved") ? "Meeting record saved." : null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [dialog, setDialog] = useState<"reschedule" | "cancel" | "followup" | "notes" | null>(null);
 
   const load = useCallback(() => {
@@ -327,6 +328,8 @@ export function MeetingDetailPage(): React.JSX.Element {
               <dd>
                 <StatusBadge status={m.status} />
               </dd>
+              <dt>When</dt>
+              <dd>{fmtInZone(m.startsAt, m.timezone)}</dd>
               <dt>Duration</dt>
               <dd>
                 {m.durationMin} min · {m.timezone}
@@ -435,7 +438,7 @@ export function MeetingDetailPage(): React.JSX.Element {
               <dl className="wsx-kv">
                 <dt>When</dt>
                 <dd>
-                  {next ? <Link to={`/workspace/meetings/${next.id}`}>{fmtWhen(next.startsAt)}</Link> : fmtWhen(target.startsAt)}
+                  {next ? <Link to={`/workspace/meetings/${next.id}`}>{fmtInZone(next.startsAt, next.timezone)}</Link> : fmtInZone(target.startsAt, target.timezone)}
                 </dd>
                 <dt>Method</dt>
                 <dd>{METHOD_LABEL[target.method] ?? target.method}</dd>
@@ -448,9 +451,14 @@ export function MeetingDetailPage(): React.JSX.Element {
                     <dt>Fockis Meeting</dt>
                     <dd>
                       {target.joinLink ? (
-                        <a href={target.joinLink} target="_blank" rel="noopener noreferrer">
-                          {target.joinLink}
-                        </a>
+                        <span className="wsx-joinlink">
+                          <a href={target.joinLink} target="_blank" rel="noopener noreferrer">
+                            {target.joinLink}
+                          </a>
+                          <button type="button" className="wsx-btn wsx-btn--sm" onClick={() => void navigator.clipboard?.writeText(target.joinLink ?? "").then(() => setCopied(true), () => undefined)}>
+                            {copied ? "Copied" : "Copy Link"}
+                          </button>
+                        </span>
                       ) : target.status === "scheduled" ? (
                         <>
                           Not created yet{" "}
@@ -462,6 +470,21 @@ export function MeetingDetailPage(): React.JSX.Element {
                         "—"
                       )}
                     </dd>
+                    {target.capacity && (
+                      <>
+                        <dt>Participants</dt>
+                        <dd>
+                          {target.capacity.maxParticipants === null ? "No limit set" : `Up to ${target.capacity.maxParticipants} (host included)`}
+                          {target.capacity.maxParticipants !== null && target.capacity.connected > 0 ? ` · ${target.capacity.connected} connected, ${target.capacity.available} available` : ""}
+                          {target.fockisMeetingId && target.status === "scheduled" && (
+                            <>
+                              {" "}
+                              <Link to={`/meetings/${target.fockisMeetingId}/edit`}>Change</Link>
+                            </>
+                          )}
+                        </dd>
+                      </>
+                    )}
                   </>
                 )}
               </dl>

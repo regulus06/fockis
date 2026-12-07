@@ -59,6 +59,9 @@ export const WS_LIMITS = [
   { key: "storage_mb", label: "Storage (MB)", period: "total" },
   { key: "pdf_exports", label: "PDF exports per month", period: "month" },
   { key: "online_meetings", label: "Online meetings per month", period: "month" },
+  // Not a usage counter: the highest participant capacity a person may choose
+  // for one Fockis Meeting (host included). Empty = no plan limit.
+  { key: "meeting_participants", label: "Fockis Meeting participants per meeting", period: "cap" },
   { key: "free_activities", label: "Free activities (limited free usage)", period: "total" },
 ] as const;
 export type WsLimitKey = (typeof WS_LIMITS)[number]["key"];

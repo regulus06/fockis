@@ -10,6 +10,7 @@ import { Connection, Model, Types } from "mongoose";
 import { NotificationsService } from "../notifications/notifications.service";
 import { escapeHtml, validZone } from "./ws.template";
 import { WS_MODELS, type Lean } from "./ws.schemas";
+import { publicAppUrl } from "../config/public-url";
 
 export const oid = (v: unknown): Types.ObjectId => {
   const s = String(v ?? "");
@@ -116,8 +117,9 @@ export class WsStore {
     }
   }
 
+  /** Public application URL (https://fockis.com in production) — see config/public-url.ts. */
   frontendUrl(): string {
-    return String(process.env.FRONTEND_URL ?? "").replace(/\/+$/, "");
+    return publicAppUrl();
   }
 }
 

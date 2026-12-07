@@ -16,6 +16,7 @@ import { Button } from "../components/common/Button";
 
 import type {
   MeetingAgendaItem,
+  MeetingCapacityPolicy,
   MeetingSecuritySettings,
   AiSecretaryConfig,
 } from "../types";
@@ -93,6 +94,23 @@ export function MeetingEditPage() {
 
   const [passcode, setPasscode] = useState("");
 
+  /* Participant capacity (host included). Kept as typed; checked on save. */
+  const [maxParticipants, setMaxParticipants] = useState("");
+  const [savedMax, setSavedMax] = useState<number | null>(null);
+  const [meetingStatus, setMeetingStatus] = useState("");
+  const [capacityPolicy, setCapacityPolicy] =
+    useState<MeetingCapacityPolicy | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void meetingsApi.capacityPolicy().then((r) => {
+      if (alive && r.ok) setCapacityPolicy(r.data);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const [agenda, setAgenda] =
     useState<MeetingAgendaItem[]>([]);
 
@@ -139,6 +157,18 @@ export function MeetingEditPage() {
         const meeting = result.data;
 
         setTopic(meeting.topic ?? "");
+
+        setMaxParticipants(
+          typeof meeting.maxParticipants === "number"
+            ? String(meeting.maxParticipants)
+            : "",
+        );
+        setSavedMax(
+          typeof meeting.maxParticipants === "number"
+            ? meeting.maxParticipants
+            : null,
+        );
+        setMeetingStatus(String(meeting.status ?? ""));
 
         setDescription(
           meeting.description ?? "",
@@ -245,6 +275,30 @@ export function MeetingEditPage() {
       return;
     }
 
+    /* Capacity: only sent when changed, so older values are never touched. */
+    const capText = maxParticipants.trim();
+    const capValue = /^\d+$/.test(capText) ? Number(capText) : null;
+    const capChanged = capText !== (savedMax === null ? "" : String(savedMax));
+
+    if (capChanged) {
+      if (capValue === null) {
+        setError("Enter the maximum number of participants (a whole number).");
+        return;
+      }
+      if (capValue < 2) {
+        setError("A meeting needs at least 2 participants (you and one other person).");
+        return;
+      }
+      if (capacityPolicy?.max != null && capValue > capacityPolicy.max) {
+        setError(
+          capacityPolicy.source === "plan"
+            ? `Your current subscription allows up to ${capacityPolicy.max} participants per meeting. Please select a smaller capacity or upgrade your plan.`
+            : `Fockis Meeting currently allows up to ${capacityPolicy.max} participants per meeting. Please select a smaller capacity.`,
+        );
+        return;
+      }
+    }
+
     setSaving(true);
     setError(null);
 
@@ -287,6 +341,10 @@ export function MeetingEditPage() {
           timezone,
 
           passcode,
+
+          ...(capChanged && capValue !== null
+            ? { maxParticipants: capValue }
+            : {}),
 
           agenda: normalizedAgenda,
 
@@ -477,10 +535,53 @@ export function MeetingEditPage() {
                 Pacific Time
               </option>
 
+              <option value="America/Port-au-Prince">
+                Haiti Time (Port-au-Prince)
+              </option>
+
               <option value="UTC">
                 UTC
               </option>
+
+              {![
+                "America/New_York",
+                "America/Chicago",
+                "America/Los_Angeles",
+                "America/Port-au-Prince",
+                "UTC",
+              ].includes(timezone) && (
+                <option value={timezone}>
+                  {timezone}
+                </option>
+              )}
             </select>
+          </FormField>
+
+          <FormField
+            label="Maximum participants"
+            hint={
+              meetingStatus === "live"
+                ? "Can't be changed while the meeting is in progress"
+                : capacityPolicy?.max != null
+                  ? `You included · up to ${capacityPolicy.max}`
+                  : "You are counted as one of them"
+            }
+          >
+            <input
+              type="number"
+              inputMode="numeric"
+              min={2}
+              step={1}
+              className="fm-input"
+              value={maxParticipants}
+              placeholder="No limit set"
+              disabled={meetingStatus === "live"}
+              onChange={(e) =>
+                setMaxParticipants(
+                  e.target.value.replace(/[^\d]/g, "").slice(0, 5),
+                )
+              }
+            />
           </FormField>
 
           <FormField

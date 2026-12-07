@@ -11,8 +11,9 @@ import { WsAccessService } from "./ws.access.service";
 import { WS_CONSENT_METHODS, WS_CONSENT_PURPOSES, WS_DEFAULT_LISTS, WS_DRAFT_TTL_MS, WS_LISTS, type WsConsentPurpose, type WsList } from "./ws.constants";
 import { type Lean } from "./ws.schemas";
 import { bool, date, esc, iso, oid, oidOrNull, str, WsStore } from "./ws.store";
-import { normEmail, normPhone, sanitizeHtml, validEmail } from "./ws.template";
+import { normEmail, normPhone, sanitizeHtml, validEmail, validZone } from "./ws.template";
 import type { Actor } from "../reports/utils/actor";
+import { toPublicLink } from "../config/public-url";
 
 export interface ParticipantInput {
   contactId?: string | null;
@@ -573,7 +574,10 @@ export class WsRecordsService {
 
   async me(owner: string) {
     const s = await this.s.sender(owner);
-    return { id: owner, name: s.fullName, firstName: s.firstName, email: s.email, timezone: s.timezone, language: s.language };
+    // Only a time zone the person chose. Empty → the app uses the browser/device
+    // zone (an unset preference must not turn into "UTC" for everyone).
+    const chosen = String((await this.s.prefsOf(owner)).timezone ?? "").trim();
+    return { id: owner, name: s.fullName, firstName: s.firstName, email: s.email, timezone: chosen ? validZone(chosen) : "", language: s.language };
   }
 
   /* ================================================================== prefs */
@@ -656,7 +660,7 @@ export class WsRecordsService {
     const items: Lean[] = [];
     if (want("meetings")) {
       const ms = (await this.s.meetings.find({ owner: o, archived: false, startsAt: { $gte: from, $lt: to } }).select("title startsAt durationMin method status joinLink kind participants").lean().exec()) as Lean[];
-      ms.forEach((m) => items.push({ type: "meeting", id: String(m._id), title: m.title, start: iso(m.startsAt), end: iso(new Date(new Date(m.startsAt).getTime() + m.durationMin * 60_000)), method: m.method, status: m.status, kind: m.kind, joinLink: m.status === "scheduled" ? m.joinLink || null : null, contact: m.participants?.[0]?.name ?? "" }));
+      ms.forEach((m) => items.push({ type: "meeting", id: String(m._id), title: m.title, start: iso(m.startsAt), end: iso(new Date(new Date(m.startsAt).getTime() + m.durationMin * 60_000)), method: m.method, status: m.status, kind: m.kind, joinLink: m.status === "scheduled" ? toPublicLink(m.joinLink) || null : null, contact: m.participants?.[0]?.name ?? "" }));
     }
     if (want("tasks")) {
       const ts = (await this.s.tasks.find({ owner: o, archived: false, dueAt: { $gte: from, $lt: to } }).select("title dueAt status priority").lean().exec()) as Lean[];
@@ -731,7 +735,7 @@ export function meetingRow(m: Lean) {
     contactId: p?.contactId ? String(p.contactId) : null,
     participants: (m.participants ?? []).length,
     pendingActions: (m.actions ?? []).filter((a: Lean) => a.key !== "no_action_required").length,
-    joinLink: m.status === "scheduled" ? m.joinLink || null : null,
+    joinLink: m.status === "scheduled" ? toPublicLink(m.joinLink) || null : null,
     nextMeetingId: m.nextMeetingId ? String(m.nextMeetingId) : null,
     archived: Boolean(m.archived),
   };

@@ -353,6 +353,12 @@ export interface Meeting {
 
   joinLink: string;
 
+  /** Full joining link on the public domain (https://fockis.com in production). */
+  joinUrl?: string | null;
+
+  /** Seats: maximum (host included), connected now and still free. */
+  capacity?: MeetingSeatSummary | null;
+
   visibility?: MeetingVisibility;
 
   /**
@@ -850,3 +856,24 @@ export type ApiResult<T> =
       ok: false;
       error: string;
     };
+
+/* ==========================================================================
+ * PARTICIPANT CAPACITY
+ * ======================================================================== */
+
+/** How many people can be in the meeting at once (the host counts as one). */
+export interface MeetingSeatSummary {
+  maxParticipants: number | null;
+  connected: number;
+  available: number | null;
+  hostIncluded: true;
+}
+
+/** The highest capacity this account may choose (plan or platform limit). */
+export interface MeetingCapacityPolicy {
+  min: number;
+  max: number | null;
+  source: "plan" | "infrastructure" | null;
+  hostIncluded: true;
+  note: string;
+}

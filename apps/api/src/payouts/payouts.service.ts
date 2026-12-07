@@ -28,6 +28,7 @@ import {
   MarketplaceCommissionService,
 } from "./fockis-marketplace-commission/services/marketplace-commission.service";
 import { PayoutHoldsService } from "./marketplace-finance/services/payout-holds.service";
+import { publicAppUrl } from "../config/public-url";
 
 /** One seller's share of one shipment, as the payout ledger sees it. */
 export interface ShipmentAllocation {
@@ -150,9 +151,7 @@ export class PayoutsService implements OnModuleInit {
   // ---------------------------------------------------------------------------
 
   private frontendUrl(): string {
-    return (process.env.FRONTEND_URL ?? "http://localhost:5173")
-      .trim()
-      .replace(/\/+$/, "");
+    return publicAppUrl();
   }
 
 

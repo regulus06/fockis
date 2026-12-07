@@ -46,6 +46,10 @@ import {
   CreateReactionDto,
 } from "../dto/create-reaction.dto";
 
+import {
+  ensureMeetingRoom,
+} from "../meeting-livekit-room";
+
 @Controller("meetings")
 export class MeetingsController {
   constructor(
@@ -90,6 +94,25 @@ export class MeetingsController {
   /* ==========================================================================
    * SCHEDULED / LISTS
    * ======================================================================== */
+
+  /* ==========================================================================
+   * PARTICIPANT CAPACITY RULES
+   *
+   * GET /meetings/capacity-policy
+   *
+   * The highest capacity this user may choose (plan / platform limit) and
+   * how people are counted. Shown in the meeting forms.
+   * ======================================================================== */
+
+  @Get("capacity-policy")
+  async capacityPolicy(
+    @Req() req: Request,
+  ) {
+    const user = this.getUser(req);
+    return this.meetingsService.getCapacityPolicy(
+      user.id,
+    );
+  }
 
   @Get("upcoming")
   listUpcoming(
@@ -404,6 +427,13 @@ export class MeetingsController {
       );
     }
 
+    /* A person who left must join again (and get a seat) first. */
+    if (participant.leftAt) {
+      throw new ForbiddenException(
+        "Join the meeting again to reconnect.",
+      );
+    }
+
     const roomName =
       String(
         (meeting as any).liveRoomName ||
@@ -428,6 +458,17 @@ export class MeetingsController {
         "LIVEKIT_URL is not configured.",
       );
     }
+
+    /*
+     * Open the LiveKit room with the meeting's saved capacity before the
+     * first person connects (LiveKit fixes the limit when the room opens).
+     */
+    await ensureMeetingRoom(
+      roomName,
+      typeof (meeting as any).maxParticipants === "number"
+        ? (meeting as any).maxParticipants
+        : null,
+    );
 
     const token =
       await this.liveTokenService.createToken({

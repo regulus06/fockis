@@ -27,6 +27,8 @@ import { reminderOut } from "./ws.jobs.service";
 import { type Lean } from "./ws.schemas";
 import { bool, date, esc, iso, oid, oidOrNull, str, WsStore } from "./ws.store";
 import { buildIcs, localToUtc, meetingSummary, renderTemplate, sanitizeHtml, sendTimeFor, validEmail, validZone } from "./ws.template";
+import { publicLink, toPublicLink } from "../config/public-url";
+import { capacityError, capacityPolicy, seatSummary } from "../meetings/meeting-capacity";
 
 type Op = { op: string; status: "done" | "scheduled" | "failed" | "skipped"; detail: string; ref?: string | null };
 
@@ -154,6 +156,18 @@ export class WsMeetingsService {
       const at = fu.date ? localToUtc(fu.date, fu.time, validZone(fu.timezone || m.timezone)) : date(fu.startsAt);
       if (!at || at.getTime() <= Date.now()) throw new BadRequestException("Choose a future date and time for the next meeting.");
     }
+    // Online meeting capacity is checked before anything is saved, with the
+    // same rules as the Fockis Meeting form (plan / platform limits).
+    const capacityChecks: unknown[] = [];
+    if (followUp === "yes" && fu.method === "fockis_meeting" && !blankValue(fu.maxParticipants)) capacityChecks.push(fu.maxParticipants);
+    if (future && m.method === "fockis_meeting" && !blankValue(b.meeting?.maxParticipants)) capacityChecks.push(b.meeting.maxParticipants);
+    if (capacityChecks.length) {
+      const policy = await capacityPolicy(owner);
+      for (const c of capacityChecks) {
+        const err = capacityError(c, policy);
+        if (err) throw new BadRequestException(err);
+      }
+    }
     const thankYou = b.thankYou ?? {};
     if (bool(thankYou.send) && !parts.some((p) => validEmail(p.email) || p.contactId)) throw new BadRequestException("A thank you email needs the person's email address.");
 
@@ -251,7 +265,7 @@ export class WsMeetingsService {
     // 14–17. follow-up appointment, the real online meeting, calendar
     let next: Lean | null = null;
     if (kind === "appointment" && m.method === "fockis_meeting") {
-      const res = await this.ensureFockisMeeting(owner, meeting, b.meeting?.allowGuests !== false);
+      const res = await this.ensureFockisMeeting(owner, meeting, b.meeting?.allowGuests !== false, b.meeting?.maxParticipants);
       ops.push(res);
       meeting = (await this.s.meetings.findById(meeting._id).lean().exec()) as Lean;
     }
@@ -296,10 +310,8 @@ export class WsMeetingsService {
   /* ======================================================= Fockis Meeting */
 
   /** Creates the real online meeting through the existing MeetingsService (never a fake link). */
-  private async ensureFockisMeeting(owner: string, appt: Lean, allowGuests: boolean): Promise<Op> {
+  private async ensureFockisMeeting(owner: string, appt: Lean, allowGuests: boolean, maxParticipants?: unknown): Promise<Op> {
     if (appt.fockisMeetingId && appt.joinLink) return { op: "fockis_meeting", status: "done", detail: "Online meeting already created", ref: String(appt.fockisMeetingId) };
-    const base = this.s.frontendUrl();
-    if (!base) return { op: "fockis_meeting", status: "failed", detail: "FRONTEND_URL is not configured, so a joining link cannot be built." };
     try {
       const sender = await this.s.sender(owner);
       const start = new Date(appt.startsAt);
@@ -313,12 +325,14 @@ export class WsMeetingsService {
         visibility: "private",
         requireApproval: true,
         allowGuests,
+        // Exactly what the user chose (validated by the meeting service).
+        maxParticipants: blankValue(maxParticipants) ? undefined : Number(maxParticipants),
         inviteeIds: [],
       } as never)) as Lean;
       const id = String(created?.id ?? created?.meetingId ?? created?._id ?? "");
       const rel = String(created?.joinLink ?? "");
       if (!id || !rel.startsWith("/meet/")) throw new Error("The meeting service did not return a joining link.");
-      const joinLink = `${base}${rel}`;
+      const joinLink = publicLink(rel);
       await this.s.meetings.updateOne({ _id: appt._id }, { $set: { fockisMeetingId: oid(id), joinLink } }).exec();
       return { op: "fockis_meeting", status: "done", detail: "Fockis Meeting created", ref: id };
     } catch (e) {
@@ -350,7 +364,7 @@ export class WsMeetingsService {
     await this.s.meetings.updateOne({ _id: parent._id }, { $set: { nextMeetingId: next._id, followUp: "yes" } }).exec();
     ops.push({ op: "follow_up", status: "done", detail: `Next meeting: ${title}`, ref: String(next._id) });
     if (cm.method === "fockis_meeting") {
-      ops.push(await this.ensureFockisMeeting(owner, next, fu.allowGuests !== false));
+      ops.push(await this.ensureFockisMeeting(owner, next, fu.allowGuests !== false, fu.maxParticipants));
       next = (await this.s.meetings.findById(next._id).lean().exec()) as Lean;
     }
     const contact = participants[0]?.contactId ? ((await this.s.contacts.findOne({ _id: participants[0].contactId, owner: oid(owner) }).lean().exec()) as Lean | null) : null;
@@ -400,7 +414,7 @@ export class WsMeetingsService {
           contactId: r.contact?._id ?? null,
           meetingId: meeting._id,
           subject: rendered.subject,
-          html: this.mail.compose(rendered, { owner, to: r.email, toSelf: false, senderName: sender.fullName, joinUrl: withNext && next?.method === "fockis_meeting" ? next.joinLink : null, meetingId: withNext ? String(next!._id) : null, lang }),
+          html: this.mail.compose(rendered, { owner, to: r.email, toSelf: false, senderName: sender.fullName, joinUrl: withNext && next?.method === "fockis_meeting" ? toPublicLink(next.joinLink) : null, meetingId: withNext ? String(next!._id) : null, lang }),
           text: rendered.text,
           language: lang,
           ics: withNext ? this.ics(next!, sender, r, false) : "",
@@ -416,7 +430,7 @@ export class WsMeetingsService {
   }
 
   private ics(m: Lean, sender: Lean, r: { email: string; participant: Lean }, cancel: boolean) {
-    return buildIcs({ uid: m.icsUid || `ws-${String(m._id)}@fockis.com`, sequence: m.icsSequence ?? 0, start: new Date(m.startsAt), durationMin: m.durationMin, title: m.title, description: m.joinLink ? `Join: ${m.joinLink}` : m.reasonLabel || "", location: m.method === "fockis_meeting" ? m.joinLink : m.location, url: m.method === "fockis_meeting" ? m.joinLink : m.externalLink || undefined, organizerEmail: String(process.env.MAIL_FROM ?? "").match(/<([^>]+)>/)?.[1] ?? String(process.env.MAIL_FROM ?? "noreply@fockis.com"), organizerName: sender.fullName, attendeeEmail: r.email, attendeeName: r.participant.name, cancel });
+    return buildIcs({ uid: m.icsUid || `ws-${String(m._id)}@fockis.com`, sequence: m.icsSequence ?? 0, start: new Date(m.startsAt), durationMin: m.durationMin, title: m.title, description: m.joinLink ? `Join: ${toPublicLink(m.joinLink)}` : m.reasonLabel || "", location: m.method === "fockis_meeting" ? toPublicLink(m.joinLink) : m.location, url: m.method === "fockis_meeting" ? toPublicLink(m.joinLink) : m.externalLink || undefined, organizerEmail: String(process.env.MAIL_FROM ?? "").match(/<([^>]+)>/)?.[1] ?? String(process.env.MAIL_FROM ?? "noreply@fockis.com"), organizerName: sender.fullName, attendeeEmail: r.email, attendeeName: r.participant.name, cancel });
   }
 
   /** Confirmation (or rescheduling / cancellation) emails for an appointment, per recipient. */
@@ -449,7 +463,7 @@ export class WsMeetingsService {
           contactId: r.contact?._id ?? null,
           meetingId: appt._id,
           subject: rendered.subject,
-          html: this.mail.compose(rendered, { owner, to: r.email, toSelf: false, senderName: sender.fullName, joinUrl: category !== "cancellation" && appt.method === "fockis_meeting" ? appt.joinLink : null, meetingId: category === "cancellation" ? null : String(appt._id), lang: r.lang }),
+          html: this.mail.compose(rendered, { owner, to: r.email, toSelf: false, senderName: sender.fullName, joinUrl: category !== "cancellation" && appt.method === "fockis_meeting" ? toPublicLink(appt.joinLink) : null, meetingId: category === "cancellation" ? null : String(appt._id), lang: r.lang }),
           text: rendered.text,
           language: r.lang,
           ics: this.ics(appt, sender, r, category === "cancellation"),
@@ -473,7 +487,7 @@ export class WsMeetingsService {
     if (op === "fockis_meeting") {
       await this.access.require(actor, owner, ["fockis_meeting"]);
       if (m.status !== "scheduled") throw new BadRequestException("Online meetings are only created for scheduled appointments.");
-      ops.push(await this.ensureFockisMeeting(owner, m, m.automation?.followUp?.allowGuests !== false));
+      ops.push(await this.ensureFockisMeeting(owner, m, m.automation?.followUp?.allowGuests !== false, m.automation?.followUp?.maxParticipants));
       const fresh = (await this.s.meetings.findById(m._id).lean().exec()) as Lean;
       if (fresh.joinLink && bool(fresh.automation?.followUp?.confirmation?.send)) {
         const parent = fresh.parentMeetingId ? ((await this.s.meetings.findById(fresh.parentMeetingId).lean().exec()) as Lean) : null;
@@ -659,6 +673,8 @@ export class WsMeetingsService {
       this.s.activity.find({ owner: o, entityId: { $in: related } }).sort({ createdAt: -1 }).limit(50).lean().exec(),
     ]);
     const n = next as Lean | null;
+    const seats = new Map<string, unknown>();
+    for (const x of [m, n]) if (x?.fockisMeetingId) seats.set(String(x._id), await this.onlineSeats(owner, String(x.fockisMeetingId)));
     const out = (x: Lean) => ({
       ...meetingRow(x),
       location: x.location,
@@ -674,7 +690,8 @@ export class WsMeetingsService {
       actions: (x.actions ?? []).map((a: Lean) => ({ ...a, dueAt: iso(a.dueAt), taskId: a.taskId ? String(a.taskId) : null })),
       participantList: (x.participants ?? []).map((p: Lean) => ({ ...p, contactId: p.contactId ? String(p.contactId) : null })),
       fockisMeetingId: x.fockisMeetingId ? String(x.fockisMeetingId) : null,
-      joinLink: x.status === "scheduled" ? x.joinLink || null : null,
+      joinLink: x.status === "scheduled" ? toPublicLink(x.joinLink) || null : null,
+      capacity: seats.get(String(x._id)) ?? null,
       ops: (x.ops ?? []).map((op: Lean) => ({ ...op, at: iso(op.at) })),
       automation: { thankYou: { send: bool(x.automation?.thankYou?.send), when: x.automation?.thankYou?.when ?? null }, confirmation: bool(x.automation?.followUp?.confirmation?.send) },
       createdAt: iso(x.createdAt),
@@ -693,8 +710,22 @@ export class WsMeetingsService {
     };
   }
 
+  /** Saved capacity of the linked Fockis Meeting (the only place it is stored). */
+  private async onlineSeats(owner: string, fockisMeetingId: string) {
+    try {
+      const fm = (await this.fockisMeetings.getById(fockisMeetingId, owner)) as Lean;
+      return fm?.capacity ?? seatSummary(fm?.maxParticipants, 0);
+    } catch {
+      return null;
+    }
+  }
+
   async exportMeetings(owner: string) {
     const rows = (await this.s.meetings.find({ owner: oid(owner) }).sort({ startsAt: -1 }).limit(5000).lean().exec()) as Lean[];
     return rows.map((m) => ({ title: m.title, kind: m.kind, status: m.status, startsAt: iso(m.startsAt), durationMin: m.durationMin, timezone: m.timezone, method: m.method, location: m.location, reason: m.reasonLabel, outcome: m.outcomeLabel, participants: (m.participants ?? []).map((p: Lean) => ({ name: p.name, email: p.email, phone: p.phone })), notes: m.notes, agreements: m.agreements, decisions: m.decisions, summary: m.summary, actions: (m.actions ?? []).map((a: Lean) => a.label), followUp: m.followUp }));
   }
+}
+
+function blankValue(v: unknown): boolean {
+  return v === undefined || v === null || v === "";
 }
