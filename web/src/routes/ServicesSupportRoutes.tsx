@@ -3,6 +3,7 @@ import { Route } from "react-router-dom";
 import { SsFindOrganizationPage, SsHelpCenterRedirect, SsHomePage, SsServicesPage } from "../features/services-support/public/SsPublicPages";
 import { SsFormPage } from "../features/services-support/public/SsForms";
 import { SsMyRequestPage, SsMyRequestsPage, SsTrackPage } from "../features/services-support/public/SsTrack";
+import { SsCatalogPage, SsServicePage, SsServiceRequestRedirect } from "../features/services-support/public/SsCatalog";
 
 /**
  * Official Fockis Services & Support Center (/support/*). Full-screen pages
@@ -23,6 +24,11 @@ export function ServicesSupportRoutes() {
       <Route path="/support/find-organization" element={<SsFindOrganizationPage />} />
       <Route path="/support/my-requests" element={<SsMyRequestsPage />} />
       <Route path="/support/my-requests/:id" element={<SsMyRequestPage />} />
+
+      {/* Public service catalog (indexable, open to guests). */}
+      <Route path="/services" element={<SsCatalogPage />} />
+      <Route path="/services/request" element={<SsServiceRequestRedirect />} />
+      <Route path="/services/:slug" element={<SsServicePage />} />
     </>
   );
 }

@@ -59,7 +59,7 @@ function C({ label, value, onChange }: { label: string; value: string; onChange:
     </label>
   );
 }
-function IconPick({ icons, value, onChange }: { icons: string[]; value: string; onChange: (v: string) => void }) {
+export function IconPick({ icons, value, onChange }: { icons: string[]; value: string; onChange: (v: string) => void }) {
   return (
     <div className="fkss-icons" role="radiogroup" aria-label="Icon">
       {icons.map((i) => (
@@ -70,7 +70,7 @@ function IconPick({ icons, value, onChange }: { icons: string[]; value: string; 
     </div>
   );
 }
-function Img({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+export function Img({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -760,174 +760,6 @@ export function SsFaqsPage() {
           </li>
         ))}
       </ul>
-    </Card>
-  );
-}
-
-/* ======================================================= service catalog */
-
-const PRICING: [string, string][] = [
-  ["quote", "Custom quote"],
-  ["consultation", "After a consultation"],
-  ["fixed", "Fixed price"],
-  ["free", "Free"],
-];
-
-export function SsCatalogPage() {
-  const { perms } = useSsAdmin();
-  const cat = useAdminQuery(() => ssAdminApi.catalog(), []);
-  const [edit, setEdit] = useState<Cfg | null>(null);
-  const [err, setErr] = useState("");
-  if (cat.loading && !cat.data) return <SmLoading />;
-  if (cat.error) return <SmError message={cat.error} onRetry={cat.refetch} />;
-  const items = cat.data!.items;
-  const can = perms.catalog;
-  const move = async (i: number, d: number) => {
-    const n = [...items];
-    const [x] = n.splice(i, 1);
-    n.splice(Math.max(0, Math.min(n.length, i + d)), 0, x);
-    cat.setData(await ssAdminApi.reorderServices(n.map((s) => s.id)) as typeof cat.data);
-  };
-  async function save() {
-    if (!edit) return;
-    setErr("");
-    try {
-      cat.setData((await ssAdminApi.saveService(edit.id ?? null, edit)) as typeof cat.data);
-      setEdit(null);
-    } catch (e) {
-      setErr(errText(e, "The service could not be saved."));
-    }
-  }
-  return (
-    <Card
-      title="Service Catalog"
-      action={can && <button type="button" className="fksm-btn fksm-btn--primary fksm-btn--sm" onClick={() => setEdit({ name: "", icon: "sparkles", status: "draft", available: true, pricing: { mode: "quote", currency: "USD" }, customerTypes: [] })}>Add service</button>}
-    >
-      <p className="fksm-muted">Published, available services appear on the public page (in this order) and in the request form. Submitting a request never requires payment.</p>
-      {err && <p className="fksm-notice fksm-notice--error">{err}</p>}
-      {edit && (
-        <div className="fkss-form fkss-catedit">
-          <label className="fksm-field">
-            <span>Name</span>
-            <input className="fksm-input" maxLength={80} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
-          </label>
-          <label className="fksm-field">
-            <span>Status</span>
-            <select className="fksm-select" value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value })}>
-              <option value="published">Published</option>
-              <option value="draft">Unpublished (draft)</option>
-              <option value="archived">Archived</option>
-            </select>
-          </label>
-          <label className="fksm-field fkss-wide">
-            <span>Short description</span>
-            <input className="fksm-input" maxLength={240} value={edit.summary ?? ""} onChange={(e) => setEdit({ ...edit, summary: e.target.value })} />
-          </label>
-          <label className="fksm-field fkss-wide">
-            <span>Details</span>
-            <textarea className="fksm-input" rows={3} maxLength={4000} value={edit.description ?? ""} onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
-          </label>
-          <label className="fksm-field">
-            <span>Pricing</span>
-            <select className="fksm-select" value={edit.pricing?.mode} onChange={(e) => setEdit({ ...edit, pricing: { ...edit.pricing, mode: e.target.value } })}>
-              {PRICING.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
-          {edit.pricing?.mode === "fixed" && (
-            <label className="fksm-field">
-              <span>Price ({edit.pricing.currency})</span>
-              <input className="fksm-input" type="number" min={0} value={edit.pricing.amount ?? ""} onChange={(e) => setEdit({ ...edit, pricing: { ...edit.pricing, amount: e.target.value } })} />
-            </label>
-          )}
-          <label className="fksm-field fkss-wide">
-            <span>Information the customer should give</span>
-            <input className="fksm-input" maxLength={2000} value={edit.requiredInfo ?? ""} onChange={(e) => setEdit({ ...edit, requiredInfo: e.target.value })} />
-          </label>
-          <label className="fksm-field fkss-wide">
-            <span>Helpful documents</span>
-            <input className="fksm-input" maxLength={1000} value={edit.documents ?? ""} onChange={(e) => setEdit({ ...edit, documents: e.target.value })} />
-          </label>
-          <div className="fkss-wide">
-            <span className="fksm-field">
-              <span>For (none = everyone)</span>
-            </span>
-            <div className="fkss-chips">
-              {["individual", "business", "church", "organization", "school", "academy", "nonprofit", "seller", "employer", "other"].map((t) => (
-                <label key={t} className={(edit.customerTypes ?? []).includes(t) ? "is-on" : ""}>
-                  <input type="checkbox" checked={(edit.customerTypes ?? []).includes(t)} onChange={(e) => setEdit({ ...edit, customerTypes: e.target.checked ? [...(edit.customerTypes ?? []), t] : edit.customerTypes.filter((x: string) => x !== t) })} /> {t}
-                </label>
-              ))}
-            </div>
-          </div>
-          <label className="fksm-check">
-            <input type="checkbox" checked={edit.available !== false} onChange={(e) => setEdit({ ...edit, available: e.target.checked })} /> Available for new requests
-          </label>
-          <div className="fkss-wide">
-            <IconPick icons={cat.data!.icons} value={edit.icon} onChange={(v) => setEdit({ ...edit, icon: v })} />
-          </div>
-          <div className="fkss-wide">
-            <Img label="Image (optional, shown on the services page)" value={edit.imageUrl ?? ""} onChange={(v) => setEdit({ ...edit, imageUrl: v })} />
-          </div>
-          <div className="fksm-row fkss-wide">
-            <button type="button" className="fksm-btn fksm-btn--primary" onClick={() => void save()}>
-              Save service
-            </button>
-            <button type="button" className="fksm-btn fksm-btn--secondary" onClick={() => setEdit(null)}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-      <div className="fksm-table-wrap">
-        <table className="fksm-table">
-          <thead>
-            <tr>
-              <th>Service</th>
-              <th>Status</th>
-              <th>Pricing</th>
-              <th>Requests</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((s, i) => (
-              <tr key={s.id}>
-                <td>
-                  <span className="fksm-row">
-                    <SsIcon name={s.icon} size={18} /> <b>{s.name}</b>
-                  </span>
-                  <div className="fksm-muted">{s.summary}</div>
-                </td>
-                <td>
-                  {s.status}
-                  {!s.available && " · unavailable"}
-                </td>
-                <td>{PRICING.find(([v]) => v === s.pricing?.mode)?.[1]}</td>
-                <td>{s.requests}</td>
-                <td>
-                  {can && (
-                    <span className="fksm-row">
-                      <button type="button" className="fksm-icon-btn" aria-label="Move up" onClick={() => void move(i, -1)}>
-                        <ArrowUp size={14} />
-                      </button>
-                      <button type="button" className="fksm-icon-btn" aria-label="Move down" onClick={() => void move(i, 1)}>
-                        <ArrowDown size={14} />
-                      </button>
-                      <button type="button" className="fksm-btn fksm-btn--secondary fksm-btn--sm" onClick={() => setEdit(structuredClone(s))}>
-                        Edit
-                      </button>
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
     </Card>
   );
 }

@@ -2135,3 +2135,305 @@
     background: #eaf2ff;
   }
 }
+
+/* ------------------------------------------- service catalog & dashboard */
+.fkss {
+  .fkss-catalog {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+  .fkss-catlist {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+    gap: 8px;
+    li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      padding: 10px 12px;
+      border: 1px solid var(--sm-line);
+      border-radius: 12px;
+      background: var(--sm-card);
+      > svg {
+        flex-shrink: 0;
+        color: var(--sm-blue);
+      }
+      &.is-off {
+        opacity: 0.6;
+      }
+    }
+    &__text {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      b {
+        overflow-wrap: anywhere;
+      }
+      small {
+        color: var(--sm-muted, #6b7690);
+      }
+    }
+  }
+  .fkss-svcform h3 {
+    margin: 0;
+    font-size: 17px;
+  }
+  .fkss-fs {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--sm-line);
+    border-radius: 12px;
+    background: var(--sm-card);
+    legend {
+      padding: 0 6px;
+      font-weight: 700;
+    }
+  }
+  .fkss-row3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .fkss-faqrow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+    gap: 8px;
+    align-items: start;
+  }
+  .fkss-flag {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #fff6dc;
+    color: #7a5a00;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+  .fkss-state {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    background: #eef1f6;
+    color: #475569;
+    &--green {
+      background: #dff5e6;
+      color: #15803d;
+    }
+    &--amber {
+      background: #fff4d6;
+      color: #8a6400;
+    }
+    &--blue {
+      background: #e3eefe;
+      color: #1450c8;
+    }
+  }
+  .fkss-searchbox {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 220px;
+    input {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+  .fkss-rowacts {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .fkss-insights {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin: 16px 0;
+    min-width: 0;
+    &__row {
+      display: grid;
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(240px, 0.8fr);
+      gap: 16px;
+      align-items: stretch;
+      > * {
+        min-width: 0;
+      }
+      &--2 {
+        grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+      }
+    }
+  }
+  .fkss-chart {
+    margin: 0;
+    svg {
+      display: block;
+      width: 100%;
+      height: 190px;
+    }
+  }
+  .fkss-donut {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    svg {
+      width: 130px;
+      height: 130px;
+      flex-shrink: 0;
+    }
+    ul {
+      flex: 1 1 160px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 5px;
+      font-size: 13px;
+    }
+    li {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      span {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+    i {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+  }
+  .fkss-qa {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 40px;
+      padding: 0 12px;
+      border: 1px solid var(--sm-line);
+      border-radius: 10px;
+      color: var(--sm-ink);
+      font-weight: 600;
+      text-decoration: none;
+      &:hover {
+        border-color: var(--sm-blue);
+      }
+      &.is-primary {
+        border-color: var(--sm-blue);
+        background: var(--sm-blue);
+        color: #fff;
+      }
+    }
+  }
+  .fkss-svctiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 10px;
+    a {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 14px 8px;
+      border: 1px solid var(--sm-line);
+      border-radius: 12px;
+      color: var(--sm-ink);
+      text-align: center;
+      text-decoration: none;
+      svg {
+        color: var(--sm-blue);
+      }
+      b {
+        font-size: 13px;
+        line-height: 1.25;
+      }
+      small {
+        color: #6b7690;
+      }
+      &:hover {
+        border-color: var(--sm-blue);
+      }
+    }
+  }
+  .fkss-sys {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--sm-line);
+      > svg {
+        flex-shrink: 0;
+        color: var(--sm-blue);
+      }
+      > span {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        small {
+          color: #6b7690;
+        }
+      }
+    }
+    &__state {
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-style: normal;
+      font-weight: 700;
+      white-space: nowrap;
+      &--operational {
+        background: #dff5e6;
+        color: #15803d;
+      }
+      &--degraded,
+      &--paused {
+        background: #fff4d6;
+        color: #8a6400;
+      }
+      &--down {
+        background: #fde2e2;
+        color: #b91c1c;
+      }
+      &--off {
+        background: #eef1f6;
+        color: #475569;
+      }
+    }
+  }
+
+  @media (max-width: 1200px) {
+    .fkss-insights__row,
+    .fkss-insights__row--2 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 700px) {
+    .fkss-row3,
+    .fkss-faqrow {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

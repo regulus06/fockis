@@ -33,6 +33,7 @@ import { SS_MODELS, oid, type Lean } from "./ss.schemas";
 import { METHOD_LABEL, localYmd } from "./ss-availability";
 import { whenText } from "./ss-booking.service";
 import { SsStore, fullName } from "./ss.store";
+import { CatalogInputError, DELIVERY_LABEL, DELIVERY_METHODS, DEVICE_LABEL, PRICING_LABEL, STATE_LABEL, SUPPORTED_DEVICES, cleanCategory, cleanService, slugify } from "./ss.catalog";
 
 const rx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const isoDay = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
@@ -132,7 +133,9 @@ export class SsAdminService {
           Bk.countDocuments({ status: "pending" }).then(Number),
         ])
       : [0, 0, 0];
+    const insights = await this.insights(from, to, tz);
     return {
+      insights,
       range: { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) },
       stats: {
         todaysAppointments: apptToday,
@@ -171,6 +174,57 @@ export class SsAdminService {
       appointments: brief(appointments as Lean[]),
       recentMessages: brief(recentMessages as Lean[]),
     };
+  }
+
+  /**
+   * Dashboard charts and status — all counted from stored records:
+   * requests per day, requests by catalog category, and the state of the
+   * parts of the support system that exist (no invented "operational" rows).
+   */
+  private async insights(from: Date, to: Date, tz: string) {
+    const C = this.s.cases;
+    const match = { createdAt: { $gte: from, $lte: to }, status: { $ne: "draft" } };
+    const perDay = (await C.aggregate([{ $match: match }, { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: tz } }, n: { $sum: 1 } } }]).exec()) as Lean[];
+    const counts = new Map(perDay.map((r) => [String(r._id), Number(r.n)]));
+    const series: { date: string; count: number }[] = [];
+    const days = Math.min(92, Math.max(1, Math.round((to.getTime() - from.getTime()) / 86400000) + 1));
+    for (let i = days - 1; i >= 0; i--) {
+      const d = localYmd(new Date(to.getTime() - i * 86400000), tz);
+      if (!series.some((x) => x.date === d)) series.push({ date: d, count: counts.get(d) ?? 0 });
+    }
+    // Service requests → their services' categories; tickets/consultations/contacts by kind.
+    const rows = (await C.find(match).select("kind serviceIds").lean().exec()) as Lean[];
+    const svcIds = [...new Set(rows.flatMap((r) => (r.serviceIds ?? []).map(String)))];
+    const svcs = svcIds.length ? ((await this.s.services.find({ _id: { $in: svcIds.map((x) => new Types.ObjectId(x)) } }).select("categoryId").lean().exec()) as Lean[]) : [];
+    const catOf = new Map(svcs.map((x) => [String(x._id), x.categoryId ? String(x.categoryId) : ""]));
+    const cats = await this.categoryRows();
+    const catName = new Map(cats.map((c) => [String(c._id), c.name]));
+    const byCat = new Map<string, number>();
+    const bump = (k: string) => byCat.set(k, (byCat.get(k) ?? 0) + 1);
+    for (const r of rows) {
+      if (r.kind === "service_request") {
+        const c = (r.serviceIds ?? []).map((id: unknown) => catOf.get(String(id)) ?? "").find(Boolean);
+        bump(c ? catName.get(c) ?? "Other services" : (r.serviceIds ?? []).length ? "Other services" : "Custom requests");
+      } else bump(r.kind === "ticket" ? "Fockis support tickets" : r.kind === "consultation" ? "Consultations" : "Contact inquiries");
+    }
+    const byCategory = [...byCat.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
+
+    const dayAgo = new Date(Date.now() - 86400000);
+    const [sent, failed, pending, published, settings] = await Promise.all([
+      this.s.emails.countDocuments({ status: "sent", updatedAt: { $gte: dayAgo } }).then(Number),
+      this.s.emails.countDocuments({ status: "failed", updatedAt: { $gte: dayAgo } }).then(Number),
+      this.s.emails.countDocuments({ status: "pending" }).then(Number),
+      this.s.services.countDocuments({ status: "published" }).then(Number),
+      (this.s.model(SS_MODELS.availability)?.findOne({ _id: "main" }).select("enabled closure").lean().exec() as Promise<Lean | null>) ?? Promise.resolve(null),
+    ]);
+    const closed = Boolean(settings?.closure?.mode);
+    const system = [
+      { key: "requests", label: "Support requests", state: "operational", detail: "Requests are being received." },
+      { key: "email", label: "Email notifications", state: failed > 0 && sent === 0 ? "down" : failed > 0 ? "degraded" : "operational", detail: failed > 0 ? `${failed} failed in the last 24 hours (retried automatically)` : pending > 0 ? `${pending} waiting to send` : sent > 0 ? `${sent} sent in the last 24 hours` : "No emails in the last 24 hours" },
+      { key: "booking", label: "Appointment booking", state: !settings?.enabled ? "off" : closed ? "paused" : "operational", detail: !settings?.enabled ? "Online booking is turned off." : closed ? "Bookings are paused." : "Customers can book online." },
+      { key: "catalog", label: "Service catalog", state: published > 0 ? "operational" : "off", detail: `${published} published service${published === 1 ? "" : "s"}` },
+    ];
+    return { series, byCategory, total: rows.length, system };
   }
 
   /* =============================================================== cases */
@@ -801,35 +855,135 @@ export class SsAdminService {
     const rows = (await this.s.services.find({}).sort({ status: 1, order: 1 }).lean().exec()) as Lean[];
     const counts = (await this.s.cases.aggregate([{ $match: { kind: "service_request" } }, { $unwind: "$serviceIds" }, { $group: { _id: "$serviceIds", n: { $sum: 1 } } }]).exec()) as Lean[];
     const byId = new Map(counts.map((c) => [String(c._id), c.n]));
-    return { items: rows.map((x) => ({ id: String(x._id), slug: x.slug, name: x.name, icon: x.icon, imageUrl: x.imageUrl, summary: x.summary, description: x.description, status: x.status, available: x.available !== false, order: x.order, pricing: x.pricing, customerTypes: x.customerTypes ?? [], requiredInfo: x.requiredInfo, documents: x.documents, requests: byId.get(String(x._id)) ?? 0 })), icons: ICONS };
+    const cats = await this.categoryRows();
+    return {
+      items: rows.map((x) => ({
+        id: String(x._id),
+        slug: x.slug,
+        name: x.name,
+        icon: x.icon,
+        imageUrl: x.imageUrl,
+        summary: x.summary,
+        description: x.description,
+        status: x.status,
+        available: x.available !== false,
+        order: x.order,
+        pricing: x.pricing,
+        customerTypes: x.customerTypes ?? [],
+        requiredInfo: x.requiredInfo,
+        documents: x.documents,
+        requests: byId.get(String(x._id)) ?? 0,
+        categoryId: x.categoryId ? String(x.categoryId) : null,
+        featured: Boolean(x.featured),
+        popular: Boolean(x.popular),
+        included: x.included ?? [],
+        excluded: x.excluded ?? [],
+        duration: x.duration ?? "",
+        deliveryMethods: x.deliveryMethods ?? [],
+        devices: x.devices ?? [],
+        countries: x.countries ?? [],
+        languages: x.languages ?? [],
+        agreement: x.agreement ?? "",
+        faqs: x.faqs ?? [],
+        actions: x.actions ?? ["request"],
+        seo: x.seo ?? { title: "", description: "" },
+      })),
+      categories: cats.map((c) => ({ id: String(c._id), slug: c.slug, name: c.name, description: c.description ?? "", icon: c.icon, order: c.order, active: c.active !== false, services: rows.filter((x) => String(x.categoryId ?? "") === String(c._id)).length })),
+      icons: ICONS,
+      options: {
+        states: Object.entries(STATE_LABEL).map(([value, label]) => ({ value, label })),
+        pricing: Object.entries(PRICING_LABEL).map(([value, label]) => ({ value, label })),
+        delivery: DELIVERY_METHODS.map((v) => ({ value: v, label: DELIVERY_LABEL[v] })),
+        devices: SUPPORTED_DEVICES.map((v) => ({ value: v, label: DEVICE_LABEL[v] })),
+        actions: [
+          { value: "request", label: "Request Service" },
+          { value: "quote", label: "Request Quote" },
+          { value: "book", label: "Book Appointment" },
+          { value: "contact", label: "Contact Support" },
+        ],
+      },
+    };
+  }
+
+  private async categoryRows(): Promise<Lean[]> {
+    const Cat = this.s.categories;
+    const rows = Cat ? ((await Cat.find({}).sort({ order: 1, name: 1 }).lean().exec()) as Lean[]) : [];
+    return rows.sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0) || String(a.name).localeCompare(String(b.name)));
+  }
+
+  private catalogError(e: unknown): never {
+    if (e instanceof CatalogInputError) throw new BadRequestException(e.message);
+    throw e;
+  }
+
+  /** Create or edit a category. */
+  async saveCategory(actor: Actor, id: string | null, b: Lean) {
+    const me = this.need(actor, SS.CATALOG);
+    const Cat = this.s.categories;
+    if (!Cat) throw new BadRequestException("Categories are not available.");
+    let set: Lean;
+    try {
+      set = cleanCategory(b);
+    } catch (e) {
+      this.catalogError(e);
+    }
+    if (id) {
+      const r = await Cat.updateOne({ _id: oid(id) }, { $set: { ...set!, updatedBy: new Types.ObjectId(me) } }).exec();
+      if (!((r as Lean).matchedCount ?? (r as Lean).modifiedCount)) throw new NotFoundException("Category not found.");
+    } else {
+      const base = slugify(set!.name) || "category";
+      let slug = base;
+      for (let i = 2; await Cat.exists({ slug }); i++) slug = `${base}-${i}`;
+      const last = (await Cat.findOne({}).sort({ order: -1 }).select("order").lean().exec()) as Lean | null;
+      await Cat.create({ ...set!, slug, order: Number(last?.order ?? -1) + 1, updatedBy: new Types.ObjectId(me) });
+    }
+    await this.audit(me, id ? "category_update" : "category_create", null, set!.name);
+    return this.catalog(actor);
+  }
+
+  async reorderCategories(actor: Actor, b: Lean) {
+    const me = this.need(actor, SS.CATALOG);
+    const Cat = this.s.categories;
+    if (!Cat) return this.catalog(actor);
+    const ids = (Array.isArray(b?.ids) ? b.ids : []).map(oid).filter(Boolean) as Types.ObjectId[];
+    await Promise.all(ids.map((id, i) => Cat.updateOne({ _id: id }, { $set: { order: i } }).exec()));
+    await this.audit(me, "category_reorder", null, `${ids.length} categories`);
+    return this.catalog(actor);
+  }
+
+  /** Copy of a service as an unpublished draft ("… (copy)"). */
+  async duplicateService(actor: Actor, id: string) {
+    const me = this.need(actor, SS.CATALOG);
+    const src = (await this.s.services.findById(oid(id)).lean().exec()) as Lean | null;
+    if (!src) throw new NotFoundException("Service not found.");
+    const { _id, createdAt, updatedAt, __v, ...rest } = src;
+    void _id;
+    void createdAt;
+    void updatedAt;
+    void __v;
+    const name = `${src.name} (copy)`.slice(0, 80);
+    const base = slugify(name) || "service";
+    let slug = base;
+    for (let i = 2; await this.s.services.exists({ slug }); i++) slug = `${base}-${i}`;
+    await this.s.services.create({ ...rest, name, slug, status: "draft", featured: false, popular: false, order: Number(src.order ?? 0) + 1, updatedBy: new Types.ObjectId(me) });
+    await this.audit(me, "catalog_duplicate", null, name);
+    return this.catalog(actor);
   }
 
   async saveService(actor: Actor, id: string | null, b: Lean) {
     const me = this.need(actor, SS.CATALOG);
-    const name = str(b?.name, 80);
-    if (name.length < 2) throw new BadRequestException("Name the service.");
-    const imageUrl = str(b?.imageUrl, 300);
-    if (imageUrl && !/^\/uploads\/media\/[A-Za-z0-9/_\-.]+\.(png|jpe?g|gif|webp)$/i.test(imageUrl)) throw new BadRequestException("Upload the image through the editor.");
-    const mode = (PRICING_MODES as readonly string[]).includes(b?.pricing?.mode) ? b.pricing.mode : "quote";
-    const amount = mode === "fixed" ? Number(b?.pricing?.amount) : null;
-    if (mode === "fixed" && (!Number.isFinite(amount) || (amount as number) < 0)) throw new BadRequestException("Enter the price.");
-    const set: Lean = {
-      name,
-      icon: (ICONS as readonly string[]).includes(b?.icon) ? b.icon : "sparkles",
-      imageUrl,
-      summary: str(b?.summary, 240),
-      description: str(b?.description, 4000),
-      status: (SERVICE_STATES as readonly string[]).includes(b?.status) ? b.status : "published",
-      available: b?.available !== false,
-      pricing: { mode, amount, currency: str(b?.pricing?.currency, 3).toUpperCase() || "USD", note: str(b?.pricing?.note, 200) },
-      customerTypes: (Array.isArray(b?.customerTypes) ? b.customerTypes : []).filter((x: string) => (CUSTOMER_TYPES as readonly string[]).includes(x)),
-      requiredInfo: str(b?.requiredInfo, 2000),
-      documents: str(b?.documents, 1000),
-      updatedBy: new Types.ObjectId(me),
-    };
+    const catIds = new Set((await this.categoryRows()).map((c) => String(c._id)));
+    let clean: Lean;
+    try {
+      clean = cleanService(b, catIds);
+    } catch (e) {
+      this.catalogError(e);
+    }
+    const name = clean!.name;
+    const set: Lean = { ...clean!, categoryId: clean!.categoryId ? new Types.ObjectId(clean!.categoryId) : null, updatedBy: new Types.ObjectId(me) };
     if (id) {
       const r = await this.s.services.updateOne({ _id: oid(id) }, { $set: set }).exec();
-      if (!r.matchedCount) throw new NotFoundException("Service not found.");
+      if (!((r as Lean).matchedCount ?? (r as Lean).modifiedCount)) throw new NotFoundException("Service not found.");
     } else {
       const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "service";
       let slug = base;

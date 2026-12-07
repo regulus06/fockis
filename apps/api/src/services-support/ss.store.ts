@@ -19,6 +19,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { RolePermissions } from "../admin/rbac/role-permissions";
 import { ESCALATION_MINUTES, FINAL_STATUSES, NOTIFICATION_TYPE, REFERENCE_PREFIX, SS, STATUS_LABEL, type CaseKind } from "./ss.constants";
 import { DEFAULT_FAQS, DEFAULT_SERVICES, cleanPage, defaultPage } from "./ss.page";
+import { ADMIN_ASSISTANCE_NOTE, INITIAL_CATALOG, slugify } from "./ss.catalog";
 import { SS_MODELS, type Lean } from "./ss.schemas";
 import { publicAppUrl } from "../config/public-url";
 
@@ -111,6 +112,7 @@ export class SsStore implements OnModuleInit, OnModuleDestroy {
         faqIds.push(String(doc!._id));
       }
     }
+    await this.seedCatalog().catch((e) => this.logger.warn(`Catalog seeding skipped: ${String(e)}`));
     const exists = await this.page.exists({ _id: "main" });
     if (!exists) {
       const cfg = defaultPage();
@@ -120,6 +122,44 @@ export class SsStore implements OnModuleInit, OnModuleDestroy {
       await this.page.create({ _id: "main", draft: clean, published: clean, version: 1, publishedAt: new Date() });
       await this.versions.create({ version: 1, config: clean, summary: "Original design", publishedAt: new Date() });
     }
+  }
+
+  /** Service categories (registered with the other collections). */
+  get categories(): Model<any> | null {
+    return this.model(SS_MODELS.category);
+  }
+
+  /**
+   * The initial catalog: categories plus UNPUBLISHED draft services without
+   * prices. Runs once (a marker in the counters collection); an existing
+   * service with the same address is never overwritten.
+   */
+  async seedCatalog() {
+    const Cat = this.categories;
+    if (!Cat) return;
+    if (await this.counters.exists({ _id: "seed:catalog-v1" })) return;
+    for (const [i, c] of INITIAL_CATALOG.entries()) {
+      let cat = (await Cat.findOne({ slug: c.slug }).lean().exec()) as Lean | null;
+      if (!cat) cat = (await Cat.create({ slug: c.slug, name: c.name, description: c.description, icon: c.icon, order: i, active: true })).toObject();
+      for (const [j, name] of c.services.entries()) {
+        const slug = slugify(name);
+        if (await this.services.exists({ slug })) continue;
+        await this.services.create({
+          slug,
+          name,
+          icon: c.icon,
+          summary: "",
+          status: "draft",
+          available: true,
+          categoryId: cat!._id,
+          order: 1000 + i * 50 + j,
+          pricing: { mode: "quote", amount: null, currency: "USD", note: "" },
+          actions: ["request"],
+          agreement: c.slug === "administrative-assistance" ? ADMIN_ASSISTANCE_NOTE : "",
+        });
+      }
+    }
+    await this.counters.create({ _id: "seed:catalog-v1", seq: 0 });
   }
 
   async tick(now = new Date()) {

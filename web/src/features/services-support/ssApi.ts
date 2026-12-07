@@ -184,7 +184,98 @@ function form(data: Cfg, files: File[] = []) {
 }
 const T = (token: string) => ({ headers: { "x-track-token": token } });
 
+/* ------------------------------------------------------- service catalog */
+
+export interface CatalogCard {
+  id: string;
+  slug: string;
+  name: string;
+  icon: string;
+  imageUrl: string;
+  summary: string;
+  category: { id: string; slug: string; name: string } | null;
+  state: "published" | "unavailable" | "coming_soon";
+  stateLabel: string;
+  requestable: boolean;
+  featured: boolean;
+  popular: boolean;
+  pricing: { mode: string; label: string; amount: number | null; currency: string; note: string };
+  deliveryMethods: string[];
+  countries: string[];
+  duration: string;
+}
+export interface CatalogCategory {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  icon: string;
+  count: number;
+}
+export interface CatalogData {
+  categories: CatalogCategory[];
+  uncategorized: number;
+  items: CatalogCard[];
+  featured: CatalogCard[];
+  popular: CatalogCard[];
+  filters: { delivery: { value: string; label: string }[]; countries: string[] };
+  total: number;
+}
+export interface ServiceDetail extends CatalogCard {
+  description: string;
+  included: string[];
+  excluded: string[];
+  requirements: string;
+  documents: string;
+  devices: string[];
+  deviceLabels: string[];
+  deliveryLabels: string[];
+  languages: string[];
+  customerTypes: string[];
+  agreement: string;
+  faqs: { question: string; answer: string }[];
+  actions: ("request" | "quote" | "book" | "contact")[];
+  seo: { title: string; description: string };
+  related: CatalogCard[];
+  availability: { state: string; label: string } | null;
+}
+export interface HubData {
+  availability: {
+    state: string;
+    label: string;
+    message: string;
+    minutes: number | null;
+    reopenAt: string | null;
+    next: { date: string; time: string; startsAt: string } | null;
+    enabled: boolean;
+    timeZone: string;
+    zone: string;
+    schedule: string[];
+  } | null;
+  categories: CatalogCategory[];
+  uncategorized: number;
+  popular: CatalogCard[];
+  signedIn: boolean;
+  mine: {
+    open: number;
+    awaitingYou: number;
+    unread: number;
+    upcomingAppointments: number;
+    recent: { id: string; reference: string; kind: CaseKind; title: string; status: string; statusLabel: string; unread: boolean }[];
+  } | null;
+}
+export interface AdminCatalog {
+  items: Cfg[];
+  categories: { id: string; slug: string; name: string; description: string; icon: string; order: number; active: boolean; services: number }[];
+  icons: string[];
+  options: { states: Opt2[]; pricing: Opt2[]; delivery: Opt2[]; devices: Opt2[]; actions: Opt2[] };
+}
+type Opt2 = { value: string; label: string };
+
 export const ssApi = {
+  catalog: async (q: Record<string, string> = {}) => (await api.get<CatalogData>("/services-support/catalog", { params: q })).data,
+  service: async (slug: string) => (await api.get<ServiceDetail>(`/services-support/catalog/${encodeURIComponent(slug)}`)).data,
+  hub: async () => (await api.get<HubData>("/services-support/hub")).data,
   page: async (preview = false) => (await api.get<PageData>("/services-support/page", { params: preview ? { preview: 1 } : {} })).data,
   services: async () => (await api.get<SsService[]>("/services-support/services")).data,
   search: async (q: string, category = "all") => (await api.get<{ query: string; results: SearchResult[]; suggestions: string[] }>("/services-support/search", { params: { q, category } })).data,
@@ -299,9 +390,12 @@ export const ssAdminApi = {
     fd.append("file", file);
     return (await api.post<{ url: string }>(`${A}/images`, fd, { headers: { "Content-Type": "multipart/form-data" } })).data;
   },
-  catalog: async () => (await api.get<{ items: Cfg[]; icons: string[] }>(`${A}/services`)).data,
-  saveService: async (id: string | null, data: Cfg) => (id ? (await api.patch<Cfg>(`${A}/services/${id}`, data)).data : (await api.post<Cfg>(`${A}/services`, data)).data),
-  reorderServices: async (ids: string[]) => (await api.post<Cfg>(`${A}/services/reorder`, { ids })).data,
+  catalog: async () => (await api.get<AdminCatalog>(`${A}/services`)).data,
+  saveCategory: async (id: string | null, data: Cfg) => (id ? (await api.patch<AdminCatalog>(`${A}/categories/${id}`, data)).data : (await api.post<AdminCatalog>(`${A}/categories`, data)).data),
+  reorderCategories: async (ids: string[]) => (await api.post<AdminCatalog>(`${A}/categories/reorder`, { ids })).data,
+  duplicateService: async (id: string) => (await api.post<AdminCatalog>(`${A}/services/${id}/duplicate`, {})).data,
+  saveService: async (id: string | null, data: Cfg) => (id ? (await api.patch<AdminCatalog>(`${A}/services/${id}`, data)).data : (await api.post<AdminCatalog>(`${A}/services`, data)).data),
+  reorderServices: async (ids: string[]) => (await api.post<AdminCatalog>(`${A}/services/reorder`, { ids })).data,
 };
 
 /* ---------------------- New Service Request / New Support Ticket, team & access */

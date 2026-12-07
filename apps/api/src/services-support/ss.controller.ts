@@ -62,6 +62,31 @@ export class SsPublicController {
     return this.pub.serviceList();
   }
 
+  /** Public service catalog (visible services only) with server-side filters. */
+  @Public()
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get("catalog")
+  catalog(@Query() q: Body_) {
+    return this.pub.catalog(q);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get("catalog/:slug")
+  catalogService(@Param("slug") slug: string) {
+    return this.pub.serviceBySlug(slug);
+  }
+
+  /** Help & Support home: availability, hours, categories; own counts when signed in. */
+  @Public()
+  @UseGuards(OptionalJwtAuthGuard)
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get("hub")
+  hub(@Req() req: Request) {
+    const a = actorOf(req);
+    return this.pub.hub(a ? actorId(a) : null);
+  }
+
   @Public()
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Get("search")
@@ -378,6 +403,30 @@ export class SsAdminController {
   @Permissions(P.SERVICES_SUPPORT_CATALOG)
   updateService(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
     return this.admin.saveService(actorOf(req)!, id, b);
+  }
+
+  @Post("services/:id/duplicate")
+  @Permissions(P.SERVICES_SUPPORT_CATALOG)
+  duplicateService(@Req() req: Request, @Param("id") id: string) {
+    return this.admin.duplicateService(actorOf(req)!, id);
+  }
+
+  @Post("categories")
+  @Permissions(P.SERVICES_SUPPORT_CATALOG)
+  createCategory(@Req() req: Request, @Body() b: Body_) {
+    return this.admin.saveCategory(actorOf(req)!, null, b);
+  }
+
+  @Post("categories/reorder")
+  @Permissions(P.SERVICES_SUPPORT_CATALOG)
+  reorderCategories(@Req() req: Request, @Body() b: Body_) {
+    return this.admin.reorderCategories(actorOf(req)!, b);
+  }
+
+  @Patch("categories/:id")
+  @Permissions(P.SERVICES_SUPPORT_CATALOG)
+  updateCategory(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
+    return this.admin.saveCategory(actorOf(req)!, id, b);
   }
 }
 

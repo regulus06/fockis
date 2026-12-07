@@ -35,6 +35,7 @@ import { Card, Pill, PriorityPill, SmEmpty, SmError, SmLoading, formatDateTime, 
 import { KIND_LABEL, errText, ssAdminApi, ssAvailApi, type CaseRow } from "../../services-support/ssApi";
 import { SsCaseAppointment } from "./SsAvailability";
 import { SsCaseAccess, SsCaseTeam, SsDashboardTop } from "./SsTeam";
+import { SsInsights } from "./SsInsights";
 import "../support/styles/SupportMod.scss";
 import "./ssAdmin.scss";
 
@@ -85,8 +86,8 @@ export function SsAdminLayout() {
       <header className="fksm-banner fksm-banner--compact">
         <Headset className="fksm-banner__icon" size={34} strokeWidth={2.2} aria-hidden="true" />
         <div className="fksm-banner__text">
-          <h1>Platform Services &amp; Support Center</h1>
-          <p>Official Fockis service requests, support tickets, consultations and customer records — separate from organization support.</p>
+          <h1>Fockis Support Admin Center</h1>
+          <p>Service requests, support tickets, appointments, the service catalog and customer records — official Fockis support, separate from organization support.</p>
         </div>
         <Link to="/support" target="_blank" className="fksm-btn fksm-btn--secondary">
           View public page
@@ -272,6 +273,7 @@ export function SsOverviewPage() {
   return (
     <>
       <SsDashboardTop stats={s} />
+      <SsInsights insights={d.insights} />
       <h2 className="fkss-h2">Queues &amp; statistics</h2>
       <div className="fksm-filters">
         <label>

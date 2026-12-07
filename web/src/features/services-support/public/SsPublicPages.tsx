@@ -6,10 +6,9 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
-import { ArrowRight, Building2, Loader2, Search, X } from "lucide-react";
+import { Building2, Loader2, Search, X } from "lucide-react";
 
 import { errText, ssApi, type PageData, type SearchResult } from "../ssApi";
-import { SsIcon } from "../ssIcons";
 import SsPageView from "./SsPageView";
 
 /* ------------------------------------------------------------ page data */
@@ -185,43 +184,10 @@ function SearchPanel({ q, onClose }: { q: string; onClose: () => void }) {
 
 /* --------------------------------------------------------- services list */
 
+/** /support/services → the one service catalog at /services (filters kept). */
 export function SsServicesPage() {
-  return (
-    <SsShell title="Our Professional Services">
-      <ServicesList />
-    </SsShell>
-  );
-}
-
-function ServicesList() {
-  const { data } = usePageCtx();
-  if (!data) return null;
-  const price = (p: PageData["services"][number]["pricing"]) =>
-    p.mode === "free" ? "Free" : p.mode === "fixed" && p.amount !== null ? `${p.amount.toLocaleString(undefined, { style: "currency", currency: p.currency || "USD" })}` : p.mode === "consultation" ? "After a consultation" : "Custom quote";
-  return (
-    <>
-      <h1 className="ss-h1">Our Professional Services</h1>
-      <p className="ss-lead">Helping individuals, businesses and organizations grow on Fockis. Submitting a request is free — we will discuss the details with you.</p>
-      <div className="ss-svclist">
-        {data.services.map((s) => (
-          <article key={s.id} className={`ss-svccard${s.available ? "" : " is-off"}`}>
-            {s.imageUrl ? <img src={s.imageUrl} alt="" loading="lazy" /> : <SsIcon name={s.icon} size={34} className="ss-svccard__icon" />}
-            <h2>{s.name}</h2>
-            <p>{s.summary}</p>
-            {s.description && <p className="ss-muted">{s.description}</p>}
-            <p className="ss-svccard__price">{price(s.pricing)}</p>
-            {s.available ? (
-              <Link className="ss-btn ss-btn--primary" to={`/support/request-service?service=${s.id}`}>
-                Request this service <ArrowRight aria-hidden="true" />
-              </Link>
-            ) : (
-              <span className="ss-muted">Not available right now</span>
-            )}
-          </article>
-        ))}
-      </div>
-    </>
-  );
+  const [params] = useSearchParams();
+  return <Navigate to={`/services${params.toString() ? `?${params}` : ""}`} replace />;
 }
 
 /* -------------------------------------------- find organization / business */

@@ -15,8 +15,9 @@ import type { UploadedSupportFile } from "../support/services/support-attachment
 import { AWAITING_CUSTOMER, CASE_KINDS, FINAL_STATUSES, SS, STATUS_LABEL, type CaseKind } from "./ss.constants";
 import { SsBookingService } from "./ss-booking.service";
 import { SsCasesService, str, type Who } from "./ss-cases.service";
-import { oid, type Lean } from "./ss.schemas";
+import { SS_MODELS, oid, type Lean } from "./ss.schemas";
 import { SsStore, sha, sign, verify } from "./ss.store";
+import { DELIVERY_LABEL, DEVICE_LABEL, VISIBLE_STATES, scheduleLines, serviceCard, serviceDetail, zoneLabel } from "./ss.catalog";
 
 /** Appointment method → the consultation method stored on the request. */
 const CONSULTATION_METHOD: Record<string, string> = { phone: "telephone", video: "fockis_meeting", in_person: "in_person", organization_visit: "in_person", business_visit: "in_person", remote: "online" };
@@ -76,6 +77,132 @@ export class SsPublicService {
     }));
   }
 
+  /* ============================================================ catalog */
+
+  private async categoryMap(): Promise<Map<string, Lean>> {
+    const Cat = this.s.categories;
+    if (!Cat) return new Map();
+    const rows = ((await Cat.find({}).sort({ order: 1, name: 1 }).lean().exec()) as Lean[]).sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0));
+    return new Map(rows.map((c) => [String(c._id), c]));
+  }
+
+  /**
+   * Public catalog: visible services only (published, temporarily unavailable,
+   * coming soon) — never drafts or archived ones. Filters run on the server.
+   */
+  async catalog(q: Lean = {}) {
+    const cats = await this.categoryMap();
+    const rows = (await this.s.services.find({ status: { $in: [...VISIBLE_STATES] } }).sort({ order: 1, name: 1 }).limit(500).lean().exec()) as Lean[];
+    const all = rows.map((x) => serviceCard(x, cats)).filter((c) => !c.category || cats.get(c.category.id)?.active !== false);
+    const term = str(q?.q, 80).toLowerCase();
+    const category = str(q?.category, 60);
+    const delivery = str(q?.delivery, 30);
+    const country = str(q?.country, 60).toLowerCase();
+    const price = str(q?.price, 20);
+    const availability = str(q?.availability, 20);
+    const items = all.filter((c) => {
+      const raw = rows.find((r) => String(r._id) === c.id)!;
+      if (term && ![c.name, c.summary, raw.description ?? "", c.category?.name ?? ""].some((t) => t.toLowerCase().includes(term))) return false;
+      if (category && (category === "other" ? c.category !== null : c.category?.slug !== category)) return false;
+      if (delivery && !c.deliveryMethods.includes(delivery)) return false;
+      // No country listed = served everywhere.
+      if (country && c.countries.length && !c.countries.some((x: string) => x.toLowerCase() === country)) return false;
+      if (price === "free" && c.pricing.mode !== "free") return false;
+      if (price === "priced" && !["fixed", "hourly", "per_session"].includes(c.pricing.mode)) return false;
+      if (price === "quote" && !["quote", "consultation"].includes(c.pricing.mode)) return false;
+      if (availability === "available" && !c.requestable) return false;
+      return true;
+    });
+    // Categories that have at least one visible service (in admin order).
+    const used = new Map<string, number>();
+    for (const c of all) if (c.category) used.set(c.category.id, (used.get(c.category.id) ?? 0) + 1);
+    const categories = [...cats.values()]
+      .filter((c) => c.active !== false && used.has(String(c._id)))
+      .map((c) => ({ id: String(c._id), slug: c.slug, name: c.name, description: c.description ?? "", icon: c.icon, count: used.get(String(c._id)) ?? 0 }));
+    const uncategorized = all.filter((c) => !c.category).length;
+    return {
+      categories,
+      uncategorized,
+      items,
+      featured: all.filter((c) => c.featured).slice(0, 8),
+      popular: all.filter((c) => c.popular).slice(0, 8),
+      filters: {
+        delivery: [...new Set(all.flatMap((c) => c.deliveryMethods))].map((v) => ({ value: v, label: DELIVERY_LABEL[v] ?? v })),
+        countries: [...new Set(all.flatMap((c) => c.countries))].sort(),
+      },
+      total: all.length,
+    };
+  }
+
+  /** One visible service by its address, with related services. */
+  async serviceBySlug(slug: string) {
+    const s = str(slug, 80).toLowerCase();
+    const x = (await this.s.services.findOne({ slug: s, status: { $in: [...VISIBLE_STATES] } }).lean().exec()) as Lean | null;
+    if (!x) throw new NotFoundException("This service is not available.");
+    const cats = await this.categoryMap();
+    if (x.categoryId && cats.get(String(x.categoryId))?.active === false) throw new NotFoundException("This service is not available.");
+    const status = await this.booking.publicStatus().catch(() => null);
+    const bookingOpen = Boolean(status?.enabled) && !["unavailable", "temporarily_unavailable"].includes(String(status?.state));
+    const related = (await this.s.services
+      .find({ _id: { $ne: x._id }, status: "published", ...(x.categoryId ? { categoryId: x.categoryId } : {}) })
+      .sort({ popular: -1, order: 1 })
+      .limit(4)
+      .lean()
+      .exec()) as Lean[];
+    const d = serviceDetail(x, cats, { bookingOpen });
+    return {
+      ...d,
+      deviceLabels: d.devices.map((v: string) => DEVICE_LABEL[v] ?? v),
+      deliveryLabels: d.deliveryMethods.map((v: string) => DELIVERY_LABEL[v] ?? v),
+      related: related.map((r) => serviceCard(r, cats)),
+      availability: status ? { state: status.state, label: status.label } : null,
+    };
+  }
+
+  /**
+   * Help & Support home: real availability, the team's hours, catalog
+   * categories and — for a signed-in customer — their own counts and latest
+   * requests. Never another customer's data.
+   */
+  async hub(userId: string | null) {
+    const [status, settings, catalog] = await Promise.all([this.booking.publicStatus().catch(() => null), this.booking.settings().catch(() => null), this.catalog({})]);
+    let mine: Lean | null = null;
+    if (userId && Types.ObjectId.isValid(userId)) {
+      const uid = new Types.ObjectId(userId);
+      const rows = (await this.s.cases.find({ requesterUserId: uid, status: { $ne: "draft" } }).select("reference kind title status customerUnread lastActivityAt consultation.startsAt").sort({ lastActivityAt: -1 }).limit(300).lean().exec()) as Lean[];
+      const Bk = this.s.model(SS_MODELS.booking);
+      const upcoming = Bk ? Number(await Bk.countDocuments({ requesterUserId: uid, startsAt: { $gte: new Date() }, status: { $in: ["pending", "confirmed"] } })) : 0;
+      mine = {
+        open: rows.filter((r) => !FINAL_STATUSES.has(r.status)).length,
+        awaitingYou: rows.filter((r) => AWAITING_CUSTOMER.has(r.status)).length,
+        unread: rows.filter((r) => r.customerUnread).length,
+        upcomingAppointments: upcoming,
+        recent: rows.slice(0, 4).map((r) => ({ id: String(r._id), reference: r.reference, kind: r.kind, title: r.title, status: r.status, statusLabel: STATUS_LABEL[r.status] ?? r.status, unread: Boolean(r.customerUnread) })),
+      };
+    }
+    return {
+      availability: status
+        ? {
+            state: status.state,
+            label: status.label,
+            message: status.message ?? "",
+            minutes: status.minutes ?? null,
+            reopenAt: status.reopenAt ?? null,
+            next: status.next ?? null,
+            enabled: Boolean(status.enabled),
+            timeZone: status.timeZone,
+            zone: zoneLabel(status.timeZone),
+            schedule: settings?.enabled ? scheduleLines(settings.weekly) : [],
+          }
+        : null,
+      categories: catalog.categories,
+      uncategorized: catalog.uncategorized,
+      popular: catalog.popular.length ? catalog.popular : catalog.featured,
+      mine,
+      signedIn: Boolean(mine),
+    };
+  }
+
   /** Published Help Center FAQs chosen for the page, in the chosen order. */
   async faqs(ids: string[], limit: number) {
     const Help = this.s.model("HelpArticle");
@@ -100,7 +227,7 @@ export class SsPublicService {
     const out: Lean[] = [];
     if (cat === "all" || cat === "services") {
       const svc = (await this.s.services.find({ status: "published", $or: [{ name: re }, { summary: re }, { description: re }] }).limit(10).lean().exec()) as Lean[];
-      out.push(...svc.map((x) => ({ type: "service", id: String(x._id), title: x.name, snippet: x.summary, to: `/support/request-service?service=${String(x._id)}` })));
+      out.push(...svc.map((x) => ({ type: "service", id: String(x._id), title: x.name, snippet: x.summary, to: x.slug ? `/services/${x.slug}` : `/support/request-service?service=${String(x._id)}` })));
     }
     const Help = this.s.model("HelpArticle");
     if (Help && (cat === "all" || cat === "faqs" || cat === "articles")) {

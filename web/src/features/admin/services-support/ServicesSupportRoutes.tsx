@@ -2,7 +2,8 @@ import { Navigate, Route, Routes, useParams } from "react-router-dom";
 
 import { SsAdminLayout, SsCasePage, SsCasesPage, SsFollowUpsPage, SsOverviewPage } from "./SsAdmin";
 import { SsCustomerPage, SsCustomersPage, SsNewCasePage } from "./SsAdminForms";
-import { SsCatalogPage, SsFaqsPage, SsPageEditorPage } from "./SsPageEditor";
+import { SsFaqsPage, SsPageEditorPage } from "./SsPageEditor";
+import { SsCatalogPage } from "./SsCatalogAdmin";
 import { SsAppointmentsPage, SsAvailabilityPage } from "./SsAvailability";
 import { SsLiveDisplayPage } from "./SsTeam";
 import { SsCreatedPage, SsDraftsPage, SsNewRequestPage, SsNewTicketPage } from "./SsWizard";

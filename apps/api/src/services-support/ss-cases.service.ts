@@ -198,7 +198,7 @@ export class SsCasesService {
   private async servicesFor(ids: unknown): Promise<Lean[]> {
     const list = (Array.isArray(ids) ? ids : []).map(oid).filter(Boolean) as Types.ObjectId[];
     if (!list.length) return [];
-    const rows = (await this.s.services.find({ _id: { $in: list.slice(0, 10) }, status: "published" }).select("name available").lean().exec()) as Lean[];
+    const rows = (await this.s.services.find({ _id: { $in: list.slice(0, 10) }, status: "published" }).select("name slug available categoryId pricing").lean().exec()) as Lean[];
     if (rows.length !== Math.min(list.length, 10)) throw new BadRequestException("One of the selected services is not available.");
     return rows;
   }
@@ -214,6 +214,14 @@ export class SsCasesService {
       const svcs = await this.servicesFor(b?.serviceIds);
       doc.serviceIds = svcs.map((x) => x._id);
       doc.serviceNames = svcs.map((x) => x.name);
+      // The service and price as the customer saw them (the catalog may change later).
+      if (svcs.length) {
+        const cats = this.s.categories ? ((await this.s.categories.find({ _id: { $in: svcs.map((x) => x.categoryId).filter(Boolean) } }).select("name").lean().exec()) as Lean[]) : [];
+        const catName = new Map(cats.map((c) => [String(c._id), c.name]));
+        doc.serviceSnapshot = svcs.map((x) => ({ id: String(x._id), slug: x.slug ?? "", name: x.name, category: x.categoryId ? catName.get(String(x.categoryId)) ?? "" : "", pricing: x.pricing ?? null, at: new Date().toISOString() }));
+      }
+      // "Need a Custom Service?": a request for something not in the catalog.
+      if (b?.custom === true || b?.custom === "true") doc.customService = str(b?.customService ?? b?.title, 200) || "Custom service";
       doc.title = str(b?.title, 160) || doc.serviceNames.join(", ");
       doc.description = str(b?.description, 5000);
       doc.objectives = str(b?.objectives, 3000);

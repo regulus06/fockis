@@ -195,6 +195,8 @@ function FormBody({ kind }: { kind: CaseKind }) {
   if (!data) return null;
   const c = COPY[kind];
   const services = data.services.filter((s) => s.available);
+  // "Need a Custom Service?" — a request for something not in the catalog.
+  const custom = kind === "service_request" && params.get("custom") === "1";
   const orgFields = ORG_TYPES.has(f.customerType);
 
   async function submit(e: React.FormEvent) {
@@ -217,6 +219,7 @@ function FormBody({ kind }: { kind: CaseKind }) {
         consents: { ...consents, marketing: Boolean(marketing) },
         holdToken: booking && wantAppt && hold ? hold.holdToken : undefined,
         ...(kind === "ticket" ? { diagnostics: sendDiag ? diag : null } : {}),
+        ...(custom ? { custom: true, serviceIds: [], customService: String(f.customService ?? "").trim(), title: String(f.title ?? "").trim() || String(f.customService ?? "").trim() } : {}),
         source: "public_website",
       };
       const r = await ssApi.submit(kind, body, files, setPct);
@@ -432,7 +435,15 @@ function FormBody({ kind }: { kind: CaseKind }) {
             </div>
           </fieldset>
           <fieldset className="ss-fs">
-            <legend>What do you need?</legend>
+            <legend>{custom ? "Describe the service you need" : "What do you need?"}</legend>
+            {custom && (
+              <div className="ss-grid2">
+                <Field label="Service you need" req wide>
+                  <input required maxLength={200} placeholder="e.g. Security cameras for our church" value={f.customService ?? ""} onChange={(e) => set("customService", e.target.value)} />
+                </Field>
+              </div>
+            )}
+            {!custom && (
             <div className="ss-checks" role="group" aria-label="Requested services">
               {services.map((s) => (
                 <label key={s.id} className={`ss-check${(f.serviceIds ?? []).includes(s.id) ? " is-on" : ""}`}>
@@ -445,6 +456,7 @@ function FormBody({ kind }: { kind: CaseKind }) {
                 </label>
               ))}
             </div>
+            )}
             {(f.serviceIds ?? []).map((id: string) => {
               const s = data.services.find((x) => x.id === id);
               return s?.requiredInfo || s?.documents ? (

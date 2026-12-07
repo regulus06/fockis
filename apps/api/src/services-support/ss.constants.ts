@@ -210,8 +210,9 @@ export const DEMO_CATEGORIES = ["faith", "business", "nonprofit", "sports", "soc
 export const CONTACT_METHODS = ["email", "phone", "whatsapp", "any"] as const;
 export const LANGUAGES = ["en", "fr", "ht", "es"] as const;
 
-export const SERVICE_STATES = ["draft", "published", "archived"] as const;
-export const PRICING_MODES = ["free", "fixed", "consultation", "quote"] as const;
+/** draft → published; "unavailable" (temporarily) and "coming_soon" are shown but take no requests. */
+export const SERVICE_STATES = ["draft", "published", "unavailable", "coming_soon", "archived"] as const;
+export const PRICING_MODES = ["free", "fixed", "hourly", "per_session", "consultation", "quote", "subscription"] as const;
 
 /** Files customers and staff may attach (same rules as Help & Support). */
 export const MAX_FILES_PER_UPLOAD = 8;

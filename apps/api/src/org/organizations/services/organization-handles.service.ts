@@ -208,7 +208,17 @@ export class OrganizationHandlesService implements OnModuleInit, OnModuleDestroy
       .limit(50_000)
       .lean()
       .exec()) as Lean[];
-    return sitemapXml(orgs.map((o) => ({ loc: this.publicUrl(String(o.handle)), lastmod: o.updatedAt ? new Date(o.updatedAt) : null })));
+    const entries = orgs.map((o) => ({ loc: this.publicUrl(String(o.handle)), lastmod: o.updatedAt ? new Date(o.updatedAt) : null }));
+    // Public Fockis service catalog: the list and each published service (never drafts, requests or customers).
+    const Services = this.organizationModel.db?.models?.FockisServiceCatalog as Model<Lean> | undefined;
+    if (Services) {
+      const svcs = (await Services.find({ status: { $in: ["published", "coming_soon", "unavailable"] } }).select("slug updatedAt").limit(5000).lean().exec()) as Lean[];
+      if (svcs.length) {
+        entries.push({ loc: `${this.siteUrl()}/services`, lastmod: null });
+        for (const s of svcs) if (s.slug) entries.push({ loc: `${this.siteUrl()}/services/${encodeURIComponent(String(s.slug))}`, lastmod: s.updatedAt ? new Date(s.updatedAt) : null });
+      }
+    }
+    return sitemapXml(entries);
   }
 
   /** Link-preview page for apps that don't run JavaScript. */

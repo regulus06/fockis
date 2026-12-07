@@ -4,6 +4,7 @@
  *   fockis_service_cases        service requests, support tickets, consultations, contact inquiries
  *   fockis_service_customers    private customer records (incl. field visits)
  *   fockis_service_catalog      professional services shown on the public page
+ *   fockis_service_categories   categories of the service catalog
  *   fockis_service_page         the public page (draft + published configuration)
  *   fockis_service_page_versions  published versions (restore)
  *   fockis_service_counters     reference number sequences
@@ -123,6 +124,8 @@ export const SsCaseSchema = new Schema(
     affectedEntityId: { type: OID, default: null },
     serviceIds: { type: [OID], default: [] },
     serviceNames: { type: [String], default: [] },
+    /** What the customer saw when asking (name, category, price) — kept even if the catalog changes. */
+    serviceSnapshot: { type: Schema.Types.Mixed, default: null },
     title: { type: String, default: "" },
     description: { type: String, default: "" },
     objectives: { type: String, default: "" },
@@ -313,6 +316,20 @@ export const SsServiceSchema = new Schema(
     status: { type: String, enum: SERVICE_STATES, default: "published", index: true },
     available: { type: Boolean, default: true },
     order: { type: Number, default: 0 },
+    categoryId: { type: OID, default: null, index: true },
+    featured: { type: Boolean, default: false },
+    popular: { type: Boolean, default: false },
+    included: { type: [String], default: [] },
+    excluded: { type: [String], default: [] },
+    duration: { type: String, default: "" },
+    deliveryMethods: { type: [String], default: [] },
+    devices: { type: [String], default: [] },
+    countries: { type: [String], default: [] },
+    languages: { type: [String], default: [] },
+    agreement: { type: String, default: "" },
+    faqs: { type: [{ _id: false, question: String, answer: String }], default: [] },
+    actions: { type: [String], default: ["request"] },
+    seo: { title: { type: String, default: "" }, description: { type: String, default: "" } },
     pricing: { mode: { type: String, default: "quote" }, amount: { type: Number, default: null }, currency: { type: String, default: "USD" }, note: { type: String, default: "" } },
     customerTypes: { type: [String], default: [] },
     requiredInfo: { type: String, default: "" },
@@ -320,6 +337,19 @@ export const SsServiceSchema = new Schema(
     updatedBy: { type: OID, default: null },
   },
   { timestamps: true, collection: "fockis_service_catalog" },
+);
+
+export const SsCategorySchema = new Schema(
+  {
+    slug: { type: String, required: true, unique: true },
+    name: { type: String, required: true },
+    description: { type: String, default: "" },
+    icon: { type: String, default: "grid" },
+    order: { type: Number, default: 0 },
+    active: { type: Boolean, default: true },
+    updatedBy: { type: OID, default: null },
+  },
+  { timestamps: true, collection: "fockis_service_categories" },
 );
 
 export const SsPageSchema = new Schema(
@@ -521,6 +551,7 @@ export const SS_MODELS = {
   case: "FockisServiceCase",
   customer: "FockisServiceCustomer",
   service: "FockisServiceCatalog",
+  category: "FockisServiceCategory",
   page: "FockisServicePage",
   version: "FockisServicePageVersion",
   counter: "FockisServiceCounter",
@@ -537,6 +568,7 @@ export const SS_SCHEMAS = [
   { name: SS_MODELS.case, schema: SsCaseSchema },
   { name: SS_MODELS.customer, schema: SsCustomerSchema },
   { name: SS_MODELS.service, schema: SsServiceSchema },
+  { name: SS_MODELS.category, schema: SsCategorySchema },
   { name: SS_MODELS.page, schema: SsPageSchema },
   { name: SS_MODELS.version, schema: SsPageVersionSchema },
   { name: SS_MODELS.counter, schema: SsCounterSchema },
