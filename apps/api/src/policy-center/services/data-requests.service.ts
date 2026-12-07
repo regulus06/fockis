@@ -18,6 +18,7 @@ import { PolicyAuditService } from "./policy-audit.service";
 import { PolicyCommonService, oid } from "./policy-common.service";
 import { UserActivityService } from "./user-activity.service";
 import { UserCenterService } from "./user-center.service";
+import { applyDateOfBirth } from "../age-records";
 
 const DAY = 86_400_000;
 /** Never included in an export. */
@@ -157,9 +158,10 @@ export class DataRequestsService {
 
   /* ---------------- corrections ---------------- */
 
-  async requestCorrection(userId: string, dto: CorrectionRequestDto) {
+  /** requestedValue: only Settings → Age Assurance sets it (the requested date of birth). */
+  async requestCorrection(userId: string, dto: CorrectionRequestDto, requestedValue = "") {
     await this.assertRoom(userId, "correction");
-    const doc = await this.requests.create({ number: await this.number("COR"), userId, type: "correction", status: "pending", field: dto.field, details: dto.details, fileKey: "", fileBytes: 0 });
+    const doc = await this.requests.create({ number: await this.number("COR"), userId, type: "correction", status: "pending", field: dto.field, details: dto.details, requestedValue, fileKey: "", fileBytes: 0 });
     await this.activity.add(userId, "correction_requested", "Data correction requested", `Field: ${dto.field.replace(/_/g, " ")}`);
     const staff = await this.common.staffWith("policy.acceptance.view");
     await this.common.notify(staff, "Data correction request", `${doc.number}: ${dto.field.replace(/_/g, " ")}`, "/admin/policy-compliance/acceptance?tab=requests", String(doc._id), "data_request");
@@ -191,8 +193,20 @@ export class DataRequestsService {
     const r = await this.requests.findOne({ _id: oid(requestId, "request"), type: "correction" }).lean().exec();
     if (!r) throw new NotFoundException("That request was not found.");
     if (!["pending", "processing"].includes(r.status)) throw new BadRequestException("This request is already closed.");
+    // An Age Assurance date-of-birth correction is applied when completed,
+    // and the account's age group is worked out again. A date that would put
+    // the account under the minimum age is recorded and flagged for review,
+    // never used to delete anything.
+    let ageChange: { previousGroup: string; ageGroup: string } | null = null;
+    if (dto.status === "completed" && r.field === "birth_date" && (r as any).requestedValue) {
+      ageChange = await applyDateOfBirth(this.common.connectionRef, r.userId, String((r as any).requestedValue), "staff_reviewed_correction");
+    }
     await this.requests.updateOne({ _id: r._id }, { $set: { status: dto.status, response: dto.response, handledBy: actorId, completedAt: new Date() } }).exec();
     await this.audit.record({ actorId, actorRole, action: "data_correction_resolved", targetType: "data_request", targetId: requestId, targetLabel: r.number, summary: dto.status, context, sensitive: true });
+    if (ageChange) {
+      await this.audit.record({ actorId, actorRole, action: "age_dob_corrected", targetType: "user", targetId: r.userId, targetLabel: r.number, summary: `Age group ${ageChange.previousGroup} → ${ageChange.ageGroup}`, context, sensitive: true });
+      await this.activity.add(r.userId, "age_updated", "Date of birth corrected", "Your age information was updated after review.");
+    }
     await this.common.notify([r.userId], dto.status === "completed" ? "Your correction request was completed" : "Update on your correction request", dto.response.slice(0, 200), "/settings/policy/data", requestId, "data_request");
     return (await this.adminList({ view: "all" })).items.find((x) => x.id === requestId) ?? null;
   }

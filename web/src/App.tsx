@@ -159,6 +159,7 @@ import ResetPassword from "./pages/ResetPassword";
 
 import FockisFeedPage from "./pages/FockisFeedPage";
 import AccountSettingsPage from "./features/account/pages/AccountSettingsPage";
+import AgeAssurancePage from "./features/account/pages/AgeAssurancePage";
 import MyFockisDomainPage from "./features/account/fockis-domain/MyFockisDomainPage";
 import MyFockisDomainPayPage from "./features/account/fockis-domain/MyFockisDomainPayPage";
 import FockisProfilePage from "./features/gifts/fockisprofile/pages/FockisProfilePage";
@@ -2351,6 +2352,12 @@ function FockisApp(): React.JSX.Element {
         <Route
           path="/settings/account"
           element={<AccountSettingsPage />}
+        />
+
+        {/* Settings → Age Assurance (own account). */}
+        <Route
+          path="/settings/age-assurance"
+          element={<AgeAssurancePage />}
         />
 
         {/* Personal Fockis domain (john.fockis.com) — price set in the Admin Center. */}

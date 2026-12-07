@@ -47,15 +47,18 @@ function ConsentContent() {
             return (
               <div key={group} className="fk-pol-group">
                 <h3 className="fk-pol-subtitle">{group}</h3>
-                {groupKeys.map((key) => (
-                  <div key={key} className="fk-pol-setting">
-                    <div className="fk-pol-setting__text">
-                      <strong>{CONSENT_LABELS[key]?.title ?? key}</strong>
-                      <span>{CONSENT_LABELS[key]?.text}</span>
+                {groupKeys.map((key) => {
+                  const locked = Boolean(c.restricted?.includes(key));
+                  return (
+                    <div key={key} className="fk-pol-setting">
+                      <div className="fk-pol-setting__text">
+                        <strong>{CONSENT_LABELS[key]?.title ?? key}</strong>
+                        <span>{locked ? "Not available for teen accounts." : CONSENT_LABELS[key]?.text}</span>
+                      </div>
+                      <Toggle label={CONSENT_LABELS[key]?.title ?? key} checked={Boolean(c.choices[key])} disabled={locked || saving === key} onChange={(v) => void change(key, v)} />
                     </div>
-                    <Toggle label={CONSENT_LABELS[key]?.title ?? key} checked={Boolean(c.choices[key])} disabled={saving === key} onChange={(v) => void change(key, v)} />
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             );
           })}

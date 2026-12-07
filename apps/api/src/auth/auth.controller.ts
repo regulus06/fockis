@@ -115,7 +115,10 @@ export class AuthController {
         acceptedPolicies: body.acceptedPolicies,
         policyAcceptanceVersion: body.policyAcceptanceVersion,
         policyAcceptedAt: new Date(),
+        acceptedPolicyVersions: body.acceptedPolicyVersions,
+        marketingEmails: body.marketingEmails === true,
       },
+      { dateOfBirth: body.dateOfBirth },
     );
   }
 

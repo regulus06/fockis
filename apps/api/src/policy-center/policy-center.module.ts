@@ -4,7 +4,7 @@ import { MongooseModule } from "@nestjs/mongoose";
 import { NotificationsModule } from "../notifications/notifications.module";
 import { UploadsModule } from "../uploads/uploads.module";
 import { AdminPoliciesController, AdminPolicyComplianceController } from "./controllers/policy-admin.controller";
-import { PolicyCenterController, PublicPoliciesController } from "./controllers/policy-public.controller";
+import { AgeAssuranceController, PolicyCenterController, PublicPoliciesController } from "./controllers/policy-public.controller";
 import {
   OperationalRule,
   OperationalRuleSchema,
@@ -29,6 +29,7 @@ import {
   UserPrivacySettings,
   UserPrivacySettingsSchema,
 } from "./schemas/policy.schemas";
+import { AgeAssuranceService } from "./services/age-assurance.service";
 import { DataRequestsService } from "./services/data-requests.service";
 import { OperationalRulesService } from "./services/operational-rules.service";
 import { PoliciesService } from "./services/policies.service";
@@ -64,7 +65,7 @@ import { UserCenterService } from "./services/user-center.service";
     NotificationsModule,
     UploadsModule,
   ],
-  controllers: [PublicPoliciesController, PolicyCenterController, AdminPoliciesController, AdminPolicyComplianceController],
+  controllers: [PublicPoliciesController, PolicyCenterController, AgeAssuranceController, AdminPoliciesController, AdminPolicyComplianceController],
   providers: [
     PolicyCommonService,
     PolicyAuditService,
@@ -74,6 +75,7 @@ import { UserCenterService } from "./services/user-center.service";
     UserActivityService,
     UserCenterService,
     DataRequestsService,
+    AgeAssuranceService,
     PolicyRolesSeeder,
   ],
 })

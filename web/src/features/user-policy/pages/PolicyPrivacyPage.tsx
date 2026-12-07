@@ -151,7 +151,7 @@ function PrivacyContent() {
             </div>
             <select className="fk-pol-select" value={s.messaging} disabled={saving === "messaging"} onChange={(e) => void save("messaging", { messaging: e.target.value as PrivacySettings["messaging"] }, "Message settings saved.")} aria-label="Who can message me">
               {MESSAGE_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
+                <option key={o.value} value={o.value} disabled={Boolean(s.restrictedAudiences?.includes(o.value))}>
                   {o.label}
                 </option>
               ))}
@@ -167,12 +167,16 @@ function PrivacyContent() {
             </div>
             <select className="fk-pol-select" value={s.comments} disabled={saving === "comments"} onChange={(e) => void save("comments", { comments: e.target.value as PrivacySettings["comments"] }, "Comment settings saved.")} aria-label="Who can comment on my posts">
               {COMMENT_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
+                <option key={o.value} value={o.value} disabled={Boolean(s.restrictedAudiences?.includes(o.value))}>
                   {o.label}
                 </option>
               ))}
             </select>
           </div>
+
+          {s.teenAccount ? (
+            <p className="fk-pol-muted fk-pol-small">Teen account: messages and comments from everyone aren't available. See Settings → Age Assurance.</p>
+          ) : null}
 
           <div className="fk-pol-setting">
             <div className="fk-pol-setting__text">

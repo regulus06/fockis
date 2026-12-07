@@ -509,3 +509,29 @@ export class BoolQueryDto {
   @IsBoolean()
   all?: boolean;
 }
+
+/* ---------------- Settings → Age Assurance ---------------- */
+
+export class AddDateOfBirthDto {
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "Enter your date of birth as YYYY-MM-DD." })
+  dateOfBirth!: string;
+}
+
+export class AgeCorrectionDto {
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "Enter the correct date of birth as YYYY-MM-DD." })
+  dateOfBirth!: string;
+
+  @Transform(trim)
+  @IsString()
+  @MinLength(10, { message: "Explain why your date of birth needs to change (at least 10 characters)." })
+  @MaxLength(1000)
+  reason!: string;
+
+  /** Re-entered to confirm it's the account holder. Never stored or logged. */
+  @IsString()
+  @MinLength(1, { message: "Enter your current password." })
+  @MaxLength(200)
+  currentPassword!: string;
+}

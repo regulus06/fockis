@@ -36,6 +36,11 @@ export class PolicyCommonService {
     return this.connection.models["User"];
   }
 
+  /** The shared connection, for helpers that work across collections. */
+  get connectionRef() {
+    return this.connection;
+  }
+
   model(name: string) {
     return this.connection.models[name];
   }

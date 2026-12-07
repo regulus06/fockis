@@ -65,6 +65,9 @@ export interface PrivacySettings {
   searchable: boolean;
   mutedCount: number;
   updatedAt: string | null;
+  /** Teen accounts can't pick these message/comment audiences. */
+  teenAccount?: boolean;
+  restrictedAudiences?: string[];
 }
 
 export interface Person {
@@ -79,6 +82,8 @@ export interface ConsentState {
   recordedVersion: string | null;
   updatedAt: string | null;
   choices: Record<string, boolean>;
+  /** Consents this account can't turn on (teen accounts). */
+  restricted?: string[];
   history: { changes: Record<string, boolean>; consentVersion: string; at: string }[];
 }
 

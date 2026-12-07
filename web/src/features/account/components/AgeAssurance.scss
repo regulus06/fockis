@@ -1,0 +1,187 @@
+/* Settings → Age Assurance card and page. Uses the Account Settings tokens (--acc-*). */
+
+.fk-age {
+  .fk-age__facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+    margin: 16px 0 0;
+
+    > div {
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--acc-border);
+      background: var(--acc-muted);
+      min-width: 0;
+    }
+
+    dt {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      color: var(--acc-text-3);
+    }
+
+    dd {
+      margin: 4px 0 0;
+      font-size: 15px;
+      font-weight: 650;
+      color: var(--acc-text);
+      overflow-wrap: anywhere;
+    }
+
+    .is-good dd {
+      color: var(--acc-green);
+    }
+
+    .is-warn dd {
+      color: var(--acc-orange-text);
+    }
+  }
+
+  .fk-age__protections {
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--acc-info-bg);
+    border: 1px solid var(--acc-info-border);
+    color: var(--acc-info-text);
+    font-size: 14px;
+
+    strong {
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 4px;
+    }
+
+    li {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    p {
+      margin: 0;
+    }
+  }
+
+  .fk-age__actions,
+  > .fk-account-settings__actions {
+    margin-top: 16px;
+  }
+
+  .fk-age__secondary {
+    text-decoration: none;
+    text-align: center;
+  }
+
+  .fk-age__muted {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0 0;
+    color: var(--acc-text-2);
+    font-size: 14px;
+  }
+
+  .fk-age__error {
+    margin: 8px 0 0;
+    color: var(--acc-danger);
+    font-weight: 600;
+    font-size: 14px;
+  }
+
+  .fk-age__ok {
+    margin: 8px 0 0;
+    color: var(--acc-green);
+    font-weight: 600;
+    font-size: 14px;
+  }
+
+  .fk-age__pending {
+    margin: 4px 0 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--acc-orange-soft);
+    border: 1px solid var(--acc-orange-border);
+    color: var(--acc-orange-text);
+    font-weight: 600;
+    font-size: 14px;
+  }
+
+  .fk-age__link {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--acc-primary);
+    font: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .fk-age__form {
+    display: grid;
+    gap: 6px;
+    max-width: 520px;
+    margin-top: 8px;
+
+    label {
+      margin-top: 8px;
+      font-size: 14px;
+      font-weight: 650;
+      color: var(--acc-text);
+    }
+
+    input,
+    textarea {
+      width: 100%;
+      min-height: 46px;
+      padding: 10px 12px;
+      border-radius: var(--acc-radius-field);
+      border: 1px solid var(--acc-border-strong);
+      background: var(--acc-surface);
+      color: var(--acc-text);
+      font: inherit;
+      font-size: 15px;
+      box-sizing: border-box;
+
+      &:focus {
+        outline: none;
+        border-color: var(--acc-primary);
+        box-shadow: 0 0 0 3px var(--acc-primary-ring);
+      }
+    }
+
+    textarea {
+      resize: vertical;
+    }
+
+    .fk-account-settings__actions {
+      margin-top: 10px;
+    }
+  }
+}
+
+.fk-age-page__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--acc-text-2);
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: none;
+
+  &:hover {
+    color: var(--acc-primary);
+  }
+}

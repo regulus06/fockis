@@ -1,8 +1,13 @@
 
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
+  Logger,
+  Optional,
 } from "@nestjs/common";
+import { InjectConnection } from "@nestjs/mongoose";
+import type { Connection } from "mongoose";
 
 import * as bcrypt from "bcryptjs";
 
@@ -14,11 +19,28 @@ import {
 
 import { AuthSecurityService } from "./auth-security.service";
 
+import { AGE_ERROR_MESSAGES, checkAge } from "../age-assurance/age.rules";
+import {
+  missingAcceptances,
+  recordRegistration,
+  requiredPublishedPolicies,
+  type RequiredPolicy,
+} from "../policy-center/registration-records";
+
 interface RegistrationConsent {
   termsAccepted: boolean;
   acceptedPolicies: string[];
   policyAcceptanceVersion: string;
   policyAcceptedAt?: Date;
+  /** Published policy version IDs shown in the sign-up policy review. */
+  acceptedPolicyVersions?: string[];
+  /** Optional promotional emails box (unchecked by default). */
+  marketingEmails?: boolean;
+}
+
+export interface RegistrationAge {
+  /** YYYY-MM-DD, typed by the person signing up. */
+  dateOfBirth?: string;
 }
 
 // Every policy on the sign-up checkbox must be accepted. Must match the policies listed on the sign-up checkbox (web/src/pages/Register.tsx).
@@ -35,10 +57,12 @@ const REQUIRED_POLICIES = [
 @Injectable()
 export class AuthRegistrationService {
   private readonly PASSWORD_BCRYPT_ROUNDS = 12;
+  private readonly logger = new Logger(AuthRegistrationService.name);
 
   constructor(
     private readonly usersService: UsersService,
     private readonly securityService: AuthSecurityService,
+    @Optional() @InjectConnection() private readonly connection?: Connection,
   ) {}
 
   async register(
@@ -49,6 +73,7 @@ export class AuthRegistrationService {
     lastName?: string,
     countryCode?: string,
     consent?: RegistrationConsent,
+    ageInput?: RegistrationAge,
   ) {
     const normalizedEmail = String(email || "")
       .toLowerCase()
@@ -98,6 +123,26 @@ export class AuthRegistrationService {
       );
     }
 
+    // Age eligibility is decided here, from the date of birth, never from
+    // anything the browser says about the age group.
+    const age = checkAge(ageInput?.dateOfBirth, normalizedCountryCode);
+    if (!age.valid) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: "AGE_INVALID",
+        reason: age.reason,
+        message: AGE_ERROR_MESSAGES[age.reason],
+      });
+    }
+    if (!age.eligible) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: "AGE_INELIGIBLE",
+        minimumAge: age.minimumAge,
+        message: `You must be at least ${age.minimumAge} years old to create a Fockis account.`,
+      });
+    }
+
     if (!consent || consent.termsAccepted !== true) {
       throw new BadRequestException(
         "You must accept the terms and policies to create an account.",
@@ -125,6 +170,24 @@ export class AuthRegistrationService {
       );
     }
 
+    // The exact published versions shown in the policy review must all be
+    // accepted. If an admin published a new version in the meantime, the
+    // person is asked to review again.
+    const required = await requiredPublishedPolicies(this.connection);
+    let acceptedVersions: RequiredPolicy[] = [];
+    if (required && required.length) {
+      const missing = missingAcceptances(required, consent.acceptedPolicyVersions);
+      if (missing.length) {
+        throw new ConflictException({
+          statusCode: 409,
+          code: "POLICIES_CHANGED",
+          policies: missing.map((p) => p.slug),
+          message: "Fockis policies were updated. Please review and accept the latest versions.",
+        });
+      }
+      acceptedVersions = required;
+    }
+
     const existing = await this.usersService.findByEmail(
       normalizedEmail,
     );
@@ -140,6 +203,9 @@ export class AuthRegistrationService {
       this.PASSWORD_BCRYPT_ROUNDS,
     );
 
+    const acceptedAt = new Date();
+    const isTeen = age.ageGroup === "teen";
+
     const user = await this.usersService.create({
       username: normalizedUsername,
       email: normalizedEmail,
@@ -152,7 +218,21 @@ export class AuthRegistrationService {
       acceptedPolicies: [...REQUIRED_POLICIES],
       policyAcceptanceVersion:
         consent.policyAcceptanceVersion.trim(),
-      policyAcceptedAt: new Date(),
+      policyAcceptedAt: acceptedAt,
+
+      // Self-declared date of birth, checked against the age rules.
+      // Not independently verified.
+      birthDate: age.dateOfBirth,
+      ageAssurance: {
+        status: "eligibility_determined",
+        method: "self_declared",
+        ageGroup: age.ageGroup,
+        minimumAge: age.minimumAge,
+        recordedAt: acceptedAt,
+        verifiedAt: null,
+      },
+      // Teen accounts start private.
+      ...(isTeen ? { isPrivate: true } : {}),
 
       mustChangePassword: false,
       passwordHistory: [],
@@ -174,6 +254,23 @@ export class AuthRegistrationService {
       throw new BadRequestException(
         "Unable to create account.",
       );
+    }
+
+    // Policy acceptance records, the promotional-email choice and teen
+    // defaults. The account already exists, so a failure here is logged and
+    // the Policy Center backfills acceptance from the fields above.
+    let records = { acceptances: 0, marketingEmails: false, teenDefaults: false };
+    try {
+      records = await recordRegistration(this.connection, {
+        userId: String(user._id),
+        policies: acceptedVersions,
+        acceptedAt,
+        countryCode: normalizedCountryCode,
+        ageGroup: age.ageGroup,
+        marketingEmails: consent.marketingEmails === true,
+      });
+    } catch (error) {
+      this.logger.error(`Registration records failed for ${String(user._id)}: ${String(error)}`);
     }
 
     const publicFockisId =
@@ -202,7 +299,10 @@ export class AuthRegistrationService {
         mustChangePassword: Boolean(
           user.mustChangePassword,
         ),
+        ageGroup: age.ageGroup,
       },
+      policiesAccepted: records.acceptances,
+      marketingEmails: records.marketingEmails,
     };
   }
 }

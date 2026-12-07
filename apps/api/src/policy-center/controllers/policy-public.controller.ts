@@ -4,7 +4,9 @@ import type { Request } from "express";
 
 import { Public } from "../../auth/public.decorator";
 import { actorId, type Actor } from "../../reports/utils/actor";
-import { AcceptPolicyDto, CorrectionRequestDto, MuteDto, UpdateConsentDto, UpdatePrivacyDto } from "../dto/policy.dto";
+import { AcceptPolicyDto, AddDateOfBirthDto, AgeCorrectionDto, CorrectionRequestDto, MuteDto, UpdateConsentDto, UpdatePrivacyDto } from "../dto/policy.dto";
+import { AgeAssuranceService } from "../services/age-assurance.service";
+import { PolicyCommonService } from "../services/policy-common.service";
 import { DataRequestsService } from "../services/data-requests.service";
 import { PoliciesService } from "../services/policies.service";
 import { PolicyAcceptanceService } from "../services/policy-acceptance.service";
@@ -151,5 +153,40 @@ export class PolicyCenterController {
   @Get("data-requests/:id/download")
   download(@Req() req: AuthedRequest, @Param("id") id: string) {
     return this.dataRequests.downloadLink(this.me(req), id);
+  }
+}
+
+/**
+ * Settings → Age Assurance. Own account only (user ID from the token).
+ * Changing a date of birth on record always goes through a reviewed request.
+ */
+@Controller("age-assurance")
+export class AgeAssuranceController {
+  constructor(
+    private readonly age: AgeAssuranceService,
+    private readonly common: PolicyCommonService,
+  ) {}
+
+  private me(req: AuthedRequest) {
+    const id = actorId(req.user);
+    if (!id) throw new BadRequestException("Sign in again to continue.");
+    return id;
+  }
+
+  @Get("me")
+  status(@Req() req: AuthedRequest) {
+    return this.age.status(this.me(req));
+  }
+
+  @Post("date-of-birth")
+  @Throttle({ default: { limit: 5, ttl: 3_600_000 } })
+  add(@Req() req: AuthedRequest, @Body() dto: AddDateOfBirthDto) {
+    return this.age.addDateOfBirth(this.me(req), dto, this.common.context(req as any));
+  }
+
+  @Post("correction")
+  @Throttle({ default: { limit: 5, ttl: 3_600_000 } })
+  correction(@Req() req: AuthedRequest, @Body() dto: AgeCorrectionDto) {
+    return this.age.requestCorrection(this.me(req), dto, this.common.context(req as any));
   }
 }

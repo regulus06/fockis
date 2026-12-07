@@ -54,6 +54,8 @@ import AppearanceSettings from "../components/AppearanceSettings";
 
 import LoginHistorySection from "../components/LoginHistorySection";
 
+import AgeAssuranceCard from "../components/AgeAssuranceCard";
+
 import "./AccountSettingsPage.scss";
 
 /* ============================================================================
@@ -1584,6 +1586,14 @@ export default function AccountSettingsPage() {
                 </aside>
 
               </section>
+
+              {/* ==========================================================
+
+                  AGE ASSURANCE (right after Account information)
+
+              ========================================================== */}
+
+              <AgeAssuranceCard idPrefix={idPrefix} />
 
               {/* ==========================================================
 

@@ -98,4 +98,27 @@ export class CreateUserDto {
   @IsString()
   @MaxLength(50)
   policyAcceptedAt?: string;
+
+  // Self-declared date of birth. The server works out the age group.
+  @IsString({ message: "Date of birth is required." })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: "Enter your date of birth as YYYY-MM-DD.",
+  })
+  dateOfBirth!: string;
+
+  // Published policy version IDs the person reviewed and accepted.
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @Matches(/^[a-f0-9]{24}$/i, {
+    each: true,
+    message: "An accepted policy version is invalid.",
+  })
+  acceptedPolicyVersions?: string[];
+
+  // Optional promotional emails. Never required; ignored for teen accounts.
+  @IsOptional()
+  @IsBoolean()
+  marketingEmails?: boolean;
 }

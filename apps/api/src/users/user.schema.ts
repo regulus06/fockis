@@ -347,6 +347,22 @@ export class User {
   @Prop({ type: Date, default: null })
   policyAcceptedAt!: Date | null;
 
+  // ============================================================
+  // AGE ASSURANCE (Settings → Age Assurance)
+  // The date of birth itself is birthDate (YYYY-MM-DD). Users can't edit
+  // it from their profile; changes go through a reviewed correction.
+  // ============================================================
+
+  @Prop({ type: Object, default: null })
+  ageAssurance!: {
+    status: string;
+    method: string;
+    ageGroup: string;
+    minimumAge: number;
+    recordedAt: Date;
+    verifiedAt: Date | null;
+  } | null;
+
   // EMAIL / PASSWORD
 
   // ============================================================

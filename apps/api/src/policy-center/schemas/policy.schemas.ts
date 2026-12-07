@@ -466,6 +466,10 @@ export class UserConsentEvent {
 
   @Prop({ type: Date, required: true })
   at!: Date;
+
+  /** Where the change came from: "" (Policy Center), "registration". */
+  @Prop({ type: String, default: "" })
+  source!: string;
 }
 export type UserConsentEventDocument = HydratedDocument<UserConsentEvent>;
 export const UserConsentEventSchema = SchemaFactory.createForClass(UserConsentEvent);
@@ -490,6 +494,13 @@ export class UserDataRequest {
 
   @Prop({ type: String, default: "" })
   details!: string;
+
+  /**
+   * Age Assurance date-of-birth corrections only: the date the user asked
+   * for (YYYY-MM-DD). Applied when staff complete the request.
+   */
+  @Prop({ type: String, default: "" })
+  requestedValue!: string;
 
   /** Message shown to the user (e.g. why a correction was declined). */
   @Prop({ type: String, default: "" })

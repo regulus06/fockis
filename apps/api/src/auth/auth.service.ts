@@ -68,7 +68,10 @@ export class AuthService {
       acceptedPolicies: string[];
       policyAcceptanceVersion: string;
       policyAcceptedAt?: Date;
+      acceptedPolicyVersions?: string[];
+      marketingEmails?: boolean;
     },
+    age?: { dateOfBirth?: string },
   ) {
     return this.registrationService.register(
       username,
@@ -78,6 +81,7 @@ export class AuthService {
       lastName,
       countryCode,
       consent,
+      age,
     );
   }
 

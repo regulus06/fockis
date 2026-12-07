@@ -3,17 +3,16 @@ import { FOCKIS_API_URL } from "../config/fockisConfig";
 
 
 import "../styles/Register.scss";
+import "../features/age-assurance/RegisterWizard.scss";
 
 
 
 import {
-
-  FormEvent,
-
+  type FormEvent,
+  useCallback,
+  useEffect,
   useMemo,
-
   useState,
-
 } from "react";
 
 
@@ -30,6 +29,12 @@ import {
 
 import axios from "axios";
 import { withReturnTo } from "../utils/returnTo";
+import { useFockisTranslation } from "../i18n/useFockisTranslation";
+import LanguageSelector from "../i18n/components/LanguageSelector";
+import { ageText, type AgeText } from "../features/age-assurance/ageI18n";
+import { TEEN_PROTECTIONS, checkAge, rulesFor } from "../features/age-assurance/ageRules";
+import PolicyReviewModal from "../features/user-policy/components/PolicyReviewModal";
+import { policyCenterApi, type PublicPolicy } from "../features/user-policy/api/policyCenterApi";
 
 
 
@@ -2635,2313 +2640,707 @@ const COUNTRIES: Country[] = [
 
 ];
 
-
-
+// ============================================================================
+// REGISTER (three steps: account → age → policies)
 // ============================================================================
 
-// REGISTER COMPONENT
+type Step = 1 | 2 | 3;
+type FieldErrors = Partial<Record<"firstName" | "lastName" | "username" | "email" | "countryCode" | "password" | "confirmPassword", string>>;
 
-// ============================================================================
+/** Kept for this browser session once someone under the minimum age continues. */
+const AGE_BLOCK_KEY = "fockis_signup_age_block";
 
+const REQUIRED_POLICY_SLUGS = [
+  "terms",
+  "privacy",
+  "community-guidelines",
+  "child-safety",
+  "payments",
+  "shop-advertising",
+  "copyright",
+];
 
+function readAgeBlock() {
+  try {
+    return window.sessionStorage.getItem(AGE_BLOCK_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
-function calculateAge(dateOfBirth: string): number | null {
-  if (!dateOfBirth) return null;
+function writeAgeBlock() {
+  try {
+    window.sessionStorage.setItem(AGE_BLOCK_KEY, "1");
+  } catch {
+    /* storage unavailable: the server still refuses the sign-up */
+  }
+}
 
-  const birthDate = new Date(`${dateOfBirth}T00:00:00`);
-  if (Number.isNaN(birthDate.getTime())) return null;
+function passwordChecks(password: string) {
+  return {
+    length: password.length >= 12,
+    upper: /[A-Z]/.test(password),
+    lower: /[a-z]/.test(password),
+    digit: /[0-9]/.test(password),
+    special: /[^A-Za-z0-9]/.test(password),
+  };
+}
 
-  const today = new Date();
-  let age = today.getFullYear() - birthDate.getFullYear();
-  const birthdayHasPassed =
-    today.getMonth() > birthDate.getMonth() ||
-    (today.getMonth() === birthDate.getMonth() &&
-      today.getDate() >= birthDate.getDate());
+function passwordStrength(password: string): 0 | 1 | 2 | 3 | 4 {
+  if (!password) return 0;
+  const c = passwordChecks(password);
+  const met = Object.values(c).filter(Boolean).length;
+  if (met === 5) return password.length >= 16 ? 4 : 3;
+  return met >= 4 ? 2 : 1;
+}
 
-  if (!birthdayHasPassed) age -= 1;
-  return age;
+function utcToday() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function utcYearsAgo(years: number) {
+  const d = new Date();
+  return `${d.getUTCFullYear() - years}-01-01`;
 }
 
 export default function Register() {
-
   const navigate = useNavigate();
+  const { language, t: tGlobal } = useFockisTranslation();
+  const t = useMemo(() => ageText(language), [language]);
 
+  const [step, setStep] = useState<Step>(1);
 
-
+  // Step 1 — kept in memory only (never written to storage).
   const [firstName, setFirstName] = useState("");
-
   const [lastName, setLastName] = useState("");
-
   const [username, setUsername] = useState("");
-
   const [email, setEmail] = useState("");
-  const [dateOfBirth, setDateOfBirth] = useState("");
-  const [guardianName, setGuardianName] = useState("");
-  const [guardianEmail, setGuardianEmail] = useState("");
-  const [guardianConsentConfirmed, setGuardianConsentConfirmed] = useState(false);
-
-
-
   const [countryCode, setCountryCode] = useState("");
-
   const [countrySearch, setCountrySearch] = useState("");
-
-
-
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [showErrors1, setShowErrors1] = useState(false);
 
-  const [confirmPassword, setConfirmPassword] =
+  // Step 2
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [showErrors2, setShowErrors2] = useState(false);
+  const [ageBlocked, setAgeBlocked] = useState(readAgeBlock);
 
-    useState("");
-
-
-
-  const [showPassword, setShowPassword] =
-
-    useState(false);
-
-
-
-  const [showConfirmPassword, setShowConfirmPassword] =
-
-    useState(false);
-
-
+  // Step 3
+  const [policies, setPolicies] = useState<PublicPolicy[]>([]);
+  const [policiesLoading, setPoliciesLoading] = useState(true);
+  const [policiesError, setPoliciesError] = useState("");
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [acceptedVersions, setAcceptedVersions] = useState<string[] | null>(null);
+  const [agree, setAgree] = useState(false);
+  const [marketing, setMarketing] = useState(false);
 
   const [loading, setLoading] = useState(false);
-  const [acceptedPolicies, setAcceptedPolicies] = useState(false);
-  const calculatedAge = useMemo(
-    () => calculateAge(dateOfBirth),
-    [dateOfBirth],
-  );
-  const isMinor = calculatedAge !== null && calculatedAge < 18;
-  const maxDateOfBirth = new Date().toISOString().slice(0, 10);
+  const [formError, setFormError] = useState("");
 
-
-
-  // ==========================================================================
-
-  // SELECTED COUNTRY
-
-  // ==========================================================================
-
-
-
-  const selectedCountry = useMemo<Country | null>(
-
-    () =>
-
-      COUNTRIES.find(
-
-        (country) => country.code === countryCode,
-
-      ) ?? null,
-
-    [countryCode],
-
-  );
-
-
-
-  // ==========================================================================
-
-  // SEARCH COUNTRIES
-
-  // ==========================================================================
-
-
+  const selectedCountry = useMemo<Country | null>(() => COUNTRIES.find((c) => c.code === countryCode) ?? null, [countryCode]);
 
   const filteredCountries = useMemo(() => {
-
     const query = countrySearch.trim().toLowerCase();
-
-
-
-    if (!query) {
-
-      return COUNTRIES;
-
-    }
-
-
-
+    if (!query) return COUNTRIES;
     const normalizedQuery = query.replace(/\s+/g, "");
-
-
-
     return COUNTRIES.filter((country) => {
-
       const name = country.name.toLowerCase();
-
-      const code = country.code.toLowerCase();
-
-      const callingCode =
-
-        country.callingCode.toLowerCase();
-
-
-
-      const normalizedName = name.replace(/\s+/g, "");
-
-
-
       return (
-
-        normalizedName.startsWith(normalizedQuery) ||
-
+        name.replace(/\s+/g, "").startsWith(normalizedQuery) ||
         name.startsWith(query) ||
-
-        code.startsWith(query) ||
-
-        callingCode.startsWith(query)
-
+        country.code.toLowerCase().startsWith(query) ||
+        country.callingCode.toLowerCase().startsWith(query)
       );
-
     });
-
   }, [countrySearch]);
 
-
-
-  // ==========================================================================
-
-  // SELECT COUNTRY
-
-  // ==========================================================================
-
-
-
-  const handleCountrySelect = (
-
-    code: string,
-
-  ) => {
-
-    setCountryCode(code.toUpperCase());
-
-    setCountrySearch("");
-
-  };
-
-
-
-  // ==========================================================================
-
-  // SUBMIT
-
-  // ==========================================================================
-
-
-
-  const submit = async (
-
-    e: FormEvent<HTMLFormElement>,
-
-  ) => {
-
-    e.preventDefault();
-
-
-
-    if (loading) {
-
-      return;
-
-    }
-
-    if (!acceptedPolicies) {
-      alert("Please review and accept the Fockis policies before creating your account.");
-      return;
-    }
-
-
-
-    // ========================================================================
-
-    // REQUIRED FIELDS
-
-    // ========================================================================
-
-
-
-    if (
-
-      !firstName.trim() ||
-
-      !lastName.trim() ||
-
-      !username.trim() ||
-
-      !email.trim() ||
-      !dateOfBirth ||
-      !countryCode ||
-
-      !password ||
-
-      !confirmPassword
-
-    ) {
-
-      alert(
-
-        "Please complete all required fields, including your country.",
-
-      );
-
-      return;
-
-    }
-
-    const age = calculateAge(dateOfBirth);
-    if (age === null || age < 0) {
-      alert("Please enter a valid date of birth.");
-      return;
-    }
-    if (age < 13) {
-      alert("You must be at least 13 years old to create a Fockis account.");
-      return;
-    }
-    if (age < 18) {
-      if (!guardianName.trim() || !guardianEmail.trim()) {
-        alert("Users under 18 must provide a parent or legal guardian's name and email.");
-        return;
-      }
-      if (!guardianConsentConfirmed) {
-        alert("Please confirm that your parent or legal guardian is aware of and agrees to your Fockis account.");
-        return;
-      }
-    }
-
-    // Usernames are public (@handle): never an email address.
-    if (!/^[a-z0-9._]{3,30}$/i.test(username.trim())) {
-      alert(
-        "Username can only use letters, numbers, dots and underscores (3-30 characters). Do not use your email address.",
-      );
-      return;
-    }
-
-
-
-    // ========================================================================
-
-    // COUNTRY VALIDATION
-
-    // ========================================================================
-
-
-
-    const country = COUNTRIES.find(
-
-      (item) => item.code === countryCode,
-
-    );
-
-
-
-    if (!country) {
-
-      alert("Please select a valid country.");
-
-      return;
-
-    }
-
-
-
-    // ========================================================================
-
-    // PASSWORD MATCH
-
-    // ========================================================================
-
-
-
-    if (password !== confirmPassword) {
-
-      alert("Passwords do not match.");
-
-      return;
-
-    }
-
-
-
-    // ========================================================================
-
-    // PASSWORD SECURITY
-
-    // ========================================================================
-
-
-
-    if (password.length < 12) {
-
-      alert(
-
-        "Password must be at least 12 characters.",
-
-      );
-
-      return;
-
-    }
-
-
-
-    if (!/[A-Z]/.test(password)) {
-
-      alert(
-
-        "Password must contain at least one uppercase letter.",
-
-      );
-
-      return;
-
-    }
-
-
-
-    if (!/[a-z]/.test(password)) {
-
-      alert(
-
-        "Password must contain at least one lowercase letter.",
-
-      );
-
-      return;
-
-    }
-
-
-
-    if (!/[0-9]/.test(password)) {
-
-      alert(
-
-        "Password must contain at least one number.",
-
-      );
-
-      return;
-
-    }
-
-
-
-    if (!/[^A-Za-z0-9]/.test(password)) {
-
-      alert(
-
-        "Password must contain at least one special character.",
-
-      );
-
-      return;
-
-    }
-
-
-
-    // ========================================================================
-
-    // REGISTER
-
-    // ========================================================================
-
-
-
+  const rules = rulesFor(countryCode);
+  const age = useMemo(() => checkAge(dateOfBirth, countryCode), [dateOfBirth, countryCode]);
+  const ageGroup = age.valid ? age.ageGroup : null;
+  const isTeen = ageGroup === "teen";
+
+  // Policies come from the Policy & Compliance system (published, required).
+  const loadPolicies = useCallback(async () => {
+    setPoliciesLoading(true);
+    setPoliciesError("");
     try {
-
-      setLoading(true);
-
-
-
-      console.log(
-
-        "[FOCKIS AUTH] REGISTER REQUEST:",
-
-        `${API_BASE_URL}/auth/register`,
-
-      );
-
-
-
-      console.log(
-
-        "[FOCKIS AUTH] COUNTRY:",
-
-        {
-
-          countryCode: country.code,
-
-
-          countryName: country.name,
-
-          callingCode: country.callingCode,
-
-        },
-
-      );
-
-
-
-      // IMPORTANT:
-
-      // Only countryCode is sent.
-
-      //
-
-      // Backend determines the callingCode.
-
-      //
-
-      // Example:
-
-      // countryCode: "HT"
-
-      // backend -> callingCode: "+509"
-
-
-
-      const response = await axios.post(
-
-        `${API_BASE_URL}/auth/register`,
-
-        {
-
-          firstName: firstName.trim(),
-
-          lastName: lastName.trim(),
-
-          username: username.trim(),
-
-          email: email.trim().toLowerCase(),
-
-          password,
-
-          countryCode: country.code,
-          termsAccepted: true,
-          acceptedPolicies: [
-            "terms",
-            "privacy",
-            "community-guidelines",
-            "child-safety",
-            "payments",
-            "shop-advertising",
-            "copyright",
-          ],
-          policyAcceptanceVersion: "2026-10-17",
-          policyAcceptedAt: new Date().toISOString(),
-
-        },
-
-        {
-
-          headers: {
-
-            "Content-Type": "application/json",
-
-            Accept: "application/json",
-
-          },
-
-          timeout: 15000,
-
-        },
-
-      );
-
-
-
-      console.log(
-
-        "[FOCKIS AUTH] REGISTER SUCCESS:",
-
-        response.data,
-
-      );
-
-
-
-      alert(
-
-        `Account created successfully in ${country.name}.`,
-
-      );
-
-
-
-      navigate(withReturnTo("/login"), {
-
-        replace: true,
-
-      });
-
-    } catch (error: unknown) {
-
-      console.error(
-
-        "[FOCKIS AUTH] REGISTER ERROR:",
-
-        error,
-
-      );
-
-
-
-      if (axios.isAxiosError(error)) {
-
-        console.error(
-
-          "[FOCKIS AUTH] REGISTER STATUS:",
-
-          error.response?.status,
-
-        );
-
-
-
-        console.error(
-
-          "[FOCKIS AUTH] BACKEND RESPONSE:",
-
-          error.response?.data,
-
-        );
-
-
-
-        const serverMessage =
-
-          error.response?.data?.message;
-
-
-
-        let message = "Registration failed.";
-
-
-
-        if (Array.isArray(serverMessage)) {
-
-          message = serverMessage
-
-            .map(String)
-
-            .join("\n");
-
-        } else if (
-
-          typeof serverMessage === "string" &&
-
-          serverMessage.trim()
-
-        ) {
-
-          message = serverMessage;
-
-        } else if (
-
-          error.response?.status === 400
-
-        ) {
-
-          message =
-
-            "Please check your registration information, including your country.";
-
-        } else if (
-
-          error.response?.status === 409
-
-        ) {
-
-          message =
-
-            "An account with this email or username already exists.";
-
-        } else if (
-
-          error.response?.status === 500
-
-        ) {
-
-          message =
-
-            "The Fockis server encountered an error. Please try again.";
-
-        } else if (!error.response) {
-
-          message =
-
-            "Unable to connect to the Fockis API.";
-
-        }
-
-
-
-        alert(message);
-
-      } else if (
-
-        error instanceof Error &&
-
-        error.message
-
-      ) {
-
-        alert(error.message);
-
-      } else {
-
-        alert("Registration failed.");
-
-      }
-
+      const items = await policyCenterApi.publicPolicies();
+      setPolicies(items.filter((p) => p.requiredAcceptance));
+    } catch {
+      setPoliciesError(t("policiesLoadError"));
     } finally {
-
-      setLoading(false);
-
+      setPoliciesLoading(false);
     }
+  }, [t]);
 
+  useEffect(() => {
+    void loadPolicies();
+  }, [loadPolicies]);
+
+  // A teen can't opt in to promotional email.
+  useEffect(() => {
+    if (isTeen) setMarketing(false);
+  }, [isTeen]);
+
+  // ---------------------------------------------------------------- step 1
+  const errors1: FieldErrors = {};
+  if (!firstName.trim()) errors1.firstName = t("fieldRequired");
+  if (!lastName.trim()) errors1.lastName = t("fieldRequired");
+  if (!username.trim()) errors1.username = t("fieldRequired");
+  else if (!/^[a-z0-9._]{3,30}$/i.test(username.trim())) errors1.username = t("usernameInvalid");
+  if (!email.trim()) errors1.email = t("fieldRequired");
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors1.email = t("emailInvalid");
+  if (!countryCode) errors1.countryCode = t("fieldRequired");
+  const checks = passwordChecks(password);
+  if (!password) errors1.password = t("fieldRequired");
+  else if (!Object.values(checks).every(Boolean)) errors1.password = t("passwordTooWeak");
+  if (!confirmPassword) errors1.confirmPassword = t("fieldRequired");
+  else if (password !== confirmPassword) errors1.confirmPassword = t("passwordsDontMatch");
+  const step1Valid = Object.keys(errors1).length === 0;
+  const err1 = (k: keyof FieldErrors) => (showErrors1 ? errors1[k] : undefined);
+
+  const strength = passwordStrength(password);
+  const strengthLabel = [t("strengthWeak"), t("strengthWeak"), t("strengthFair"), t("strengthGood"), t("strengthStrong")][strength];
+
+  function continueFrom1() {
+    setShowErrors1(true);
+    if (!step1Valid) return;
+    setFormError("");
+    setStep(2);
+  }
+
+  // ---------------------------------------------------------------- step 2
+  const dobError = !age.valid
+    ? { missing: t("dobMissing"), invalid: t("dobInvalid"), future: t("dobFuture"), implausible: t("dobImplausible") }[age.reason]
+    : "";
+
+  function continueFrom2() {
+    setShowErrors2(true);
+    if (ageBlocked || !age.valid) return;
+    if (!age.eligible) {
+      writeAgeBlock();
+      setAgeBlocked(true);
+      return;
+    }
+    setFormError("");
+    setStep(3);
+  }
+
+  // ---------------------------------------------------------------- step 3
+  function acceptPolicies(list: PublicPolicy[]) {
+    setAcceptedVersions(list.map((p) => p.versionId));
+    setAgree(true);
+    setReviewOpen(false);
+  }
+
+  const canCreate = step1Valid && age.valid && age.eligible && !ageBlocked && acceptedVersions !== null && agree && !loading;
+
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!canCreate || !selectedCountry || !age.valid) return;
+    setFormError("");
+    setLoading(true);
+    try {
+      await axios.post(
+        `${API_BASE_URL}/auth/register`,
+        {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          username: username.trim(),
+          email: email.trim().toLowerCase(),
+          password,
+          countryCode: selectedCountry.code,
+          dateOfBirth: age.dateOfBirth,
+          termsAccepted: true,
+          acceptedPolicies: REQUIRED_POLICY_SLUGS,
+          acceptedPolicyVersions: acceptedVersions ?? [],
+          policyAcceptanceVersion: "policy-center",
+          marketingEmails: age.ageGroup === "adult" && marketing,
+        },
+        { headers: { "Content-Type": "application/json", Accept: "application/json" }, timeout: 15000 },
+      );
+      window.alert(t("created"));
+      navigate(withReturnTo("/login"), { replace: true });
+    } catch (error: unknown) {
+      if (!axios.isAxiosError(error) || !error.response) {
+        setFormError(t("offline"));
+        return;
+      }
+      const data = error.response.data as { code?: string; message?: unknown } | undefined;
+      if (data?.code === "POLICIES_CHANGED") {
+        setAcceptedVersions(null);
+        setAgree(false);
+        setFormError(t("policiesChanged"));
+        void loadPolicies();
+        return;
+      }
+      if (data?.code === "AGE_INELIGIBLE") {
+        writeAgeBlock();
+        setAgeBlocked(true);
+        setStep(2);
+        return;
+      }
+      const message = Array.isArray(data?.message) ? String(data?.message[0] ?? "") : typeof data?.message === "string" ? data.message : "";
+      if (/email already exists/i.test(message)) setFormError(t("emailExists"));
+      else setFormError(message || t("failed"));
+    } finally {
+      setLoading(false);
+    }
   };
 
+  const policyList = policies.map((p) => p.title).join(", ");
 
-
-  // ==========================================================================
-
-  // UI
-
-  // ==========================================================================
-
-
-
+  // ================================================================== UI
   return (
-
-    <div className="register-page">
-
-
-
-      {/* ================================================================== */}
-
-      {/* LEFT PANEL */}
-
-      {/* ================================================================== */}
-
-
-
+    <div className="register-page fk-reg">
+      {/* LEFT PANEL (brand) */}
       <div className="auth-panel">
-
-
-
         <div className="auth-panel__top">
-
           <div className="wordmark">
-
-            <img
-
-              className="wordmark__logo"
-
-              src="/brand/fockis-icon-96.png"
-
-              srcSet="/brand/fockis-icon-96.png 1x, /brand/fockis-icon-192.png 2x"
-
-              alt=""
-
-              width={44}
-
-              height={44}
-
-            />
-
-            <span className="wordmark__brand">
-
-              FOCKIS
-
-            </span>
-
+            <img className="wordmark__logo" src="/brand/fockis-icon-96.png" srcSet="/brand/fockis-icon-96.png 1x, /brand/fockis-icon-192.png 2x" alt="" width={44} height={44} />
+            <span className="wordmark__brand">FOCKIS</span>
           </div>
-
         </div>
-
-
-
         <div className="auth-panel__hero">
-
-          <p className="auth-panel__eyebrow">
-
-            One account. One ecosystem.
-
-            Endless possibilities.
-
-          </p>
-
-
-
-          <h1>
-
-            Create your Fockis account.
-
-          </h1>
-
-
-
-          <p className="auth-panel__body">
-
-            One account connects your social
-
-            experience, marketplace activity,
-
-            real-estate opportunities, career
-
-            journey, and academic experience.
-
-          </p>
-
+          <p className="auth-panel__eyebrow">{tGlobal("register.heroTitle")}</p>
+          <h1>{tGlobal("register.heroHeading")}</h1>
+          <p className="auth-panel__body">{tGlobal("register.heroDescription")}</p>
         </div>
-
-
-
-        {/* ================================================================ */}
-
-        {/* ECOSYSTEM */}
-
-        {/* ================================================================ */}
-
-
-
         <div className="ecosystem">
-
-
-
-          <div className="ecosystem__label">
-
-            Explore Fockis
-
-          </div>
-
-
-
+          <div className="ecosystem__label">{tGlobal("register.exploreFockis")}</div>
           <div className="constellation">
-
-
-
-            <div className="node">
-
-              <div className="node__dot">
-
-                <IconUsers />
-
+            {[
+              { icon: <IconUsers />, key: "register.social" },
+              { icon: <IconStore />, key: "register.marketplace" },
+              { icon: <IconBuilding />, key: "register.realEstate" },
+              { icon: <IconBriefcase />, key: "register.careers" },
+              { icon: <IconCap />, key: "register.academy" },
+            ].map((n) => (
+              <div className="node" key={n.key}>
+                <div className="node__dot">{n.icon}</div>
+                <div className="node__label">{tGlobal(n.key)}</div>
               </div>
-
-
-
-              <div className="node__label">
-
-                Social
-
-              </div>
-
-            </div>
-
-
-
-            <div className="node">
-
-              <div className="node__dot">
-
-                <IconStore />
-
-              </div>
-
-
-
-              <div className="node__label">
-
-                Marketplace
-
-              </div>
-
-            </div>
-
-
-
-            <div className="node">
-
-              <div className="node__dot">
-
-                <IconBuilding />
-
-              </div>
-
-
-
-              <div className="node__label">
-
-                Real Estate
-
-              </div>
-
-            </div>
-
-
-
-            <div className="node">
-
-              <div className="node__dot">
-
-                <IconBriefcase />
-
-              </div>
-
-
-
-              <div className="node__label">
-
-                Careers
-
-              </div>
-
-            </div>
-
-
-
-            <div className="node">
-
-              <div className="node__dot">
-
-                <IconCap />
-
-              </div>
-
-
-
-              <div className="node__label">
-
-                Academy
-
-              </div>
-
-            </div>
-
-
-
+            ))}
           </div>
-
         </div>
-
-
-
-        {/* ================================================================ */}
-
-        {/* TRUST NOTE */}
-
-        {/* ================================================================ */}
-
-
-
         <div className="trust-note">
-
-          <strong>
-
-            One Fockis account. One connected
-
-            experience.
-
-          </strong>
-
-
-
-          <span>
-
-            Join once and get access to Social,
-
-            Marketplace, Real Estate, Careers,
-
-            and Academy — no separate sign-ups
-
-            required.
-
-          </span>
-
+          <strong>{tGlobal("register.connectedTitle")}</strong>
+          <span>{tGlobal("register.connectedDescription")}</span>
         </div>
-
-
-
       </div>
 
-
-
-      {/* ================================================================== */}
-
-      {/* RIGHT PANEL */}
-
-      {/* ================================================================== */}
-
-
-
+      {/* RIGHT PANEL (form) */}
       <div className="form-panel">
-
-
-
         <div className="form-panel__wrap">
-
-
-
-          <div className="form-header">
-
-
-
-            <h2>
-
-              Create account
-
-            </h2>
-
-
-
-            <p className="form-header__sub">
-
-              Join Fockis
-
-            </p>
-
-
-
-            <p className="form-header__body">
-
-              Join Fockis. Users 13–17 receive a protected, limited-access teen account.
-
-            </p>
-
-
-
+          <div className="fk-reg__lang">
+            <LanguageSelector />
           </div>
 
+          <div className="fk-reg__progress" aria-label={t("stepOf", { n: step })}>
+            <p className="fk-reg__step-label">{t("stepOf", { n: step })}</p>
+            <ol className="fk-reg__dots">
+              {[1, 2, 3].map((n) => (
+                <li key={n} className={n < step ? "is-done" : n === step ? "is-current" : ""} aria-current={n === step ? "step" : undefined}>
+                  <span>{n < step ? <IconCheck /> : n}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
 
-
-          <form onSubmit={submit}>
-
-
-
-            {/* ============================================================ */}
-
-            {/* FIRST + LAST NAME */}
-
-            {/* ============================================================ */}
-
-
-
-            <div className="field-row">
-
-
-
-              <div className="field">
-
-
-
-                <label htmlFor="firstName">
-
-                  First name
-
-                </label>
-
-
-
-                <div className="input-shell">
-
-
-
-                  <input
-
-                    id="firstName"
-
-                    autoFocus
-
-                    type="text"
-
-                    placeholder="First name"
-
-                    value={firstName}
-
-                    onChange={(e) =>
-
-                      setFirstName(
-
-                        e.target.value,
-
-                      )
-
-                    }
-
-                    autoComplete="given-name"
-
-                    disabled={loading}
-
-                    required
-
-                  />
-
-
-
-                </div>
-
+          {step === 1 ? (
+            <section aria-labelledby="fk-reg-s1">
+              <div className="form-header">
+                <h2 id="fk-reg-s1">{t("step1Title")}</h2>
+                <p className="form-header__sub">{t("step1Sub")}</p>
               </div>
-
-
-
-              <div className="field">
-
-
-
-                <label htmlFor="lastName">
-
-                  Last name
-
-                </label>
-
-
-
-                <div className="input-shell">
-
-
-
-                  <input
-
-                    id="lastName"
-
-                    type="text"
-
-                    placeholder="Last name"
-
-                    value={lastName}
-
-                    onChange={(e) =>
-
-                      setLastName(
-
-                        e.target.value,
-
-                      )
-
-                    }
-
-                    autoComplete="family-name"
-
-                    disabled={loading}
-
-                    required
-
-                  />
-
-
-
-                </div>
-
-              </div>
-
-
-
-            </div>
-
-
-
-            {/* ============================================================ */}
-
-            {/* USERNAME */}
-
-            {/* ============================================================ */}
-
-
-
-            <div className="field">
-
-
-
-              <label htmlFor="username">
-
-                Username
-
-              </label>
-
-
-
-              <div className="input-shell">
-
-
-
-                <span
-
-                  className="input-shell__icon"
-
-                  aria-hidden="true"
-
-                >
-
-                  <IconUser />
-
-                </span>
-
-
-
-                <input
-
-                  id="username"
-
-                  type="text"
-
-                  placeholder="Username"
-
-                  value={username}
-
-                  onChange={(e) =>
-
-                    setUsername(
-
-                      e.target.value,
-
-                    )
-
-                  }
-
-                  autoComplete="off"
-
-                  disabled={loading}
-
-                  required
-
-                />
-
-
-
-              </div>
-
-            </div>
-
-
-
-            {/* ============================================================ */}
-
-            {/* EMAIL */}
-
-            {/* ============================================================ */}
-
-
-
-            <div className="field">
-
-
-
-              <label htmlFor="email">
-
-                Email
-
-              </label>
-
-
-
-              <div className="input-shell">
-
-
-
-                <span
-
-                  className="input-shell__icon"
-
-                  aria-hidden="true"
-
-                >
-
-                  <IconMail />
-
-                </span>
-
-
-
-                <input
-
-                  id="email"
-
-                  type="email"
-
-                  placeholder="Email"
-
-                  value={email}
-
-                  onChange={(e) =>
-
-                    setEmail(
-
-                      e.target.value,
-
-                    )
-
-                  }
-
-                  autoComplete="email"
-
-                  disabled={loading}
-
-                  required
-
-                />
-
-
-
-              </div>
-
-            </div>
-
-
-
-            {/* ============================================================ */}
-            {/* DATE OF BIRTH AND AGE */}
-            {/* ============================================================ */}
-            <div className="field">
-              <label htmlFor="dateOfBirth">Date of birth</label>
-              <div className="input-shell input-shell--plain">
-                <input
-                  id="dateOfBirth"
-                  type="date"
-                  value={dateOfBirth}
-                  max={maxDateOfBirth}
-                  onChange={(e) => {
-                    setDateOfBirth(e.target.value);
-                    setGuardianConsentConfirmed(false);
-                  }}
-                  autoComplete="bday"
-                  disabled={loading}
-                  required
-                  aria-describedby="age-help"
-                />
-              </div>
-              <p className="age-help" id="age-help">
-                You must be at least 13 years old to join Fockis.
-                {calculatedAge !== null && calculatedAge >= 13 && calculatedAge < 18
-                  ? ` Your account will have teen safety restrictions because you are ${calculatedAge}.`
-                  : calculatedAge !== null && calculatedAge >= 18
-                    ? " You are registering for a standard adult account."
-                    : ""}
-              </p>
-              {calculatedAge !== null && calculatedAge < 13 && (
-                <p className="age-error" role="alert">
-                  Fockis registration is not available to users under 13.
-                </p>
-              )}
-            </div>
-
-            {isMinor && (
-              <section className="guardian-section" aria-labelledby="guardian-title">
-                <div className="guardian-section__heading">
-                  <span className="guardian-section__icon" aria-hidden="true">✓</span>
-                  <div>
-                    <h3 id="guardian-title">Parent or legal guardian</h3>
-                    <p>Teen accounts have limited access and require an adult representative.</p>
-                  </div>
-                </div>
-
-                <div className="field">
-                  <label htmlFor="guardianName">Parent/guardian full name</label>
-                  <div className="input-shell input-shell--plain">
-                    <input
-                      id="guardianName"
-                      type="text"
-                      value={guardianName}
-                      onChange={(e) => setGuardianName(e.target.value)}
-                      placeholder="Adult's full name"
-                      autoComplete="name"
-                      disabled={loading}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="field">
-                  <label htmlFor="guardianEmail">Parent/guardian email</label>
-                  <div className="input-shell input-shell--plain">
-                    <input
-                      id="guardianEmail"
-                      type="email"
-                      value={guardianEmail}
-                      onChange={(e) => setGuardianEmail(e.target.value)}
-                      placeholder="Adult's email address"
-                      autoComplete="email"
-                      disabled={loading}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <label className="guardian-consent">
-                  <input
-                    type="checkbox"
-                    checked={guardianConsentConfirmed}
-                    onChange={(e) => setGuardianConsentConfirmed(e.target.checked)}
-                    disabled={loading}
-                    required
-                  />
-                  <span>
-                    I confirm that my parent or legal guardian knows about this account
-                    and agrees to be my adult representative. I understand this does
-                    not replace Fockis's separate guardian verification.
-                  </span>
-                </label>
-                <p className="guardian-note">
-                  Teen accounts will have limited features. Guardian details must be
-                  verified before any guardian-dependent features are enabled.
-                </p>
-              </section>
-            )}
-
-            {/* ============================================================ */}
-
-            {/* COUNTRY */}
-
-            {/* ============================================================ */}
-
-
-
-            <div className="field">
-
-
-
-              <label htmlFor="countrySearch">
-
-                Country
-
-                <span
-
-                  aria-hidden="true"
-
-                  style={{
-
-                    marginLeft: "4px",
-
-                  }}
-
-                >
-
-                  \*
-
-                </span>
-
-              </label>
-
-
-
-              {/* ========================================================== */}
-
-              {/* COUNTRY SEARCH BAR */}
-
-              {/* ========================================================== */}
-
-
-
-              <div
-
-                className="input-shell"
-
-                style={{
-
-                  marginBottom: "8px",
-
+              <form
+                noValidate
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  continueFrom1();
                 }}
-
               >
+                <div className="field-row">
+                  <div className="field">
+                    <label htmlFor="firstName">
+                      {t("firstName")} <span className="fk-reg__req" aria-hidden="true">*</span>
+                    </label>
+                    <div className={`input-shell${err1("firstName") ? " has-error" : ""}`}>
+                      <span className="input-shell__icon" aria-hidden="true"><IconUser /></span>
+                      <input id="firstName" type="text" placeholder={t("firstNamePh")} value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" maxLength={50} required aria-invalid={Boolean(err1("firstName"))} aria-describedby={err1("firstName") ? "firstName-err" : undefined} />
+                    </div>
+                    {err1("firstName") ? <p className="fk-reg__err" id="firstName-err">{err1("firstName")}</p> : null}
+                  </div>
+                  <div className="field">
+                    <label htmlFor="lastName">
+                      {t("lastName")} <span className="fk-reg__req" aria-hidden="true">*</span>
+                    </label>
+                    <div className={`input-shell${err1("lastName") ? " has-error" : ""}`}>
+                      <span className="input-shell__icon" aria-hidden="true"><IconUser /></span>
+                      <input id="lastName" type="text" placeholder={t("lastNamePh")} value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" maxLength={50} required aria-invalid={Boolean(err1("lastName"))} aria-describedby={err1("lastName") ? "lastName-err" : undefined} />
+                    </div>
+                    {err1("lastName") ? <p className="fk-reg__err" id="lastName-err">{err1("lastName")}</p> : null}
+                  </div>
+                </div>
 
+                <div className="field">
+                  <label htmlFor="username">
+                    {t("username")} <span className="fk-reg__req" aria-hidden="true">*</span>
+                  </label>
+                  <div className={`input-shell${err1("username") ? " has-error" : ""}`}>
+                    <span className="input-shell__icon fk-reg__at" aria-hidden="true">@</span>
+                    <input id="username" type="text" placeholder={t("usernamePh")} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={30} required aria-invalid={Boolean(err1("username"))} aria-describedby="username-help" />
+                  </div>
+                  <p className={err1("username") ? "fk-reg__err" : "fk-reg__help"} id="username-help">{err1("username") || t("usernameHelp")}</p>
+                </div>
 
+                <div className="field">
+                  <label htmlFor="email">
+                    {t("email")} <span className="fk-reg__req" aria-hidden="true">*</span>
+                  </label>
+                  <div className={`input-shell${err1("email") ? " has-error" : ""}`}>
+                    <span className="input-shell__icon" aria-hidden="true"><IconMail /></span>
+                    <input id="email" type="email" inputMode="email" placeholder={t("emailPh")} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={254} required aria-invalid={Boolean(err1("email"))} aria-describedby={err1("email") ? "email-err" : undefined} />
+                  </div>
+                  {err1("email") ? <p className="fk-reg__err" id="email-err">{err1("email")}</p> : null}
+                </div>
 
-                <span
+                <div className="field">
+                  <label htmlFor="countryCode">
+                    {t("country")} <span className="fk-reg__req" aria-hidden="true">*</span>
+                  </label>
+                  <div className="input-shell fk-reg__country-search">
+                    <span className="input-shell__icon" aria-hidden="true"><IconSearch /></span>
+                    <input type="search" placeholder={t("countrySearch")} aria-label={t("countrySearch")} value={countrySearch} onChange={(e) => setCountrySearch(e.target.value)} autoComplete="off" />
+                  </div>
+                  <div className={`input-shell country-select-shell${err1("countryCode") ? " has-error" : ""}`}>
+                    <span className="input-shell__icon country-select-icon" aria-hidden="true"><IconGlobe /></span>
+                    <select className="country-select" id="countryCode" value={countryCode} onChange={(e) => { setCountryCode(e.target.value.toUpperCase()); setCountrySearch(""); }} required aria-invalid={Boolean(err1("countryCode"))}>
+                      <option value="">{countrySearch ? t("countryMatch") : t("countrySelect")}</option>
+                      {filteredCountries.map((country) => (
+                        <option key={country.code} value={country.code}>
+                          {country.flag} {country.name} ({country.callingCode})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {countrySearch ? <p className="fk-reg__help">{t("countriesFound", { n: filteredCountries.length })}</p> : null}
+                  {err1("countryCode") ? <p className="fk-reg__err">{err1("countryCode")}</p> : null}
+                  {selectedCountry ? <p className="fk-reg__note">{t("fockisIdNote", { example: `${selectedCountry.callingCode}-FK7H2K9A` })}</p> : null}
+                </div>
 
-                  className="input-shell__icon"
+                <div className="field">
+                  <label htmlFor="password">
+                    {t("password")} <span className="fk-reg__req" aria-hidden="true">*</span>
+                  </label>
+                  <div className={`input-shell${err1("password") ? " has-error" : ""}`}>
+                    <span className="input-shell__icon" aria-hidden="true"><IconLock /></span>
+                    <input id="password" type={showPassword ? "text" : "password"} placeholder={t("passwordPh")} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" maxLength={100} required aria-invalid={Boolean(err1("password"))} aria-describedby="password-rules password-strength" />
+                    <button type="button" className="toggle-visibility" aria-label={showPassword ? t("hidePassword") : t("showPassword")} aria-pressed={showPassword} onClick={() => setShowPassword((v) => !v)}>
+                      {showPassword ? <IconEyeOff /> : <IconEye />}
+                    </button>
+                  </div>
+                  {password ? (
+                    <div className={`fk-reg__strength is-${strength}`} id="password-strength" aria-live="polite">
+                      <span className="fk-reg__strength-bar" aria-hidden="true"><span /></span>
+                      <span>{t("strength", { level: strengthLabel })}</span>
+                    </div>
+                  ) : null}
+                  <ul className="fk-reg__rules" id="password-rules">
+                    <li className={err1("password") ? "is-error" : Object.values(checks).every(Boolean) ? "is-met" : ""}>{err1("password") || t("passwordRules")}</li>
+                  </ul>
+                </div>
 
-                  aria-hidden="true"
+                <div className="field">
+                  <label htmlFor="confirmPassword">
+                    {t("confirmPassword")} <span className="fk-reg__req" aria-hidden="true">*</span>
+                  </label>
+                  <div className={`input-shell${err1("confirmPassword") ? " has-error" : ""}`}>
+                    <span className="input-shell__icon" aria-hidden="true"><IconLock /></span>
+                    <input id="confirmPassword" type={showConfirmPassword ? "text" : "password"} placeholder={t("confirmPasswordPh")} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" maxLength={100} required aria-invalid={Boolean(err1("confirmPassword"))} aria-describedby={err1("confirmPassword") ? "confirm-err" : undefined} />
+                    <button type="button" className="toggle-visibility" aria-label={showConfirmPassword ? t("hidePassword") : t("showPassword")} aria-pressed={showConfirmPassword} onClick={() => setShowConfirmPassword((v) => !v)}>
+                      {showConfirmPassword ? <IconEyeOff /> : <IconEye />}
+                    </button>
+                  </div>
+                  {err1("confirmPassword") ? <p className="fk-reg__err" id="confirm-err">{err1("confirmPassword")}</p> : null}
+                </div>
 
-                >
+                <button type="submit" className="btn-primary fk-reg__next">
+                  <span className="btn-label">{t("continue")} ›</span>
+                </button>
+              </form>
+            </section>
+          ) : null}
 
-                  <IconSearch />
+          {step === 2 ? (
+            <section aria-labelledby="fk-reg-s2">
+              <div className="form-header">
+                <h2 id="fk-reg-s2">{t("step2Title")}</h2>
+                <p className="form-header__sub">{t("step2Sub")}</p>
+              </div>
+              <form
+                noValidate
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  continueFrom2();
+                }}
+              >
+                <div className="field">
+                  <label htmlFor="dateOfBirth">
+                    {t("dob")} <span className="fk-reg__req" aria-hidden="true">*</span>
+                  </label>
+                  <div className={`input-shell input-shell--plain${showErrors2 && dobError ? " has-error" : ""}`}>
+                    <input id="dateOfBirth" type="date" value={dateOfBirth} min={utcYearsAgo(120)} max={utcToday()} onChange={(e) => setDateOfBirth(e.target.value)} disabled={ageBlocked} required aria-invalid={Boolean(showErrors2 && dobError)} aria-describedby="dob-help dob-err" />
+                  </div>
+                  <p className="fk-reg__help" id="dob-help">{t("dobHelp")}</p>
+                  {showErrors2 && dobError && !ageBlocked ? <p className="fk-reg__err" id="dob-err" role="alert">{dobError}</p> : null}
+                </div>
 
-                </span>
+                <p className="fk-reg__info">
+                  <IconInfo /> {t("minAgeInfo", { min: rules.minimumAge })}
+                </p>
 
+                {ageBlocked ? (
+                  <div className="fk-reg__blocked" role="alert">
+                    <IconBan />
+                    <p>{t("underBlocked", { min: rules.minimumAge })}</p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="fk-reg__types" role="group" aria-label={t("accountType")}>
+                      <p className="fk-reg__types-title">
+                        {t("accountType")} <span>{ageGroup ? t("accountTypeAuto") : t("enterDobFirst")}</span>
+                      </p>
+                      {(
+                        [
+                          { group: "adult", icon: <IconUser />, title: t("adultTitle"), text: t("adultText") },
+                          { group: "teen", icon: <IconCap />, title: t("teenTitle"), text: t("teenText") },
+                          { group: "under_minimum", icon: <IconBan />, title: t("underTitle", { min: rules.minimumAge }), text: t("underText") },
+                        ] as const
+                      ).map((o) => {
+                        const on = ageGroup === o.group;
+                        return (
+                          <div key={o.group} className={`fk-reg__type fk-reg__type--${o.group}${on ? " is-on" : ""}`} aria-current={on ? "true" : undefined}>
+                            <span className="fk-reg__type-icon" aria-hidden="true">{o.icon}</span>
+                            <span className="fk-reg__type-text">
+                              <strong>{o.title}</strong>
+                              <span>{o.text}</span>
+                            </span>
+                            <span className="fk-reg__type-mark" aria-hidden="true">{on ? <IconCheck /> : null}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
 
+                    {isTeen ? (
+                      <div className="fk-reg__protections">
+                        <strong>{t("teenProtectionsTitle")}</strong>
+                        <ul>
+                          {TEEN_PROTECTIONS.map((p) => (
+                            <li key={p}>{t(`prot_${p}` as keyof AgeText)}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
 
-                <input
-
-                  id="countrySearch"
-
-                  type="search"
-
-                  placeholder="Search country..."
-
-                  value={countrySearch}
-
-                  onChange={(e) =>
-
-                    setCountrySearch(
-
-                      e.target.value,
-
-                    )
-
-                  }
-
-                  disabled={loading}
-
-                  autoComplete="off"
-
-                  aria-label="Search countries"
-
-                />
-
-
-
-                {countrySearch && (
-
-                  <button
-
-                    type="button"
-
-                    onClick={() =>
-
-                      setCountrySearch("")
-
-                    }
-
-                    disabled={loading}
-
-                    aria-label="Clear country search"
-
-                    style={{
-
-                      border: 0,
-
-                      background: "transparent",
-
-                      cursor: "pointer",
-
-                      padding: "4px 8px",
-
-                      fontSize: "18px",
-
-                    }}
-
-                  >
-
-                    ×
-
-                  </button>
-
+                    {ageGroup ? <p className="fk-reg__help">{t("selfDeclared")}</p> : null}
+                  </>
                 )}
 
-
-
-              </div>
-
-
-
-              {/* ========================================================== */}
-
-              {/* COUNTRY SELECT */}
-
-              {/* ========================================================== */}
-
-
-
-              <div className="input-shell country-select-shell">
-
-
-
-                <span
-
-                  className="input-shell__icon country-select-icon"
-
-                  aria-hidden="true"
-
-                >
-
-                  <IconGlobe />
-
-                </span>
-
-
-
-                <select
-
-                  className="country-select"
-
-                  id="countryCode"
-
-                  value={countryCode}
-
-                  onChange={(e) =>
-
-                    handleCountrySelect(
-
-                      e.target.value,
-
-                    )
-
-                  }
-
-                  disabled={loading}
-
-                  required
-
-                  aria-required="true"
-
-                >
-
-
-
-                  <option value="">
-
-                    {countrySearch
-
-                      ? "Select a matching country"
-
-                      : "Select your country"}
-
-                  </option>
-
-
-
-                  {filteredCountries.map(
-
-                    (country) => (
-
-                      <option
-
-                        key={country.code}
-
-                        value={country.code}
-
-                      >
-
-                        {country.flag}{" "}
-
-                        {country.name} (
-
-                        {country.callingCode})
-
-                      </option>
-
-                    ),
-
-                  )}
-
-
-
-                </select>
-
-
-
-              </div>
-
-
-
-              {/* ========================================================== */}
-
-              {/* SEARCH RESULT COUNT */}
-
-              {/* ========================================================== */}
-
-
-
-              {countrySearch && (
-
-                <div
-
-                  style={{
-
-                    marginTop: "6px",
-
-                    fontSize: "12px",
-
-                    opacity: 0.65,
-
-                  }}
-
-                >
-
-                  {filteredCountries.length}{" "}
-
-                  {filteredCountries.length === 1
-
-                    ? "country"
-
-                    : "countries"}{" "}
-
-                  found
-
+                <div className="fk-reg__nav">
+                  <button type="button" className="fk-reg__back" onClick={() => setStep(1)}>
+                    ‹ {t("back")}
+                  </button>
+                  <button type="submit" className="btn-primary fk-reg__next" disabled={ageBlocked}>
+                    <span className="btn-label">{t("continue")} ›</span>
+                  </button>
                 </div>
-
-              )}
-
-
-
-              {/* ========================================================== */}
-
-              {/* CALLING CODE PREVIEW */}
-
-              {/* ========================================================== */}
-
-
-
-              {selectedCountry && (
-
-                <div
-
-                  className="country-preview"
-
-                  style={{
-
-                    marginTop: "8px",
-
-                    fontSize: "13px",
-
-                    opacity: 0.8,
-
-                    display: "flex",
-
-                    alignItems: "center",
-
-                    gap: "8px",
-
-                    flexWrap: "wrap",
-
-                  }}
-
-                >
-
-
-
-                  <span>
-
-                    {selectedCountry.flag}{" "}
-
-                    {selectedCountry.name}
-
-                  </span>
-
-
-
-                  <span
-
-                    style={{
-
-                      fontWeight: 600,
-
-                    }}
-
-                  >
-
-                    Calling code:{" "}
-
-                    {selectedCountry.callingCode}
-
-                  </span>
-
-
-
-                </div>
-
-              )}
-
-
-
-            </div>
-
-
-
-            {/* ============================================================ */}
-
-            {/* PASSWORD */}
-
-            {/* ============================================================ */}
-
-
-
-            <div className="field">
-
-
-
-              <label htmlFor="password">
-
-                Password
-
-              </label>
-
-
-
-              <div className="input-shell">
-
-
-
-                <span
-
-                  className="input-shell__icon"
-
-                  aria-hidden="true"
-
-                >
-
-                  <IconLock />
-
-                </span>
-
-
-
-                <input
-
-                  id="password"
-
-                  type={
-
-                    showPassword
-
-                      ? "text"
-
-                      : "password"
-
-                  }
-
-                  placeholder="Password"
-
-                  value={password}
-
-                  onChange={(e) =>
-
-                    setPassword(
-
-                      e.target.value,
-
-                    )
-
-                  }
-
-                  autoComplete="new-password"
-
-                  disabled={loading}
-
-                  required
-
-                  minLength={12}
-
-                />
-
-
-
-                <button
-
-                  type="button"
-
-                  className="toggle-visibility"
-
-                  aria-label={
-
-                    showPassword
-
-                      ? "Hide password"
-
-                      : "Show password"
-
-                  }
-
-                  onClick={() =>
-
-                    setShowPassword(
-
-                      (value) => !value,
-
-                    )
-
-                  }
-
-                  disabled={loading}
-
-                >
-
-                  {showPassword ? (
-
-                    <IconEyeOff />
-
-                  ) : (
-
-                    <IconEye />
-
-                  )}
-
-                </button>
-
-
-
-              </div>
-
-
-
-              <div
-
-                style={{
-
-                  marginTop: "6px",
-
-                  fontSize: "12px",
-
-                  opacity: 0.65,
-
-                }}
-
-              >
-
-                At least 12 characters with
-
-                uppercase, lowercase, number,
-
-                and special character.
-
-              </div>
-
-
-
-            </div>
-
-
-
-            {/* ============================================================ */}
-
-            {/* CONFIRM PASSWORD */}
-
-            {/* ============================================================ */}
-
-
-
-            <div className="field">
-
-
-
-              <label htmlFor="confirmPassword">
-
-                Confirm password
-
-              </label>
-
-
-
-              <div className="input-shell">
-
-
-
-                <span
-
-                  className="input-shell__icon"
-
-                  aria-hidden="true"
-
-                >
-
-                  <IconLock />
-
-                </span>
-
-
-
-                <input
-
-                  id="confirmPassword"
-
-                  type={
-
-                    showConfirmPassword
-
-                      ? "text"
-
-                      : "password"
-
-                  }
-
-                  placeholder="Confirm password"
-
-                  value={confirmPassword}
-
-                  onChange={(e) =>
-
-                    setConfirmPassword(
-
-                      e.target.value,
-
-                    )
-
-                  }
-
-                  autoComplete="new-password"
-
-                  disabled={loading}
-
-                  required
-
-                  minLength={12}
-
-                />
-
-
-
-                <button
-
-                  type="button"
-
-                  className="toggle-visibility"
-
-                  aria-label={
-
-                    showConfirmPassword
-
-                      ? "Hide password"
-
-                      : "Show password"
-
-                  }
-
-                  onClick={() =>
-
-                    setShowConfirmPassword(
-
-                      (value) => !value,
-
-                    )
-
-                  }
-
-                  disabled={loading}
-
-                >
-
-                  {showConfirmPassword ? (
-
-                    <IconEyeOff />
-
-                  ) : (
-
-                    <IconEye />
-
-                  )}
-
-                </button>
-
-
-
-              </div>
-
-
-
-            </div>
-
-
-
-            {/* ============================================================ */}
-
-            {/* FOCKIS ID INFORMATION */}
-
-            {/* ============================================================ */}
-
-
-
-            {selectedCountry && (
-
-              <div
-
-                className="fockis-id-registration-note"
-
-                style={{
-
-                  marginBottom: "16px",
-
-                  padding: "12px 14px",
-
-                  borderRadius: "10px",
-
-                  background:
-
-                    "rgba(255, 153, 0, 0.08)",
-
-                  border:
-
-                    "1px solid rgba(255, 153, 0, 0.2)",
-
-                  fontSize: "13px",
-
-                  lineHeight: 1.5,
-
-                }}
-
-              >
-
-
-
-                <strong>
-
-                  Your Fockis identity
-
-                </strong>
-
-
-
-                <div>
-
-                  Your country will be connected
-
-                  to your Fockis ID.
-
-                </div>
-
-
-
-                <div>
-
-                  Example:{" "}
-
-                  <strong>
-
-                    {selectedCountry.callingCode}
-
-                    -FK7H2K9A
-
-                  </strong>
-
-                </div>
-
-
-
-                <div
-
-                  style={{
-
-                    marginTop: "4px",
-
-                    opacity: 0.75,
-
-                  }}
-
-                >
-
-                  You do not need a phone number
-
-                  to create your Fockis ID.
-
-                </div>
-
-
-
-              </div>
-
-            )}
-
-
-
-            {/* ============================================================ */}
-
-            {/* REQUIRED LEGAL POLICY ACCEPTANCE */}
-            <section
-              className="fockis-policy-consent"
-              aria-labelledby="fockis-policy-heading"
-              style={{
-                margin: "18px 0",
-                padding: "16px",
-                border: "1px solid rgba(59, 130, 246, 0.35)",
-                borderRadius: "12px",
-                background: "rgba(59, 130, 246, 0.06)",
-                lineHeight: 1.6,
-                fontSize: "13px",
-              }}
-            >
-              <div
-                id="fockis-policy-heading"
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  marginBottom: "8px",
-                  fontWeight: 700,
-                  color: "#2563eb",
-                }}
-              >
-                <span aria-hidden="true" style={{ fontSize: "16px" }}>ⓘ</span>
-                <span>Required: Read the policies before accepting</span>
-              </div>
-
-              <p style={{ margin: "0 0 12px", opacity: 0.9 }}>
-                Please open and review each policy below. When you have finished,
-                check the box to confirm that you have read and agree to them.
-              </p>
-
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: "8px",
-                  marginBottom: "14px",
-                }}
-              >
-                {[
-                  { label: "Read Terms of Service", to: "/terms" },
-                  { label: "Read Privacy Policy", to: "/privacy" },
-                  { label: "Read Community Guidelines", to: "/community-guidelines" },
-                  { label: "Read Child Safety Policy", to: "/child-safety" },
-                  { label: "Read Payments Policy", to: "/payments" },
-                  { label: "Read Shop and Advertising Policy", to: "/shop-advertising" },
-                  { label: "Read Copyright Policy", to: "/copyright" },
-                ].map((policy) => (
-                  <Link
-                    key={policy.to}
-                    to={policy.to}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "5px",
-                      padding: "6px 9px",
-                      border: "1px solid rgba(37, 99, 235, 0.3)",
-                      borderRadius: "8px",
-                      background: "rgba(255, 255, 255, 0.7)",
-                      color: "#2563eb",
-                      fontWeight: 600,
-                      textDecoration: "none",
-                    }}
-                  >
-                    <span aria-hidden="true">↗</span>
-                    {policy.label}
-                  </Link>
-                ))}
-              </div>
-
-              <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
-                <input
-                  id="acceptFockisPolicies"
-                  type="checkbox"
-                  checked={acceptedPolicies}
-                  onChange={(event) => setAcceptedPolicies(event.target.checked)}
-                  disabled={loading}
-                  required
-                  aria-required="true"
-                  style={{ marginTop: "4px", flexShrink: 0 }}
-                />
-                <label htmlFor="acceptFockisPolicies" style={{ cursor: "pointer" }}>
-                  I confirm that I have read and agree to the Fockis Terms of Service,
-                  Privacy Policy, Community Guidelines, Child Safety Policy, Payments
-                  Policy, Shop and Advertising Policy, and Copyright Policy. I understand
-                  that I must follow these policies when using Fockis.
-                </label>
-              </div>
+              </form>
             </section>
+          ) : null}
 
-          {/* SUBMIT */}
+          {step === 3 ? (
+            <section aria-labelledby="fk-reg-s3">
+              <div className="form-header">
+                <h2 id="fk-reg-s3">{t("step3Title")}</h2>
+                <p className="form-header__sub">{t("step3Sub")}</p>
+              </div>
+              <form onSubmit={submit} noValidate>
+                <div className="fk-reg__policy-card">
+                  <span className="fk-reg__policy-icon" aria-hidden="true"><IconShield /></span>
+                  <div>
+                    <strong>{t("policiesCardTitle")}</strong>
+                    {policiesLoading ? (
+                      <p role="status">{t("loading")}</p>
+                    ) : policiesError ? (
+                      <p className="fk-reg__err" role="alert">
+                        {policiesError}{" "}
+                        <button type="button" className="fk-reg__link" onClick={() => void loadPolicies()}>{t("retry")}</button>
+                      </p>
+                    ) : (
+                      <p>{t("policiesCardText", { list: policyList })}</p>
+                    )}
+                    <button type="button" className="fk-reg__review" onClick={() => setReviewOpen(true)} disabled={policiesLoading}>
+                      {t("reviewLink")} <IconExternal />
+                    </button>
+                    <p className={`fk-reg__status${acceptedVersions ? " is-ok" : ""}`} aria-live="polite">
+                      {acceptedVersions ? <IconCheck /> : null}
+                      {acceptedVersions ? t("accepted", { n: acceptedVersions.length }) : t("notReviewed")}
+                    </p>
+                  </div>
+                </div>
 
-            {/* ============================================================ */}
+                <label className={`fk-reg__check${!acceptedVersions ? " is-locked" : ""}`}>
+                  <input
+                    type="checkbox"
+                    checked={agree && acceptedVersions !== null}
+                    onChange={(e) => {
+                      if (!acceptedVersions) {
+                        setReviewOpen(true);
+                        return;
+                      }
+                      setAgree(e.target.checked);
+                    }}
+                    aria-describedby="agree-help"
+                    required
+                  />
+                  <span>
+                    {t("agreeLabel")} <span className="fk-reg__req" aria-hidden="true">*</span>
+                    {!acceptedVersions ? <small id="agree-help">{t("agreeNeedsReview")}</small> : null}
+                  </span>
+                </label>
 
+                <hr className="fk-reg__sep" />
 
+                <label className={`fk-reg__check fk-reg__check--optional${isTeen ? " is-locked" : ""}`}>
+                  <input type="checkbox" checked={marketing && !isTeen} onChange={(e) => setMarketing(e.target.checked)} disabled={isTeen} aria-describedby="marketing-help" />
+                  <span>
+                    {t("marketingLabel")}
+                    <small id="marketing-help">{isTeen ? t("marketingTeen") : t("marketingHelp")}</small>
+                  </span>
+                </label>
 
-            <button
+                {formError ? (
+                  <p className="fk-reg__form-error" role="alert">{formError}</p>
+                ) : null}
 
-              type="submit"
-
-              className={`btn-primary${
-
-                loading
-
-                  ? " is-loading"
-
-                  : ""
-
-              }`}
-
-              disabled={
-                loading ||
-                !acceptedPolicies ||
-                calculatedAge === null ||
-                calculatedAge < 13 ||
-                (isMinor && (!guardianName.trim() || !guardianEmail.trim() || !guardianConsentConfirmed))
-              }
-
-            >
-
-
-
-              <span className="spinner" />
-
-
-
-              <span className="btn-label">
-
-                Create Account
-
-              </span>
-
-
-
-              <span className="loading-label">
-
-                Creating Account...
-
-              </span>
-
-
-
-            </button>
-
-
-
-          </form>
-
-
-
-          {/* ================================================================ */}
-
-          {/* LOGIN */}
-
-          {/* ================================================================ */}
-
-
+                <div className="fk-reg__nav">
+                  <button type="button" className="fk-reg__back" onClick={() => setStep(2)} disabled={loading}>
+                    ‹ {t("back")}
+                  </button>
+                  <button type="submit" className={`btn-primary fk-reg__next${loading ? " is-loading" : ""}`} disabled={!canCreate}>
+                    <span className="spinner" />
+                    <span className="btn-label">{t("createAccount")}</span>
+                    <span className="loading-label">{t("creating")}</span>
+                  </button>
+                </div>
+              </form>
+            </section>
+          ) : null}
 
           <p className="login-link">
-
-
-
-            Already have an account?{" "}
-
-
-
-            <Link to={withReturnTo("/login")}>
-
-              Login
-
-            </Link>
-
-
-
+            {t("haveAccount")} <Link to={withReturnTo("/login")}>{t("logIn")}</Link>
           </p>
 
-
-
+          <ul className="fk-reg__tiles">
+            <li>
+              <IconShield />
+              <div>
+                <strong>{t("tileAgeTitle")}</strong>
+                <span>{t("tileAgeText", { min: rules.minimumAge })}</span>
+              </div>
+            </li>
+            <li>
+              <IconLock />
+              <div>
+                <strong>{t("tileSafetyTitle")}</strong>
+                <span>{t("tileSafetyText")}</span>
+              </div>
+            </li>
+            <li>
+              <IconDoc />
+              <div>
+                <strong>{t("tilePoliciesTitle")}</strong>
+                <span>{t("tilePoliciesText")}</span>
+              </div>
+            </li>
+          </ul>
         </div>
-
-
-
       </div>
 
-
-
+      <PolicyReviewModal
+        open={reviewOpen}
+        language={language}
+        policies={policies}
+        loading={policiesLoading}
+        error={policiesError}
+        onRetry={() => void loadPolicies()}
+        onCancel={() => setReviewOpen(false)}
+        onAccept={acceptPolicies}
+      />
     </div>
-
   );
-
 }
 
-
-
+// ============================================================================
+// ICONS
 // ============================================================================
 
-// INLINE ICONS
+function IconCheck() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
+
+function IconInfo() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4M12 8h.01" />
+    </svg>
+  );
+}
+
+function IconBan() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <path d="m4.9 4.9 14.2 14.2" />
+    </svg>
+  );
+}
+
+function IconShield() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+      <path d="m9 12 2 2 4-4" />
+    </svg>
+  );
+}
+
+function IconDoc() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="3" width="16" height="18" rx="2" />
+      <path d="M8 8h8M8 12h8M8 16h5" />
+    </svg>
+  );
+}
+
+function IconExternal() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7 17 17 7M8 7h9v9" />
+    </svg>
+  );
+}
+
 
 // ============================================================================
 

@@ -1,4 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+
+import { TEEN_BLOCKED_AUDIENCES, TEEN_BLOCKED_CONSENTS, ageGroupOf } from "../../age-assurance/age.rules";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types } from "mongoose";
 
@@ -50,6 +52,13 @@ export class UserCenterService {
     return u;
   }
 
+  /** Teen accounts (13–17 from the date of birth on record) get mandatory limits. */
+  private async isTeen(userId: string) {
+    if (!Types.ObjectId.isValid(userId) || !this.common.users) return false;
+    const u: any = await this.common.users.findById(userId).select("birthDate countryCode").lean().exec();
+    return ageGroupOf(u) === "teen";
+  }
+
   /* ---------------- overview ---------------- */
 
   async overview(userId: string) {
@@ -91,8 +100,11 @@ export class UserCenterService {
   /* ---------------- privacy ---------------- */
 
   async getPrivacy(userId: string) {
-    const [u, doc] = await Promise.all([this.user(userId, "isPrivate"), this.privacy.findOne({ userId }).lean().exec()]);
+    const [u, doc] = await Promise.all([this.user(userId, "isPrivate birthDate countryCode"), this.privacy.findOne({ userId }).lean().exec()]);
+    const teen = ageGroupOf(u) === "teen";
     return {
+      teenAccount: teen,
+      restrictedAudiences: teen ? [...TEEN_BLOCKED_AUDIENCES] : [],
       configured: Boolean(doc),
       profileVisibility: u.isPrivate ? "private" : "public",
       messaging: doc?.messaging ?? "everyone",
@@ -104,6 +116,9 @@ export class UserCenterService {
   }
 
   async updatePrivacy(userId: string, dto: UpdatePrivacyDto) {
+    if ((TEEN_BLOCKED_AUDIENCES as readonly string[]).some((a) => dto.messaging === a || dto.comments === a) && (await this.isTeen(userId))) {
+      throw new ForbiddenException("Teen accounts can't receive messages or comments from everyone.");
+    }
     const changed: string[] = [];
     if (dto.profileVisibility) {
       await this.common.users.updateOne({ _id: new Types.ObjectId(userId) }, { $set: { isPrivate: dto.profileVisibility === "private" } }).exec();
@@ -158,20 +173,25 @@ export class UserCenterService {
   /* ---------------- consent ---------------- */
 
   async getConsent(userId: string) {
-    const doc = await this.consents.findOne({ userId }).lean().exec();
+    const [doc, teen] = await Promise.all([this.consents.findOne({ userId }).lean().exec(), this.isTeen(userId)]);
     const choices: Record<string, boolean> = {};
-    for (const key of OPTIONAL_CONSENTS) choices[key] = Boolean(doc?.choices?.[key]);
+    for (const key of OPTIONAL_CONSENTS) choices[key] = Boolean(doc?.choices?.[key]) && !(teen && (TEEN_BLOCKED_CONSENTS as readonly string[]).includes(key));
     const history = await this.consentEvents.find({ userId }).sort({ at: -1 }).limit(20).lean().exec();
     return {
       consentVersion: CONSENT_VERSION,
       recordedVersion: doc?.consentVersion ?? null,
       updatedAt: doc?.updatedAt ?? null,
       choices,
+      /** Consents a teen account can't turn on. */
+      restricted: teen ? [...TEEN_BLOCKED_CONSENTS] : [],
       history: history.map((h) => ({ changes: h.changes, consentVersion: h.consentVersion, at: h.at })),
     };
   }
 
   async updateConsent(userId: string, dto: UpdateConsentDto) {
+    if (dto.value === true && (TEEN_BLOCKED_CONSENTS as readonly string[]).includes(dto.key) && (await this.isTeen(userId))) {
+      throw new ForbiddenException("This option isn't available for teen accounts.");
+    }
     await this.consents.findOneAndUpdate({ userId }, { $set: { [`choices.${dto.key}`]: dto.value, consentVersion: CONSENT_VERSION }, $setOnInsert: { userId } }, { upsert: true }).exec();
     await this.consentEvents.create({ userId, changes: { [dto.key]: dto.value }, consentVersion: CONSENT_VERSION, at: new Date() });
     await this.activity.add(userId, "consent_changed", "Consent preferences changed", `${LABELS[dto.key] ?? dto.key}: ${dto.value ? "on" : "off"}`);
