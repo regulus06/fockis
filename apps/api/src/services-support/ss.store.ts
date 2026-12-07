@@ -19,7 +19,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { RolePermissions } from "../admin/rbac/role-permissions";
 import { ESCALATION_MINUTES, FINAL_STATUSES, NOTIFICATION_TYPE, REFERENCE_PREFIX, SS, STATUS_LABEL, type CaseKind } from "./ss.constants";
 import { DEFAULT_FAQS, DEFAULT_SERVICES, cleanPage, defaultPage } from "./ss.page";
-import { ADMIN_ASSISTANCE_NOTE, INITIAL_CATALOG, slugify } from "./ss.catalog";
+import { ADMIN_ASSISTANCE_NOTE, CATALOG_V2, INITIAL_CATALOG, slugify } from "./ss.catalog";
 import { SS_MODELS, type Lean } from "./ss.schemas";
 import { publicAppUrl } from "../config/public-url";
 
@@ -113,6 +113,7 @@ export class SsStore implements OnModuleInit, OnModuleDestroy {
       }
     }
     await this.seedCatalog().catch((e) => this.logger.warn(`Catalog seeding skipped: ${String(e)}`));
+    await this.seedCatalogV2().catch((e) => this.logger.warn(`Catalog v2 seeding skipped: ${String(e)}`));
     const exists = await this.page.exists({ _id: "main" });
     if (!exists) {
       const cfg = defaultPage();
@@ -162,11 +163,42 @@ export class SsStore implements OnModuleInit, OnModuleDestroy {
     await this.counters.create({ _id: "seed:catalog-v1", seq: 0 });
   }
 
+  /** Second pass: new category and services as drafts. Never overwrites anything. */
+  async seedCatalogV2() {
+    const Cat = this.categories;
+    if (!Cat) return;
+    if (await this.counters.exists({ _id: "seed:catalog-v2" })) return;
+    const count = Number(await Cat.countDocuments({}));
+    for (const [i, c] of CATALOG_V2.entries()) {
+      let cat = (await Cat.findOne({ slug: c.slug }).lean().exec()) as Lean | null;
+      if (!cat) cat = (await Cat.create({ slug: c.slug, name: c.name, description: c.description, icon: c.icon, order: count + i, active: true })).toObject();
+      for (const [j, name] of c.services.entries()) {
+        const slug = slugify(name);
+        if (await this.services.exists({ slug })) continue;
+        await this.services.create({
+          slug,
+          name,
+          icon: c.icon,
+          summary: "",
+          status: "draft",
+          available: true,
+          categoryId: cat!._id,
+          order: 2000 + i * 50 + j,
+          pricing: { mode: "quote", amount: null, currency: "USD", note: "" },
+          actions: ["request"],
+          agreement: c.slug === "administrative-assistance" ? ADMIN_ASSISTANCE_NOTE : "",
+        });
+      }
+    }
+    await this.counters.create({ _id: "seed:catalog-v2", seq: 0 });
+  }
+
   async tick(now = new Date()) {
     await this.retryEmails(now);
     await this.overdueFollowUps(now);
     await this.escalate(now);
     await this.expireGrants(now);
+    await this.expireRemoteAccess(now);
   }
 
   /* ----------------------------------------------------------- references */
@@ -330,6 +362,17 @@ export class SsStore implements OnModuleInit, OnModuleDestroy {
     for (const g of due) {
       const r = await G.updateOne({ _id: g._id, status: "active" }, { $set: { status: "expired" } }).exec();
       if (r.modifiedCount) await this.notify([g.specialistId], { title: `Access ended: ${g.reference}`, message: "Your temporary problem-specific access has expired.", link: `/admin/services-support/cases/${String(g.caseId)}`, entityId: String(g.caseId) });
+    }
+  }
+
+  /** Remote Assist requests past their expiry can never be approved or used. */
+  async expireRemoteAccess(now = new Date()) {
+    const M = this.model(SS_MODELS.remoteAccess);
+    if (!M) return;
+    const due = (await M.find({ status: { $in: ["pending", "info_requested", "approved"] }, expiresAt: { $lte: now } }).select("_id technicianId reference caseId").limit(200).lean().exec()) as Lean[];
+    for (const r of due) {
+      const res = await M.updateOne({ _id: r._id, status: { $in: ["pending", "info_requested", "approved"] } }, { $set: { status: "expired" }, $push: { history: { at: now, by: "system", action: "expired" } } }).exec();
+      if (res.modifiedCount) await this.notify([r.technicianId], { title: `Remote access expired: ${r.reference}`, message: "The authorization window ended.", link: `/admin/services-support/cases/${String(r.caseId)}`, entityId: String(r.caseId) });
     }
   }
 

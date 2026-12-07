@@ -25,6 +25,7 @@ import { SsAdminService } from "./ss-admin.service";
 import { SsBookingService } from "./ss-booking.service";
 import { SsDeskService, type ReqInfo } from "./ss-desk.service";
 import { SsPublicService } from "./ss-public.service";
+import { SsRemoteService } from "./ss-remote.service";
 
 type Body_ = Record<string, any>;
 const files = () => FilesInterceptor("files", 8, { storage: memoryStorage(), limits: { fileSize: ATTACHMENT_MAX_BYTES, files: 8 } });
@@ -683,5 +684,57 @@ export class SsBookingAdminController {
   @Post("cases/:id/appointment")
   book(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
     return this.booking.bookForCase(actorOf(req), id, b);
+  }
+}
+
+/**
+ * Fockis Remote Assist — customer side (Help & Support). Own records only:
+ * the user ID always comes from the sign-in token.
+ */
+@Controller("services-support/remote")
+export class SsRemoteController {
+  constructor(private readonly remote: SsRemoteService) {}
+
+  /** Card data: eligibility, counts, platforms and released downloads (none yet). */
+  @Public()
+  @UseGuards(OptionalJwtAuthGuard)
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Get("info")
+  info(@Req() req: Request) {
+    const a = actorOf(req);
+    return this.remote.info(a ? actorId(a) : null);
+  }
+
+  @Get("devices")
+  devices(@Req() req: Request) {
+    return this.remote.devices(actorId(actorOf(req)));
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60 * 60_000 } })
+  @Post("devices")
+  register(@Req() req: Request, @Body() b: Body_) {
+    return this.remote.registerDevice(actorId(actorOf(req)), b);
+  }
+
+  @Patch("devices/:id")
+  rename(@Req() req: Request, @Param("id") id: string, @Body() b: Body_) {
+    return this.remote.renameDevice(actorId(actorOf(req)), id, b);
+  }
+
+  @Delete("devices/:id")
+  remove(@Req() req: Request, @Param("id") id: string) {
+    return this.remote.removeDevice(actorId(actorOf(req)), id);
+  }
+
+  @Get("access-requests")
+  access(@Req() req: Request) {
+    return this.remote.accessRequests(actorId(actorOf(req)));
+  }
+
+  /** action: approve | decline | request_info | report | revoke */
+  @Throttle({ default: { limit: 20, ttl: 10 * 60_000 } })
+  @Post("access-requests/:id/:action")
+  decide(@Req() req: Request, @Param("id") id: string, @Param("action") action: string, @Body() b: Body_) {
+    return this.remote.decide(actorId(actorOf(req)), id, action, b);
   }
 }

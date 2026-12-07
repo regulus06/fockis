@@ -17,10 +17,12 @@ import {
   Grid3x3,
   Headset,
   LifeBuoy,
+  Lock,
   Mail,
   MapPin,
   Megaphone,
   MessagesSquare,
+  Monitor,
   Palette,
   Phone,
   QrCode,
@@ -31,6 +33,7 @@ import {
   Sparkles,
   Store,
   Users,
+  Wifi,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -64,6 +67,9 @@ export const SS_ICONS: Record<string, LucideIcon> = {
   "life-buoy": LifeBuoy,
   wrench: Wrench,
   rocket: Rocket,
+  lock: Lock,
+  monitor: Monitor,
+  wifi: Wifi,
 };
 
 export function SsIcon({ name, size = 22, className, strokeWidth = 2 }: { name: string; size?: number; className?: string; strokeWidth?: number }) {

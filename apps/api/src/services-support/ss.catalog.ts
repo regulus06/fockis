@@ -199,6 +199,24 @@ export const INITIAL_CATALOG: { slug: string; name: string; icon: string; descri
   { slug: "consultation", name: "Professional Consultation", icon: "messages", description: "Schedule a consultation to discuss your needs.", services: ["Technology consultation", "Cybersecurity consultation", "Business technology consultation", "Organization technology consultation", "Website consultation", "Custom project consultation"] },
 ];
 
+/**
+ * Second catalog pass (IT Support & Remote Assist spec): the Account Security
+ * category and services the first pass didn't have. Added as unpublished
+ * drafts without prices; anything with the same address is left alone.
+ */
+export const CATALOG_V2: { slug: string; name: string; icon: string; description: string; services: string[] }[] = [
+  { slug: "it-computer-support", name: "IT & Computer Support", icon: "settings", description: "", services: ["Operating system configuration", "Computer performance assistance", "Printer and peripheral configuration", "Device setup"] },
+  { slug: "cybersecurity", name: "Cybersecurity Services", icon: "shield", description: "", services: ["Security assessments", "Vulnerability assessments", "Security configuration reviews", "Incident response assistance"] },
+  { slug: "remote-assistance", name: "Remote Assistance", icon: "headset", description: "", services: ["Screen sharing", "Authorized remote desktop assistance", "Remote troubleshooting", "Application configuration", "Guided technical support"] },
+  { slug: "network-wifi", name: "Network & Wi-Fi Services", icon: "globe", description: "", services: ["Network installation", "Wi-Fi troubleshooting", "Network segmentation", "Connectivity assessments"] },
+  { slug: "website-digital", name: "Website & Digital Services", icon: "rocket", description: "", services: ["Website configuration", "Website security assessments", "SSL certificate assistance"] },
+  { slug: "account-security", name: "Account Security", icon: "lock", description: "Account protection and recovery.", services: ["Account recovery assistance", "Password security", "Multi-factor authentication configuration", "Suspicious login review", "Account protection recommendations"] },
+  { slug: "business-organization", name: "Business & Organization Services", icon: "building", description: "", services: ["Business technology setup", "Church technology solutions", "Digital transformation", "IT infrastructure assistance"] },
+  { slug: "training-education", name: "Training & Education", icon: "graduation", description: "", services: ["Computer training", "Technology workshops", "Employee security training"] },
+  { slug: "administrative-assistance", name: "Administrative Assistance", icon: "clipboard", description: "", services: ["Form completion", "Document assistance", "Digital service navigation"] },
+  { slug: "consultation", name: "Professional Consultation", icon: "messages", description: "", services: ["Business IT planning", "Organization technology assessments"] },
+];
+
 /** Administrative assistance is general help, never licensed advice. */
 export const ADMIN_ASSISTANCE_NOTE = "General administrative help only. This is not legal, immigration, medical or financial advice.";
 

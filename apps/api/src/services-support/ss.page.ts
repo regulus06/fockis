@@ -10,7 +10,7 @@ export type Config = Record<string, any>;
 /** Icons the editor may choose (rendered by the web app). */
 export const ICONS = [
   "briefcase", "headset", "folder-search", "book-open", "messages", "calendar", "building", "globe", "store", "church", "graduation", "cart", "qr",
-  "palette", "settings", "megaphone", "grid", "shield", "clipboard", "phone", "check-circle", "sparkles", "mail", "map-pin", "users", "life-buoy", "wrench", "rocket",
+  "palette", "settings", "megaphone", "grid", "shield", "clipboard", "phone", "check-circle", "sparkles", "mail", "map-pin", "users", "life-buoy", "wrench", "rocket", "lock", "monitor", "wifi",
 ] as const;
 export const SECTION_TYPES = ["hero", "primary_cards", "secondary_cards", "org_banner", "services_faq", "how_it_works", "cta", "text"] as const;
 export const SOCIAL = ["facebook", "youtube", "x", "instagram", "linkedin", "tiktok", "whatsapp"] as const;

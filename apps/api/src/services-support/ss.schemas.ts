@@ -126,6 +126,8 @@ export const SsCaseSchema = new Schema(
     serviceNames: { type: [String], default: [] },
     /** What the customer saw when asking (name, category, price) — kept even if the catalog changes. */
     serviceSnapshot: { type: Schema.Types.Mixed, default: null },
+    /** Remote assistance request details (never grants access by itself). */
+    remoteAssist: { type: Schema.Types.Mixed, default: null },
     title: { type: String, default: "" },
     description: { type: String, default: "" },
     objectives: { type: String, default: "" },
@@ -547,6 +549,57 @@ SsBookingSchema.index({ holdHash: 1 }, { unique: true, partialFilterExpression: 
 /** Atomic counters per slot ("2026-12-10T10:00") and per day ("day:2026-12-10"). */
 export const SsSlotCounterSchema = new Schema({ _id: { type: String }, count: { type: Number, default: 0 } }, { collection: "fockis_service_slot_counters", _id: false });
 
+/**
+ * Fockis Remote Assist — a customer's registered device. Registration only
+ * records what the customer typed; it never authorizes access. No hardware
+ * identifiers are collected.
+ */
+export const SsRemoteDeviceSchema = new Schema(
+  {
+    userId: { type: OID, required: true, index: true },
+    name: { type: String, required: true },
+    type: { type: String, required: true },
+    os: { type: String, required: true },
+    osVersion: { type: String, default: "" },
+    /** Set by the Remote Assist app once it exists; empty means not installed. */
+    appVersion: { type: String, default: "" },
+    lastConnectedAt: { type: Date, default: null },
+    removedAt: { type: Date, default: null },
+  },
+  { timestamps: true, collection: "fockis_remote_devices" },
+);
+SsRemoteDeviceSchema.index({ userId: 1, removedAt: 1, createdAt: -1 });
+
+/**
+ * A technician's request for remote access to one device for one support
+ * request. Approval is specific to this request, its permissions and its
+ * time window. Records are never deleted.
+ */
+export const SsRemoteAccessSchema = new Schema(
+  {
+    reference: { type: String, required: true, unique: true },
+    customerId: { type: OID, required: true, index: true },
+    caseId: { type: OID, required: true, index: true },
+    caseReference: { type: String, default: "" },
+    deviceId: { type: OID, required: true },
+    technicianId: { type: OID, required: true, index: true },
+    requestedById: { type: OID, required: true },
+    serviceCategory: { type: String, default: "" },
+    reason: { type: String, required: true },
+    permissions: { type: [String], default: [] },
+    approvedPermissions: { type: [String], default: [] },
+    durationMinutes: { type: Number, required: true },
+    agreementVersion: { type: String, default: "" },
+    status: { type: String, enum: ["pending", "approved", "declined", "expired", "revoked", "info_requested", "reported", "active", "completed"], required: true, index: true },
+    expiresAt: { type: Date, required: true, index: true },
+    decidedAt: { type: Date, default: null },
+    customerMessage: { type: String, default: "" },
+    history: { type: [Schema.Types.Mixed], default: [] },
+  },
+  { timestamps: true, collection: "fockis_remote_access_requests" },
+);
+SsRemoteAccessSchema.index({ customerId: 1, createdAt: -1 });
+
 export const SS_MODELS = {
   case: "FockisServiceCase",
   customer: "FockisServiceCustomer",
@@ -562,6 +615,8 @@ export const SS_MODELS = {
   availabilityDay: "FockisServiceAvailabilityDay",
   booking: "FockisServiceBooking",
   slotCounter: "FockisServiceSlotCounter",
+  remoteDevice: "FockisRemoteDevice",
+  remoteAccess: "FockisRemoteAccessRequest",
 } as const;
 
 export const SS_SCHEMAS = [
@@ -579,6 +634,8 @@ export const SS_SCHEMAS = [
   { name: SS_MODELS.availabilityDay, schema: SsAvailabilityDaySchema },
   { name: SS_MODELS.booking, schema: SsBookingSchema },
   { name: SS_MODELS.slotCounter, schema: SsSlotCounterSchema },
+  { name: SS_MODELS.remoteDevice, schema: SsRemoteDeviceSchema },
+  { name: SS_MODELS.remoteAccess, schema: SsRemoteAccessSchema },
 ];
 
 export const oid = (v: unknown): Types.ObjectId | null => (Types.ObjectId.isValid(String(v ?? "")) && String(v).length === 24 ? new Types.ObjectId(String(v)) : null);

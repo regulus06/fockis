@@ -10,8 +10,10 @@ import {
   ClipboardList,
   Flame,
   Layers,
+  KeyRound,
   Loader2,
   MessageCircleMore,
+  Monitor,
   Search,
   ShieldCheck,
   Ticket,
@@ -27,6 +29,11 @@ import { useHelpUser } from "../hooks/useHelpUser";
 import { supportApi } from "../services/supportApi";
 import { ssApi, type HubData, type SearchResult } from "../../services-support/ssApi";
 import { SsIcon } from "../../services-support/ssIcons";
+import { useFockisTranslation } from "../../../i18n/useFockisTranslation";
+import RemoteAssistCard from "../remote/RemoteAssistCard";
+import { remoteApi } from "../remote/remoteApi";
+import { remoteText, type RT } from "../remote/remoteI18n";
+import "../styles/RemoteAssist.scss";
 
 /* ------------------------------------------------------------ availability */
 
@@ -40,31 +47,31 @@ const AVAIL_TONE: Record<string, "green" | "amber" | "red" | "blue" | "gray"> = 
   unavailable: "gray",
 };
 
-function availabilityText(a: NonNullable<HubData["availability"]>): string {
+function availabilityText(a: NonNullable<HubData["availability"]>, t: RT): string {
   switch (a.state) {
     case "available_now":
-      return "Support open now";
+      return t("openNow");
     case "closes_soon":
       return a.label; // "Closes in 40 minutes"
     case "opens_soon":
       return a.label; // "Opens in 2 hours"
     case "temporarily_unavailable":
-      return "Temporarily closed";
+      return t("tempClosed");
     case "by_appointment":
-      return "Available by appointment";
+      return t("byAppt");
     case "fully_booked_today":
-      return "Fully booked today";
+      return t("fullyBooked");
     default:
-      return "Closed now";
+      return t("closedNow");
   }
 }
 
-function AvailabilityCard({ hub }: { hub: HubData | null }) {
+function AvailabilityCard({ hub, t }: { hub: HubData | null; t: RT }) {
   const a = hub?.availability ?? null;
   if (!hub) {
     return (
       <div className="fk-hub-avail" aria-busy="true">
-        <Loader2 className="fk-hub-spin" size={18} aria-hidden="true" /> Checking support hours…
+        <Loader2 className="fk-hub-spin" size={18} aria-hidden="true" /> {t("checkingHours")}
       </div>
     );
   }
@@ -72,10 +79,10 @@ function AvailabilityCard({ hub }: { hub: HubData | null }) {
   if (!a || !a.enabled) {
     return (
       <div className="fk-hub-avail">
-        <strong>Contact Fockis Support</strong>
-        <span>Send us a message anytime — replies arrive in My Support Tickets.</span>
+        <strong>{t("contactTitle")}</strong>
+        <span>{t("contactText")}</span>
         <Link to="/help/contact" className="fk-hub-avail__link">
-          Contact support <ArrowRight size={14} aria-hidden="true" />
+          {t("contactLink")} <ArrowRight size={14} aria-hidden="true" />
         </Link>
       </div>
     );
@@ -85,7 +92,7 @@ function AvailabilityCard({ hub }: { hub: HubData | null }) {
   return (
     <div className="fk-hub-avail" role="status">
       <strong className={`fk-hub-avail__state fk-hub-avail__state--${tone}`}>
-        <i aria-hidden="true" /> {availabilityText(a)}
+        <i aria-hidden="true" /> {availabilityText(a, t)}
       </strong>
       {a.state === "temporarily_unavailable" && a.message && <span>{a.message}</span>}
       {a.schedule.map((line) => (
@@ -93,9 +100,9 @@ function AvailabilityCard({ hub }: { hub: HubData | null }) {
           {line} ({a.zone})
         </span>
       ))}
-      {localZone !== a.timeZone && a.schedule.length > 0 && <small>Hours are shown in the support team's time zone ({a.timeZone.replace(/_/g, " ")}).</small>}
+      {localZone !== a.timeZone && a.schedule.length > 0 && <small>{t("hoursZoneNote", { zone: a.timeZone.replace(/_/g, " ") })}</small>}
       <Link to="/help/contact" className="fk-hub-avail__link">
-        Contact support <ArrowRight size={14} aria-hidden="true" />
+        {t("contactLink")} <ArrowRight size={14} aria-hidden="true" />
       </Link>
     </div>
   );
@@ -103,7 +110,7 @@ function AvailabilityCard({ hub }: { hub: HubData | null }) {
 
 /* ----------------------------------------------------------------- search */
 
-function HubSearch() {
+function HubSearch({ t }: { t: RT }) {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [res, setRes] = useState<SearchResult[] | null>(null);
@@ -138,17 +145,17 @@ function HubSearch() {
     <div className="fk-hub-search-wrap">
       <form className="fk-hub-search" role="search" onSubmit={submit}>
         <Search size={20} aria-hidden="true" />
-        <input type="search" value={q} maxLength={80} onChange={(e) => setQ(e.target.value)} placeholder="Search services, support and assistance…" aria-label="Search services, support and help articles" />
+        <input type="search" value={q} maxLength={80} onChange={(e) => setQ(e.target.value)} placeholder={t("searchPh")} aria-label={t("searchPh")} />
         <button type="submit">
-          <Search size={17} aria-hidden="true" /> Search
+          <Search size={17} aria-hidden="true" /> {t("searchBtn")}
         </button>
       </form>
       {q.trim().length >= 2 && (
         <div className="fk-hub-results" role="region" aria-live="polite" aria-label="Search results">
-          {busy && !res && <p>Searching…</p>}
+          {busy && !res && <p>{t("searching")}</p>}
           {res && !res.length && (
             <p>
-              Nothing found for “{q.trim()}”. <Link to={`/help/articles?q=${encodeURIComponent(q.trim())}`}>Search the Help Center</Link> or <Link to="/help/contact">contact support</Link>.
+              {t("nothingFound", { q: q.trim() })} <Link to={`/help/articles?q=${encodeURIComponent(q.trim())}`}>{t("searchHelpCenter")}</Link> · <Link to="/help/contact">{t("contactLink")}</Link>
             </p>
           )}
           {res && res.length > 0 && (
@@ -156,7 +163,7 @@ function HubSearch() {
               {res.map((r) => (
                 <li key={`${r.type}-${r.id}`}>
                   <Link to={r.to}>
-                    <span className="fk-hub-results__type">{r.type === "service" ? "Service" : r.type === "faq" ? "FAQ" : "Article"}</span>
+                    <span className="fk-hub-results__type">{r.type === "service" ? t("typeService") : r.type === "faq" ? t("typeFaq") : t("typeArticle")}</span>
                     <strong>{r.title}</strong>
                     {r.snippet && <span>{r.snippet}</span>}
                   </Link>
@@ -184,16 +191,20 @@ interface QuickCard {
   show: boolean;
 }
 
-const HELP_LINKS: { to: string; title: string; icon: LucideIcon }[] = [
-  { to: "/help/articles", title: "Help Center", icon: BookOpen },
-  { to: "/help/faq", title: "Frequently Asked Questions", icon: CircleHelp },
-  { to: "/help/report-problem", title: "Report a Problem", icon: Bug },
-  { to: "/help/safety", title: "Safety & Security", icon: ShieldCheck },
+const HELP_LINKS: { to: string; key: "linkHelpCenter" | "linkFaq" | "linkReport" | "linkSafety"; icon: LucideIcon }[] = [
+  { to: "/help/articles", key: "linkHelpCenter", icon: BookOpen },
+  { to: "/help/faq", key: "linkFaq", icon: CircleHelp },
+  { to: "/help/report-problem", key: "linkReport", icon: Bug },
+  { to: "/help/safety", key: "linkSafety", icon: ShieldCheck },
 ];
 
 /** /help — Fockis Help & Support home. */
 export default function HelpSupportPage() {
   const { user } = useHelpUser();
+  const { language } = useFockisTranslation();
+  const t = remoteText(language);
+  const remoteQ = useHelpQuery(() => remoteApi.info(), [user?.username]);
+  const remote = remoteQ.data;
   const overview = useHelpQuery(() => supportApi.overview(), [user?.username], { enabled: Boolean(user) });
   const hubQ = useHelpQuery(() => ssApi.hub(), [user?.username]);
   const hub = hubQ.data;
@@ -202,11 +213,13 @@ export default function HelpSupportPage() {
   const bookingOn = Boolean(hub?.availability?.enabled) && !["unavailable", "temporarily_unavailable"].includes(String(hub?.availability?.state));
 
   const quick: QuickCard[] = [
-    { to: "/help/tickets", title: "My Support Tickets", icon: Ticket, tone: "purple", count: unread, countLabel: "new replies", show: true },
-    { to: "/support/my-requests", title: "My Service Requests", icon: ClipboardList, tone: "blue", count: mine ? mine.awaitingYou + mine.unread : 0, countLabel: "need your attention", show: true },
-    { to: "/support/consultations", title: "Book an Appointment", icon: CalendarDays, tone: "blue", count: mine?.upcomingAppointments ?? 0, countLabel: "upcoming", info: true, show: bookingOn },
-    { to: "/help/chat", title: "Live Chat Support", icon: MessageCircleMore, tone: "green", show: true },
-    { to: "/support/track", title: "Track a Request", icon: Search, tone: "amber", show: !user },
+    { to: "/help/tickets", title: t("quickTickets"), icon: Ticket, tone: "purple", count: unread, countLabel: t("newReplies"), show: true },
+    { to: "/support/my-requests", title: t("quickRequests"), icon: ClipboardList, tone: "blue", count: mine ? mine.awaitingYou + mine.unread : 0, countLabel: t("needAttention"), show: true },
+    { to: "/help/devices", title: t("quickDevices"), icon: Monitor, tone: "blue", show: Boolean(user) },
+    { to: "/help/access-requests", title: t("quickAccess"), icon: KeyRound, tone: "amber", count: remote?.counts.pendingRequests ?? 0, countLabel: t("pendingCount"), show: Boolean(user) },
+    { to: "/support/consultations", title: t("quickBook"), icon: CalendarDays, tone: "blue", count: mine?.upcomingAppointments ?? 0, countLabel: t("upcoming"), info: true, show: bookingOn },
+    { to: "/help/chat", title: t("quickChat"), icon: MessageCircleMore, tone: "green", show: true },
+    { to: "/support/track", title: t("quickTrack"), icon: Search, tone: "amber", show: !user },
   ];
 
   return (
@@ -218,15 +231,18 @@ export default function HelpSupportPage() {
             <path d="M1200 90 C 1040 190, 860 160, 700 200 L 1200 200 Z" fill="#ffffff" opacity="0.18" />
           </svg>
           <div className="fk-hub-hero__text">
-            <h1 id="hub-title">Fockis Help &amp; Support</h1>
-            <p>Professional assistance for individuals, businesses and organizations.</p>
-            <HubSearch />
+            <h1 id="hub-title">{t("heroTitle")}</h1>
+            <p>{t("heroSub")}</p>
+            <HubSearch t={t} />
           </div>
-          <AvailabilityCard hub={hub} />
+          <AvailabilityCard hub={hub} t={t} />
         </section>
 
         <div className="fk-hub-grid">
           <div className="fk-hub-maincol">
+            {/* Smaller screens: Remote Assist sits near the top instead of at the end of the side column. */}
+            <RemoteAssistCard info={remote ?? null} t={t} signedIn={Boolean(user)} placement="inline" />
+
             <nav className="fk-hub-quick" aria-label="Quick actions">
               {quick
                 .filter((c) => c.show)
@@ -248,14 +264,18 @@ export default function HelpSupportPage() {
             <section className="fk-hub-panel" aria-labelledby="hub-services">
               <div className="fk-hub-panel__head">
                 <h2 id="hub-services">
-                  <Layers size={24} aria-hidden="true" /> Explore Our Services
+                  <Layers size={24} aria-hidden="true" /> {t("explore")}
                 </h2>
                 <Link to="/services" className="fk-help-link">
-                  View All Services <ArrowRight size={16} aria-hidden="true" />
+                  {t("viewAll")} <ArrowRight size={16} aria-hidden="true" />
                 </Link>
               </div>
-              {!hub && !hubQ.error && <p className="fk-hub-muted">Loading services…</p>}
-              {hubQ.error && <p className="fk-hub-muted">Services could not be loaded. <Link to="/services">Open the service catalog</Link>.</p>}
+              {!hub && !hubQ.error && <p className="fk-hub-muted">{t("loadingServices")}</p>}
+              {hubQ.error && (
+                <p className="fk-hub-muted">
+                  {t("servicesError")} <Link to="/services">{t("openCatalog")}</Link>
+                </p>
+              )}
               {hub && (hub.categories.length > 0 || hub.uncategorized > 0) && (
                 <div className="fk-hub-cats">
                   {hub.categories.map((c) => (
@@ -276,43 +296,41 @@ export default function HelpSupportPage() {
                         <SsIcon name="grid" size={26} />
                       </span>
                       <span className="fk-hub-cat__text">
-                        <strong>{hub.categories.length ? "More Services" : "Our Services"}</strong>
-                        <span>
-                          {hub.uncategorized} professional service{hub.uncategorized === 1 ? "" : "s"}
-                        </span>
+                        <strong>{hub.categories.length ? t("moreServices") : t("ourServices")}</strong>
+                        <span>{t("nServices", { n: hub.uncategorized })}</span>
                       </span>
                       <ChevronRight size={20} aria-hidden="true" />
                     </Link>
                   )}
                 </div>
               )}
-              {hub && !hub.categories.length && !hub.uncategorized && <p className="fk-hub-muted">Our professional services will be listed here soon.</p>}
+              {hub && !hub.categories.length && !hub.uncategorized && <p className="fk-hub-muted">{t("servicesSoon")}</p>}
             </section>
 
             <section className="fk-hub-custom" aria-labelledby="hub-custom">
               <ShieldCheck className="fk-hub-custom__icon" size={40} aria-hidden="true" />
               <div>
-                <h2 id="hub-custom">Need a Custom Service?</h2>
-                <p>Can't find the service you need? Submit a request and our team will contact you.</p>
+                <h2 id="hub-custom">{t("customTitle")}</h2>
+                <p>{t("customText")}</p>
               </div>
               <Link to="/services/request?custom=1" className="fk-hub-custom__btn">
-                + Request a Custom Service
+                + {t("customBtn")}
               </Link>
             </section>
 
             <section className="fk-hub-panel" aria-labelledby="hub-topics">
               <div className="fk-hub-panel__head">
                 <h2 id="hub-topics">
-                  <BookOpen size={24} aria-hidden="true" /> Browse Help Topics
+                  <BookOpen size={24} aria-hidden="true" /> {t("topics")}
                 </h2>
                 <Link to="/help/topics" className="fk-help-link">
-                  View All Topics <ArrowRight size={16} aria-hidden="true" />
+                  {t("viewTopics")} <ArrowRight size={16} aria-hidden="true" />
                 </Link>
               </div>
               <div className="fk-hub-links">
                 {HELP_LINKS.map((l) => (
                   <Link key={l.to} to={l.to}>
-                    <l.icon size={18} aria-hidden="true" /> {l.title}
+                    <l.icon size={18} aria-hidden="true" /> {t(l.key)}
                   </Link>
                 ))}
               </div>
@@ -336,20 +354,22 @@ export default function HelpSupportPage() {
             </section>
           </div>
 
-          <aside className="fk-hub-side" aria-label="Your support">
+          <aside className="fk-hub-side" aria-label={t("myRequests")}>
+            <RemoteAssistCard info={remote ?? null} t={t} signedIn={Boolean(user)} />
+
             <section className="fk-hub-panel" aria-labelledby="hub-mine">
               <div className="fk-hub-panel__head">
                 <h2 id="hub-mine">
-                  <Ticket size={22} aria-hidden="true" /> My Requests
+                  <Ticket size={22} aria-hidden="true" /> {t("myRequests")}
                 </h2>
                 {mine && mine.open > 0 && <span className="fk-hub-count fk-hub-count--blue">{mine.open}</span>}
               </div>
               {!user && (
                 <p className="fk-hub-muted">
-                  <Link to="/login?returnTo=%2Fhelp">Sign in</Link> to see your requests, or <Link to="/support/track">track a request</Link> with its reference number.
+                  {t("signInToSee")} <Link to="/login?returnTo=%2Fhelp">{t("signIn")}</Link> · <Link to="/support/track">{t("quickTrack")}</Link>
                 </p>
               )}
-              {user && mine && !mine.recent.length && <p className="fk-hub-muted">You have no service requests yet.</p>}
+              {user && mine && !mine.recent.length && <p className="fk-hub-muted">{t("noRequests")}</p>}
               {mine && mine.recent.length > 0 && (
                 <ul className="fk-hub-mine">
                   {mine.recent.map((r) => (
@@ -366,8 +386,11 @@ export default function HelpSupportPage() {
               )}
               {user && (
                 <div className="fk-hub-mine__links">
-                  <Link to="/support/my-requests">All service requests</Link>
-                  <Link to="/help/tickets">Support tickets{unread ? ` (${unread} new)` : ""}</Link>
+                  <Link to="/support/my-requests">{t("allRequests")}</Link>
+                  <Link to="/help/tickets">
+                    {t("supportTickets")}
+                    {unread ? ` (${unread})` : ""}
+                  </Link>
                 </div>
               )}
             </section>
@@ -376,7 +399,7 @@ export default function HelpSupportPage() {
               <section className="fk-hub-panel" aria-labelledby="hub-popular">
                 <div className="fk-hub-panel__head">
                   <h2 id="hub-popular">
-                    <Flame size={22} aria-hidden="true" className="fk-hub-flame" /> Popular Services
+                    <Flame size={22} aria-hidden="true" className="fk-hub-flame" /> {t("popular")}
                   </h2>
                 </div>
                 <ul className="fk-hub-popular">

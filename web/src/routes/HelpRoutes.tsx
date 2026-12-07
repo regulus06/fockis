@@ -11,6 +11,7 @@ import SafetyCenterPage from "../features/support/pages/SafetyCenterPage";
 import LiveChatPage from "../features/support/pages/LiveChatPage";
 import SystemStatusPage from "../features/support/pages/SystemStatusPage";
 import { FeedbackDetailPage, FeedbackPage } from "../features/support/pages/FeedbackPages";
+import { AccessRequestsPage, MyDevicesPage, RemoteAssistRequestPage } from "../features/support/pages/RemoteAssistPages";
 
 /**
  * Fockis Help & Support (/help/*). The sidebar "Help & Support" link and the
@@ -35,6 +36,11 @@ export function HelpRoutes() {
       <Route path="/help/status" element={<SystemStatusPage />} />
       <Route path="/help/feedback" element={<FeedbackPage />} />
       <Route path="/help/feedback/:feedbackId" element={<FeedbackDetailPage />} />
+
+      {/* Fockis Remote Assist (customer side) */}
+      <Route path="/help/devices" element={<MyDevicesPage />} />
+      <Route path="/help/access-requests" element={<AccessRequestsPage />} />
+      <Route path="/help/remote-assist" element={<RemoteAssistRequestPage />} />
 
       {/* Existing links from the Shop and Seller footers */}
       <Route path="/help/returns" element={<HelpArticlePage articleId="shop-returns" />} />

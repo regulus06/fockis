@@ -38,7 +38,8 @@ import {
   TICKET_PLATFORMS,
   type CaseKind,
 } from "./ss.constants";
-import { oid, type Lean } from "./ss.schemas";
+import { SS_MODELS, oid, type Lean } from "./ss.schemas";
+import { ASSIST_TYPE_LABEL, cleanRemoteAssist, remoteEligibility } from "./ss-remote.service";
 import { SsStore, fullName, sha } from "./ss.store";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -222,6 +223,32 @@ export class SsCasesService {
       }
       // "Need a Custom Service?": a request for something not in the catalog.
       if (b?.custom === true || b?.custom === "true") doc.customService = str(b?.customService ?? b?.title, 200) || "Custom service";
+      // Remote assistance request: signed-in adults only. It records the
+      // request and the customer's acknowledgment; access is never granted here.
+      if (b?.remoteAssist === true || b?.remoteAssist === "true") {
+        if (who.staff) throw new BadRequestException("Remote assistance requests are submitted by the customer.");
+        const User = this.s.model("User");
+        const uid = oid(who.userId);
+        const user = User && uid ? ((await User.findById(uid).select("birthDate countryCode").lean().exec()) as Lean | null) : null;
+        const elig = remoteEligibility(user);
+        if (!elig.eligible) {
+          throw new ForbiddenException(
+            elig.reason === "sign_in"
+              ? "Sign in to request remote assistance."
+              : elig.reason === "date_of_birth_needed"
+                ? "Add your date of birth in Settings → Age Assurance to request remote assistance."
+                : "Remote assistance is only available for adult accounts right now.",
+          );
+        }
+        const Dev = this.s.model(SS_MODELS.remoteDevice);
+        const devId = oid(b?.deviceId);
+        const device = devId && Dev ? ((await Dev.findOne({ _id: devId, userId: uid, removedAt: null }).lean().exec()) as Lean | null) : null;
+        if (devId && !device) throw new BadRequestException("That device was not found.");
+        doc.remoteAssist = cleanRemoteAssist(b, device);
+        if (!str(b?.title, 160)) b = { ...b, title: `Remote assistance: ${ASSIST_TYPE_LABEL[doc.remoteAssist.assistTypes[0]]}` };
+        doc.customerUrgency = doc.remoteAssist.urgency;
+        doc.priority = doc.remoteAssist.urgency === "urgent" ? "high" : doc.remoteAssist.urgency;
+      }
       doc.title = str(b?.title, 160) || doc.serviceNames.join(", ");
       doc.description = str(b?.description, 5000);
       doc.objectives = str(b?.objectives, 3000);

@@ -56,7 +56,9 @@ async function publish(t: any, slug: string, over: Record<string, any> = {}) {
 describe("initial catalog", () => {
   it("creates the 10 categories and their services as unpublished drafts without prices — once", async () => {
     const t = await setup();
-    expect(t.cats.rows.map((c: any) => c.name)).toEqual(INITIAL_CATALOG.map((c) => c.name));
+    expect(t.cats.rows.map((c: any) => c.name).slice(0, INITIAL_CATALOG.length)).toEqual(INITIAL_CATALOG.map((c) => c.name));
+    // Second pass (IT Support & Remote Assist): Account Security is added after the originals.
+    expect(t.cats.rows.map((c: any) => c.slug).slice(INITIAL_CATALOG.length)).toEqual(["account-security"]);
     const drafts = (t.store.services as any).rows.filter((r: any) => r.categoryId);
     expect(drafts.length).toBeGreaterThan(70);
     expect(drafts.every((r: any) => r.status === "draft" && r.pricing.amount === null)).toBe(true);
