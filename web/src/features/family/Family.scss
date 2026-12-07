@@ -1797,3 +1797,38 @@ $soft: #edf4ff;
 .fk-fam .fk-fam-restr strong {
   color: inherit;
 }
+
+/* Full-page screens inside the app's fixed-height flex root: don't shrink, left-aligned text,
+   and own heading colours (the app sets a global heading colour/font). */
+.fk-pf,
+.fk-fam-join {
+  flex: 1 0 auto;
+  align-self: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  text-align: left;
+}
+
+.fk-fam-blocked {
+  flex: 1 0 auto;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.fk-pf *,
+.fk-fam-join *,
+.fk-fam-blocked * {
+  box-sizing: border-box;
+}
+
+.fk-pf :is(h1, h2, h3),
+.fk-fam-join :is(h1, h2),
+.fk-fam-blocked :is(h1, h2),
+.fk-fam-modal__box h2 {
+  color: inherit;
+  font-family: inherit;
+}
+
+.fk-pf-hero h1 {
+  color: #fff;
+}
