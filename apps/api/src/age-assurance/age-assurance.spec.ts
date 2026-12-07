@@ -195,6 +195,16 @@ describe("registration age and consent", () => {
     expect(created).toHaveLength(0);
   });
 
+  it("refuses a password that contains the name, username or email", async () => {
+    const { svc, created } = registration();
+    const go = (pw: string) => svc.register("new.user", "new@example.com", pw, "Jeanne", "Pierre", "US", { ...legacy } as any, { dateOfBirth: years(30) });
+    await expect(go("Jeanne!2026safe")).rejects.toMatchObject({ status: 400 });
+    await expect(go("xx-NEW.USER-99!aA")).rejects.toMatchObject({ status: 400 });
+    await expect(go("pierre#Strong99")).rejects.toMatchObject({ status: 400 });
+    expect(created).toHaveLength(0);
+    await expect(go("Str0ng!Passw0rd")).resolves.toBeTruthy();
+  });
+
   it("still works without the policy collections (legacy fields only)", async () => {
     const { svc, created } = registration(undefined);
     const res: any = await run(svc, base(years(25)));

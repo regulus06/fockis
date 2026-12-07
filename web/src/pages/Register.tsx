@@ -1,33 +1,48 @@
 import { FOCKIS_API_URL } from "../config/fockisConfig";
 
-
-
-import "../styles/Register.scss";
-import "../features/age-assurance/RegisterWizard.scss";
-
-
-
 import {
   type FormEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
   useState,
 } from "react";
-
-
-
-import {
-
-  Link,
-
-  useNavigate,
-
-} from "react-router-dom";
-
-
-
+import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
+import {
+  ArrowLeft,
+  ArrowRight,
+  AtSign,
+  Ban,
+  BellOff,
+  BookOpen,
+  Briefcase,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  CircleCheck,
+  Eye,
+  EyeOff,
+  FileText,
+  Flag,
+  Globe,
+  GraduationCap,
+  Info,
+  Lock,
+  Mail,
+  MessageCircle,
+  ShieldCheck,
+  ShoppingBag,
+  User,
+  UserCheck,
+  UserPlus,
+  Users,
+  Video,
+} from "lucide-react";
+
 import { withReturnTo } from "../utils/returnTo";
 import { useFockisTranslation } from "../i18n/useFockisTranslation";
 import LanguageSelector from "../i18n/components/LanguageSelector";
@@ -35,16 +50,11 @@ import { ageText, type AgeText } from "../features/age-assurance/ageI18n";
 import { TEEN_PROTECTIONS, checkAge, rulesFor } from "../features/age-assurance/ageRules";
 import PolicyReviewModal from "../features/user-policy/components/PolicyReviewModal";
 import { policyCenterApi, type PublicPolicy } from "../features/user-policy/api/policyCenterApi";
-
-
+import "../features/age-assurance/RegisterWizard.scss";
 
 // ============================================================================
-
 // API CONFIGURATION
-
 // ============================================================================
-
-
 
 const API_BASE_URL = (
 
@@ -2641,7 +2651,7 @@ const COUNTRIES: Country[] = [
 ];
 
 // ============================================================================
-// REGISTER (three steps: account → age → policies)
+// REGISTER (three steps: account → age & safety → policies & finish)
 // ============================================================================
 
 type Step = 1 | 2 | 3;
@@ -2649,6 +2659,9 @@ type FieldErrors = Partial<Record<"firstName" | "lastName" | "username" | "email
 
 /** Kept for this browser session once someone under the minimum age continues. */
 const AGE_BLOCK_KEY = "fockis_signup_age_block";
+
+/** Public Child Safety Policy (opens in a new tab so the form is kept). */
+const CHILD_SAFETY_PATH = "/policies/child-safety";
 
 const REQUIRED_POLICY_SLUGS = [
   "terms",
@@ -2676,22 +2689,19 @@ function writeAgeBlock() {
   }
 }
 
-function passwordChecks(password: string) {
-  return {
-    length: password.length >= 12,
-    upper: /[A-Z]/.test(password),
-    lower: /[a-z]/.test(password),
-    digit: /[0-9]/.test(password),
-    special: /[^A-Za-z0-9]/.test(password),
-  };
+/** Same rule as the server: no name, username or email (3+ letters) inside the password. */
+function usesPersonalInfo(password: string, parts: string[]) {
+  const p = password.toLowerCase();
+  return parts
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.length >= 3)
+    .some((s) => p.includes(s));
 }
 
-function passwordStrength(password: string): 0 | 1 | 2 | 3 | 4 {
+function passwordStrength(password: string, rulesMet: number): 0 | 1 | 2 | 3 | 4 {
   if (!password) return 0;
-  const c = passwordChecks(password);
-  const met = Object.values(c).filter(Boolean).length;
-  if (met === 5) return password.length >= 16 ? 4 : 3;
-  return met >= 4 ? 2 : 1;
+  if (rulesMet === 3) return password.length >= 16 ? 4 : 3;
+  return rulesMet === 2 ? 2 : 1;
 }
 
 function utcToday() {
@@ -2699,8 +2709,7 @@ function utcToday() {
 }
 
 function utcYearsAgo(years: number) {
-  const d = new Date();
-  return `${d.getUTCFullYear() - years}-01-01`;
+  return `${new Date().getUTCFullYear() - years}-01-01`;
 }
 
 export default function Register() {
@@ -2716,7 +2725,6 @@ export default function Register() {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [countryCode, setCountryCode] = useState("");
-  const [countrySearch, setCountrySearch] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -2740,22 +2748,8 @@ export default function Register() {
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState("");
 
+  const sortedCountries = useMemo(() => [...COUNTRIES].sort((a, b) => a.name.localeCompare(b.name)), []);
   const selectedCountry = useMemo<Country | null>(() => COUNTRIES.find((c) => c.code === countryCode) ?? null, [countryCode]);
-
-  const filteredCountries = useMemo(() => {
-    const query = countrySearch.trim().toLowerCase();
-    if (!query) return COUNTRIES;
-    const normalizedQuery = query.replace(/\s+/g, "");
-    return COUNTRIES.filter((country) => {
-      const name = country.name.toLowerCase();
-      return (
-        name.replace(/\s+/g, "").startsWith(normalizedQuery) ||
-        name.startsWith(query) ||
-        country.code.toLowerCase().startsWith(query) ||
-        country.callingCode.toLowerCase().startsWith(query)
-      );
-    });
-  }, [countrySearch]);
 
   const rules = rulesFor(countryCode);
   const age = useMemo(() => checkAge(dateOfBirth, countryCode), [dateOfBirth, countryCode]);
@@ -2785,7 +2779,18 @@ export default function Register() {
     if (isTeen) setMarketing(false);
   }, [isTeen]);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [step]);
+
   // ---------------------------------------------------------------- step 1
+  const pwRules = {
+    length: password.length >= 12,
+    mix: /[A-Z]/.test(password) && /[a-z]/.test(password) && /[0-9]/.test(password) && /[^A-Za-z0-9]/.test(password),
+    personal: Boolean(password) && !usesPersonalInfo(password, [firstName, lastName, username, email.split("@")[0] ?? ""]),
+  };
+  const pwRulesMet = Object.values(pwRules).filter(Boolean).length;
+
   const errors1: FieldErrors = {};
   if (!firstName.trim()) errors1.firstName = t("fieldRequired");
   if (!lastName.trim()) errors1.lastName = t("fieldRequired");
@@ -2794,20 +2799,24 @@ export default function Register() {
   if (!email.trim()) errors1.email = t("fieldRequired");
   else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors1.email = t("emailInvalid");
   if (!countryCode) errors1.countryCode = t("fieldRequired");
-  const checks = passwordChecks(password);
   if (!password) errors1.password = t("fieldRequired");
-  else if (!Object.values(checks).every(Boolean)) errors1.password = t("passwordTooWeak");
+  else if (!pwRules.length || !pwRules.mix) errors1.password = t("passwordTooWeak");
+  else if (!pwRules.personal) errors1.password = t("passwordPersonal");
   if (!confirmPassword) errors1.confirmPassword = t("fieldRequired");
   else if (password !== confirmPassword) errors1.confirmPassword = t("passwordsDontMatch");
   const step1Valid = Object.keys(errors1).length === 0;
   const err1 = (k: keyof FieldErrors) => (showErrors1 ? errors1[k] : undefined);
 
-  const strength = passwordStrength(password);
+  const strength = passwordStrength(password, pwRulesMet);
   const strengthLabel = [t("strengthWeak"), t("strengthWeak"), t("strengthFair"), t("strengthGood"), t("strengthStrong")][strength];
 
   function continueFrom1() {
     setShowErrors1(true);
-    if (!step1Valid) return;
+    if (!step1Valid) {
+      const first = (Object.keys(errors1) as (keyof FieldErrors)[])[0];
+      if (first) document.getElementById(first)?.focus();
+      return;
+    }
     setFormError("");
     setStep(2);
   }
@@ -2891,71 +2900,120 @@ export default function Register() {
     }
   };
 
-  const policyList = policies.map((p) => p.title).join(", ");
+  function goBack() {
+    if (step > 1) setStep((s) => (s - 1) as Step);
+    else navigate(withReturnTo("/login"));
+  }
+
+  const stepNames = [t("stepName1"), t("stepName2"), t("stepName3")];
+  const stepHints = [t("stepHint1"), t("stepHint2"), t("stepHint3")];
+  const stepTitles = [t("step1Title"), t("step2Title"), t("step3Title")];
+  const StepIcon = step === 1 ? User : step === 2 ? ShieldCheck : FileText;
+
+  const ageGroups = [
+    { group: "under_minimum", icon: Ban, title: t("ageUnder", { min: rules.minimumAge }), text: t("ageUnderText") },
+    { group: "teen", icon: Users, title: t("ageTeen"), text: t("ageTeenText") },
+    { group: "adult", icon: CircleCheck, title: t("ageAdult"), text: t("ageAdultText") },
+  ] as const;
+
+  const field = (id: keyof FieldErrors, label: string, input: ReactNode, help?: ReactNode) => (
+    <div className="fk-su__field">
+      <label htmlFor={id}>
+        {label} <span className="fk-su__req" aria-hidden="true">*</span>
+      </label>
+      <div className={`fk-su__input${err1(id) ? " has-error" : ""}`}>{input}</div>
+      {err1(id) ? (
+        <p className="fk-su__err" id={`${id}-err`}>
+          {err1(id)}
+        </p>
+      ) : help ? (
+        <p className="fk-su__help">{help}</p>
+      ) : null}
+    </div>
+  );
 
   // ================================================================== UI
   return (
-    <div className="register-page fk-reg">
-      {/* LEFT PANEL (brand) */}
-      <div className="auth-panel">
-        <div className="auth-panel__top">
-          <div className="wordmark">
-            <img className="wordmark__logo" src="/brand/fockis-icon-96.png" srcSet="/brand/fockis-icon-96.png 1x, /brand/fockis-icon-192.png 2x" alt="" width={44} height={44} />
-            <span className="wordmark__brand">FOCKIS</span>
-          </div>
+    <div className="fk-su">
+      {/* Brand rail (large screens) */}
+      <aside className="fk-su__brand" aria-label="Fockis">
+        <div className="fk-su__brand-logo">
+          <img src="/brand/fockis-icon-96.png" srcSet="/brand/fockis-icon-96.png 1x, /brand/fockis-icon-192.png 2x" alt="" width={44} height={44} />
+          <span>FOCKIS</span>
         </div>
-        <div className="auth-panel__hero">
-          <p className="auth-panel__eyebrow">{tGlobal("register.heroTitle")}</p>
-          <h1>{tGlobal("register.heroHeading")}</h1>
-          <p className="auth-panel__body">{tGlobal("register.heroDescription")}</p>
-        </div>
-        <div className="ecosystem">
-          <div className="ecosystem__label">{tGlobal("register.exploreFockis")}</div>
-          <div className="constellation">
-            {[
-              { icon: <IconUsers />, key: "register.social" },
-              { icon: <IconStore />, key: "register.marketplace" },
-              { icon: <IconBuilding />, key: "register.realEstate" },
-              { icon: <IconBriefcase />, key: "register.careers" },
-              { icon: <IconCap />, key: "register.academy" },
-            ].map((n) => (
-              <div className="node" key={n.key}>
-                <div className="node__dot">{n.icon}</div>
-                <div className="node__label">{tGlobal(n.key)}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="trust-note">
+        <p className="fk-su__brand-tag">{tGlobal("register.heroTitle")}</p>
+        <ul className="fk-su__brand-list">
+          {[
+            { icon: Video, label: t("brandLive") },
+            { icon: GraduationCap, label: t("brandAcademy") },
+            { icon: ShoppingBag, label: t("brandShop") },
+            { icon: Users, label: t("brandOrgs") },
+            { icon: Briefcase, label: t("brandCareers") },
+            { icon: Globe, label: t("brandStudio") },
+          ].map(({ icon: Icon, label }) => (
+            <li key={label}>
+              <Icon size={20} aria-hidden="true" />
+              {label}
+            </li>
+          ))}
+        </ul>
+        <p className="fk-su__brand-more">{t("brandMore")}</p>
+        <div className="fk-su__brand-note">
           <strong>{tGlobal("register.connectedTitle")}</strong>
           <span>{tGlobal("register.connectedDescription")}</span>
         </div>
-      </div>
+      </aside>
 
-      {/* RIGHT PANEL (form) */}
-      <div className="form-panel">
-        <div className="form-panel__wrap">
-          <div className="fk-reg__lang">
-            <LanguageSelector />
+      <div className="fk-su__main">
+        {/* Compact bar (tablet and phone) */}
+        <div className="fk-su__bar">
+          <button type="button" className="fk-su__icon-btn fk-su__bar-back" onClick={goBack} aria-label={t("goBack")}>
+            <ArrowLeft size={22} />
+          </button>
+          <div className="fk-su__bar-logo">
+            <img src="/brand/fockis-icon-96.png" alt="" width={30} height={30} />
+            <span>FOCKIS</span>
           </div>
+        </div>
 
-          <div className="fk-reg__progress" aria-label={t("stepOf", { n: step })}>
-            <p className="fk-reg__step-label">{t("stepOf", { n: step })}</p>
-            <ol className="fk-reg__dots">
-              {[1, 2, 3].map((n) => (
-                <li key={n} className={n < step ? "is-done" : n === step ? "is-current" : ""} aria-current={n === step ? "step" : undefined}>
-                  <span>{n < step ? <IconCheck /> : n}</span>
-                </li>
-              ))}
-            </ol>
+        {/* One language picker: top right on desktop, inside the bar on smaller screens. */}
+        <div className="fk-su__lang">
+          <LanguageSelector />
+        </div>
+
+        <header className="fk-su__head">
+          <div>
+            <h1>{t("signupTitle")}</h1>
+            <p>{t("signupSub")}</p>
           </div>
+        </header>
 
-          {step === 1 ? (
-            <section aria-labelledby="fk-reg-s1">
-              <div className="form-header">
-                <h2 id="fk-reg-s1">{t("step1Title")}</h2>
-                <p className="form-header__sub">{t("step1Sub")}</p>
+        <ol className="fk-su__steps" aria-label={t("stepOf", { n: step })}>
+          {stepNames.map((name, i) => {
+            const n = i + 1;
+            const state = n < step ? "is-done" : n === step ? "is-current" : "";
+            return (
+              <li key={name} className={state} aria-current={n === step ? "step" : undefined}>
+                <span className="fk-su__step-num">{n < step ? <Check size={16} strokeWidth={3} /> : n}</span>
+                <span className="fk-su__step-name">{name}</span>
+              </li>
+            );
+          })}
+        </ol>
+
+        <div className="fk-su__grid">
+          <section className="fk-su__card fk-su__form-card" aria-labelledby="fk-su-title">
+            <div className="fk-su__card-head">
+              <span className="fk-su__card-icon" aria-hidden="true">
+                <StepIcon size={24} />
+              </span>
+              <div>
+                <h2 id="fk-su-title">{stepTitles[step - 1]}</h2>
+                <p>{stepHints[step - 1]}</p>
               </div>
+            </div>
+
+            {step === 1 ? (
               <form
                 noValidate
                 onSubmit={(e) => {
@@ -2963,124 +3021,125 @@ export default function Register() {
                   continueFrom1();
                 }}
               >
-                <div className="field-row">
-                  <div className="field">
-                    <label htmlFor="firstName">
-                      {t("firstName")} <span className="fk-reg__req" aria-hidden="true">*</span>
-                    </label>
-                    <div className={`input-shell${err1("firstName") ? " has-error" : ""}`}>
-                      <span className="input-shell__icon" aria-hidden="true"><IconUser /></span>
+                <div className="fk-su__row">
+                  {field(
+                    "firstName",
+                    t("firstName"),
+                    <>
+                      <User size={18} aria-hidden="true" />
                       <input id="firstName" type="text" placeholder={t("firstNamePh")} value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" maxLength={50} required aria-invalid={Boolean(err1("firstName"))} aria-describedby={err1("firstName") ? "firstName-err" : undefined} />
-                    </div>
-                    {err1("firstName") ? <p className="fk-reg__err" id="firstName-err">{err1("firstName")}</p> : null}
-                  </div>
-                  <div className="field">
-                    <label htmlFor="lastName">
-                      {t("lastName")} <span className="fk-reg__req" aria-hidden="true">*</span>
-                    </label>
-                    <div className={`input-shell${err1("lastName") ? " has-error" : ""}`}>
-                      <span className="input-shell__icon" aria-hidden="true"><IconUser /></span>
+                    </>,
+                  )}
+                  {field(
+                    "lastName",
+                    t("lastName"),
+                    <>
+                      <User size={18} aria-hidden="true" />
                       <input id="lastName" type="text" placeholder={t("lastNamePh")} value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" maxLength={50} required aria-invalid={Boolean(err1("lastName"))} aria-describedby={err1("lastName") ? "lastName-err" : undefined} />
-                    </div>
-                    {err1("lastName") ? <p className="fk-reg__err" id="lastName-err">{err1("lastName")}</p> : null}
-                  </div>
+                    </>,
+                  )}
                 </div>
-
-                <div className="field">
-                  <label htmlFor="username">
-                    {t("username")} <span className="fk-reg__req" aria-hidden="true">*</span>
-                  </label>
-                  <div className={`input-shell${err1("username") ? " has-error" : ""}`}>
-                    <span className="input-shell__icon fk-reg__at" aria-hidden="true">@</span>
-                    <input id="username" type="text" placeholder={t("usernamePh")} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={30} required aria-invalid={Boolean(err1("username"))} aria-describedby="username-help" />
-                  </div>
-                  <p className={err1("username") ? "fk-reg__err" : "fk-reg__help"} id="username-help">{err1("username") || t("usernameHelp")}</p>
+                <div className="fk-su__row">
+                  {field(
+                    "username",
+                    t("username"),
+                    <>
+                      <AtSign size={18} aria-hidden="true" />
+                      <input id="username" type="text" placeholder={t("usernamePh")} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={30} required aria-invalid={Boolean(err1("username"))} aria-describedby={err1("username") ? "username-err" : undefined} />
+                    </>,
+                    t("usernameHelp"),
+                  )}
+                  {field(
+                    "email",
+                    t("email"),
+                    <>
+                      <Mail size={18} aria-hidden="true" />
+                      <input id="email" type="email" inputMode="email" placeholder={t("emailPh")} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={254} required aria-invalid={Boolean(err1("email"))} aria-describedby={err1("email") ? "email-err" : undefined} />
+                    </>,
+                  )}
                 </div>
-
-                <div className="field">
-                  <label htmlFor="email">
-                    {t("email")} <span className="fk-reg__req" aria-hidden="true">*</span>
-                  </label>
-                  <div className={`input-shell${err1("email") ? " has-error" : ""}`}>
-                    <span className="input-shell__icon" aria-hidden="true"><IconMail /></span>
-                    <input id="email" type="email" inputMode="email" placeholder={t("emailPh")} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={254} required aria-invalid={Boolean(err1("email"))} aria-describedby={err1("email") ? "email-err" : undefined} />
-                  </div>
-                  {err1("email") ? <p className="fk-reg__err" id="email-err">{err1("email")}</p> : null}
-                </div>
-
-                <div className="field">
-                  <label htmlFor="countryCode">
-                    {t("country")} <span className="fk-reg__req" aria-hidden="true">*</span>
-                  </label>
-                  <div className="input-shell fk-reg__country-search">
-                    <span className="input-shell__icon" aria-hidden="true"><IconSearch /></span>
-                    <input type="search" placeholder={t("countrySearch")} aria-label={t("countrySearch")} value={countrySearch} onChange={(e) => setCountrySearch(e.target.value)} autoComplete="off" />
-                  </div>
-                  <div className={`input-shell country-select-shell${err1("countryCode") ? " has-error" : ""}`}>
-                    <span className="input-shell__icon country-select-icon" aria-hidden="true"><IconGlobe /></span>
-                    <select className="country-select" id="countryCode" value={countryCode} onChange={(e) => { setCountryCode(e.target.value.toUpperCase()); setCountrySearch(""); }} required aria-invalid={Boolean(err1("countryCode"))}>
-                      <option value="">{countrySearch ? t("countryMatch") : t("countrySelect")}</option>
-                      {filteredCountries.map((country) => (
-                        <option key={country.code} value={country.code}>
-                          {country.flag} {country.name} ({country.callingCode})
+                {field(
+                  "countryCode",
+                  t("country"),
+                  <>
+                    <Flag size={18} aria-hidden="true" />
+                    <select id="countryCode" value={countryCode} onChange={(e) => setCountryCode(e.target.value.toUpperCase())} autoComplete="country" required aria-invalid={Boolean(err1("countryCode"))}>
+                      <option value="">{t("countrySelect")}</option>
+                      {sortedCountries.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.flag} {c.name} ({c.callingCode})
                         </option>
                       ))}
                     </select>
-                  </div>
-                  {countrySearch ? <p className="fk-reg__help">{t("countriesFound", { n: filteredCountries.length })}</p> : null}
-                  {err1("countryCode") ? <p className="fk-reg__err">{err1("countryCode")}</p> : null}
-                  {selectedCountry ? <p className="fk-reg__note">{t("fockisIdNote", { example: `${selectedCountry.callingCode}-FK7H2K9A` })}</p> : null}
+                    <ChevronDown size={18} aria-hidden="true" className="fk-su__chev" />
+                  </>,
+                  selectedCountry ? t("fockisIdNote", { example: `${selectedCountry.callingCode}-FK7H2K9A` }) : undefined,
+                )}
+                <div className="fk-su__row">
+                  {field(
+                    "password",
+                    t("password"),
+                    <>
+                      <Lock size={18} aria-hidden="true" />
+                      <input id="password" type={showPassword ? "text" : "password"} placeholder={t("passwordPh")} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" maxLength={100} required aria-invalid={Boolean(err1("password"))} aria-describedby="password-reqs" />
+                      <button type="button" className="fk-su__eye" aria-label={showPassword ? t("hidePassword") : t("showPassword")} aria-pressed={showPassword} onClick={() => setShowPassword((v) => !v)}>
+                        {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                      </button>
+                    </>,
+                  )}
+                  {field(
+                    "confirmPassword",
+                    t("confirmPassword"),
+                    <>
+                      <Lock size={18} aria-hidden="true" />
+                      <input id="confirmPassword" type={showConfirmPassword ? "text" : "password"} placeholder={t("confirmPasswordPh")} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" maxLength={100} required aria-invalid={Boolean(err1("confirmPassword"))} aria-describedby={err1("confirmPassword") ? "confirmPassword-err" : undefined} />
+                      <button type="button" className="fk-su__eye" aria-label={showConfirmPassword ? t("hidePassword") : t("showPassword")} aria-pressed={showConfirmPassword} onClick={() => setShowConfirmPassword((v) => !v)}>
+                        {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                      </button>
+                    </>,
+                  )}
                 </div>
 
-                <div className="field">
-                  <label htmlFor="password">
-                    {t("password")} <span className="fk-reg__req" aria-hidden="true">*</span>
-                  </label>
-                  <div className={`input-shell${err1("password") ? " has-error" : ""}`}>
-                    <span className="input-shell__icon" aria-hidden="true"><IconLock /></span>
-                    <input id="password" type={showPassword ? "text" : "password"} placeholder={t("passwordPh")} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" maxLength={100} required aria-invalid={Boolean(err1("password"))} aria-describedby="password-rules password-strength" />
-                    <button type="button" className="toggle-visibility" aria-label={showPassword ? t("hidePassword") : t("showPassword")} aria-pressed={showPassword} onClick={() => setShowPassword((v) => !v)}>
-                      {showPassword ? <IconEyeOff /> : <IconEye />}
-                    </button>
+                <div className={`fk-su__strength is-${strength}`} aria-live="polite">
+                  <div className="fk-su__strength-top">
+                    <span>{t("strengthTitle")}</span>
+                    {password ? <strong>{strengthLabel}</strong> : null}
                   </div>
-                  {password ? (
-                    <div className={`fk-reg__strength is-${strength}`} id="password-strength" aria-live="polite">
-                      <span className="fk-reg__strength-bar" aria-hidden="true"><span /></span>
-                      <span>{t("strength", { level: strengthLabel })}</span>
-                    </div>
-                  ) : null}
-                  <ul className="fk-reg__rules" id="password-rules">
-                    <li className={err1("password") ? "is-error" : Object.values(checks).every(Boolean) ? "is-met" : ""}>{err1("password") || t("passwordRules")}</li>
-                  </ul>
+                  <div className="fk-su__strength-bar" aria-hidden="true">
+                    {[1, 2, 3, 4].map((n) => (
+                      <span key={n} className={strength >= n ? "is-on" : ""} />
+                    ))}
+                  </div>
                 </div>
 
-                <div className="field">
-                  <label htmlFor="confirmPassword">
-                    {t("confirmPassword")} <span className="fk-reg__req" aria-hidden="true">*</span>
-                  </label>
-                  <div className={`input-shell${err1("confirmPassword") ? " has-error" : ""}`}>
-                    <span className="input-shell__icon" aria-hidden="true"><IconLock /></span>
-                    <input id="confirmPassword" type={showConfirmPassword ? "text" : "password"} placeholder={t("confirmPasswordPh")} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" maxLength={100} required aria-invalid={Boolean(err1("confirmPassword"))} aria-describedby={err1("confirmPassword") ? "confirm-err" : undefined} />
-                    <button type="button" className="toggle-visibility" aria-label={showConfirmPassword ? t("hidePassword") : t("showPassword")} aria-pressed={showConfirmPassword} onClick={() => setShowConfirmPassword((v) => !v)}>
-                      {showConfirmPassword ? <IconEyeOff /> : <IconEye />}
-                    </button>
+                <div className="fk-su__reqs" id="password-reqs">
+                  <ShieldCheck size={26} aria-hidden="true" className="fk-su__reqs-icon" />
+                  <div>
+                    <strong>{t("pwReqTitle")}</strong>
+                    <ul>
+                      {(
+                        [
+                          ["length", t("pwReqLength")],
+                          ["mix", t("pwReqMix")],
+                          ["personal", t("pwReqPersonal")],
+                        ] as const
+                      ).map(([k, label]) => (
+                        <li key={k} className={pwRules[k] ? "is-met" : ""}>
+                          {pwRules[k] ? <Check size={16} strokeWidth={3} aria-hidden="true" /> : <Circle size={14} aria-hidden="true" />}
+                          {label}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                  {err1("confirmPassword") ? <p className="fk-reg__err" id="confirm-err">{err1("confirmPassword")}</p> : null}
                 </div>
 
-                <button type="submit" className="btn-primary fk-reg__next">
-                  <span className="btn-label">{t("continue")} ›</span>
+                <button type="submit" className="fk-su__primary">
+                  {t("toStep2")} <ArrowRight size={20} aria-hidden="true" />
                 </button>
               </form>
-            </section>
-          ) : null}
+            ) : null}
 
-          {step === 2 ? (
-            <section aria-labelledby="fk-reg-s2">
-              <div className="form-header">
-                <h2 id="fk-reg-s2">{t("step2Title")}</h2>
-                <p className="form-header__sub">{t("step2Sub")}</p>
-              </div>
+            {step === 2 ? (
               <form
                 noValidate
                 onSubmit={(e) => {
@@ -3088,112 +3147,117 @@ export default function Register() {
                   continueFrom2();
                 }}
               >
-                <div className="field">
+                <div className="fk-su__field">
                   <label htmlFor="dateOfBirth">
-                    {t("dob")} <span className="fk-reg__req" aria-hidden="true">*</span>
+                    {t("dob")} <span className="fk-su__req" aria-hidden="true">*</span>
                   </label>
-                  <div className={`input-shell input-shell--plain${showErrors2 && dobError ? " has-error" : ""}`}>
-                    <input id="dateOfBirth" type="date" value={dateOfBirth} min={utcYearsAgo(120)} max={utcToday()} onChange={(e) => setDateOfBirth(e.target.value)} disabled={ageBlocked} required aria-invalid={Boolean(showErrors2 && dobError)} aria-describedby="dob-help dob-err" />
+                  <div className={`fk-su__input${showErrors2 && dobError && !ageBlocked ? " has-error" : ""}`}>
+                    <CalendarDays size={18} aria-hidden="true" />
+                    <input id="dateOfBirth" type="date" value={dateOfBirth} min={utcYearsAgo(120)} max={utcToday()} onChange={(e) => setDateOfBirth(e.target.value)} disabled={ageBlocked} required aria-invalid={Boolean(showErrors2 && dobError)} aria-describedby="dob-help" />
                   </div>
-                  <p className="fk-reg__help" id="dob-help">{t("dobHelp")}</p>
-                  {showErrors2 && dobError && !ageBlocked ? <p className="fk-reg__err" id="dob-err" role="alert">{dobError}</p> : null}
+                  {showErrors2 && dobError && !ageBlocked ? (
+                    <p className="fk-su__err" role="alert">
+                      {dobError}
+                    </p>
+                  ) : (
+                    <p className="fk-su__help" id="dob-help">
+                      {t("dobHelp")}
+                    </p>
+                  )}
                 </div>
 
-                <p className="fk-reg__info">
-                  <IconInfo /> {t("minAgeInfo", { min: rules.minimumAge })}
+                <p className="fk-su__info">
+                  <Info size={18} aria-hidden="true" /> {t("minAgeInfo", { min: rules.minimumAge })}
                 </p>
 
                 {ageBlocked ? (
-                  <div className="fk-reg__blocked" role="alert">
-                    <IconBan />
+                  <div className="fk-su__blocked" role="alert">
+                    <Ban size={22} aria-hidden="true" />
                     <p>{t("underBlocked", { min: rules.minimumAge })}</p>
                   </div>
                 ) : (
                   <>
-                    <div className="fk-reg__types" role="group" aria-label={t("accountType")}>
-                      <p className="fk-reg__types-title">
-                        {t("accountType")} <span>{ageGroup ? t("accountTypeAuto") : t("enterDobFirst")}</span>
-                      </p>
+                    <p className="fk-su__types-title">
+                      {t("accountType")} <span>{ageGroup ? t("accountTypeAuto") : t("enterDobFirst")}</span>
+                    </p>
+                    <div className="fk-su__types" role="group" aria-label={t("accountType")}>
                       {(
                         [
-                          { group: "adult", icon: <IconUser />, title: t("adultTitle"), text: t("adultText") },
-                          { group: "teen", icon: <IconCap />, title: t("teenTitle"), text: t("teenText") },
-                          { group: "under_minimum", icon: <IconBan />, title: t("underTitle", { min: rules.minimumAge }), text: t("underText") },
+                          { group: "adult", icon: User, title: t("adultTitle"), text: t("adultText") },
+                          { group: "teen", icon: GraduationCap, title: t("teenTitle"), text: t("teenText") },
+                          { group: "under_minimum", icon: Ban, title: t("underTitle", { min: rules.minimumAge }), text: t("underText") },
                         ] as const
-                      ).map((o) => {
-                        const on = ageGroup === o.group;
+                      ).map(({ group, icon: Icon, title, text }) => {
+                        const on = ageGroup === group;
                         return (
-                          <div key={o.group} className={`fk-reg__type fk-reg__type--${o.group}${on ? " is-on" : ""}`} aria-current={on ? "true" : undefined}>
-                            <span className="fk-reg__type-icon" aria-hidden="true">{o.icon}</span>
-                            <span className="fk-reg__type-text">
-                              <strong>{o.title}</strong>
-                              <span>{o.text}</span>
+                          <div key={group} className={`fk-su__type fk-su__type--${group}${on ? " is-on" : ""}`} aria-current={on ? "true" : undefined}>
+                            <span className="fk-su__type-icon" aria-hidden="true">
+                              <Icon size={22} />
                             </span>
-                            <span className="fk-reg__type-mark" aria-hidden="true">{on ? <IconCheck /> : null}</span>
+                            <span className="fk-su__type-text">
+                              <strong>{title}</strong>
+                              <span>{text}</span>
+                            </span>
+                            <span className="fk-su__type-mark" aria-hidden="true">
+                              {on ? <Check size={14} strokeWidth={3} /> : null}
+                            </span>
                           </div>
                         );
                       })}
                     </div>
 
                     {isTeen ? (
-                      <div className="fk-reg__protections">
+                      <div className="fk-su__protections">
                         <strong>{t("teenProtectionsTitle")}</strong>
                         <ul>
                           {TEEN_PROTECTIONS.map((p) => (
-                            <li key={p}>{t(`prot_${p}` as keyof AgeText)}</li>
+                            <li key={p}>
+                              <Check size={15} strokeWidth={3} aria-hidden="true" />
+                              {t(`prot_${p}` as keyof AgeText)}
+                            </li>
                           ))}
                         </ul>
                       </div>
                     ) : null}
 
-                    {ageGroup ? <p className="fk-reg__help">{t("selfDeclared")}</p> : null}
+                    {ageGroup ? <p className="fk-su__help">{t("selfDeclared")}</p> : null}
                   </>
                 )}
 
-                <div className="fk-reg__nav">
-                  <button type="button" className="fk-reg__back" onClick={() => setStep(1)}>
-                    ‹ {t("back")}
+                <div className="fk-su__nav">
+                  <button type="button" className="fk-su__secondary" onClick={() => setStep(1)}>
+                    <ArrowLeft size={18} aria-hidden="true" /> {t("back")}
                   </button>
-                  <button type="submit" className="btn-primary fk-reg__next" disabled={ageBlocked}>
-                    <span className="btn-label">{t("continue")} ›</span>
+                  <button type="submit" className="fk-su__primary" disabled={ageBlocked}>
+                    {t("toStep3")} <ArrowRight size={20} aria-hidden="true" />
                   </button>
                 </div>
               </form>
-            </section>
-          ) : null}
+            ) : null}
 
-          {step === 3 ? (
-            <section aria-labelledby="fk-reg-s3">
-              <div className="form-header">
-                <h2 id="fk-reg-s3">{t("step3Title")}</h2>
-                <p className="form-header__sub">{t("step3Sub")}</p>
-              </div>
+            {step === 3 ? (
               <form onSubmit={submit} noValidate>
-                <div className="fk-reg__policy-card">
-                  <span className="fk-reg__policy-icon" aria-hidden="true"><IconShield /></span>
-                  <div>
-                    <strong>{t("policiesCardTitle")}</strong>
-                    {policiesLoading ? (
-                      <p role="status">{t("loading")}</p>
-                    ) : policiesError ? (
-                      <p className="fk-reg__err" role="alert">
-                        {policiesError}{" "}
-                        <button type="button" className="fk-reg__link" onClick={() => void loadPolicies()}>{t("retry")}</button>
-                      </p>
-                    ) : (
-                      <p>{t("policiesCardText", { list: policyList })}</p>
-                    )}
-                    <button type="button" className="fk-reg__review" onClick={() => setReviewOpen(true)} disabled={policiesLoading}>
-                      {t("reviewLink")} <IconExternal />
-                    </button>
-                    <p className={`fk-reg__status${acceptedVersions ? " is-ok" : ""}`} aria-live="polite">
-                      {acceptedVersions ? <IconCheck /> : null}
-                      {acceptedVersions ? t("accepted", { n: acceptedVersions.length }) : t("notReviewed")}
-                    </p>
-                  </div>
-                </div>
+                <button type="button" className="fk-su__review" onClick={() => setReviewOpen(true)} disabled={policiesLoading}>
+                  <span className="fk-su__review-icon" aria-hidden="true">
+                    <FileText size={22} />
+                  </span>
+                  <span className="fk-su__review-text">
+                    <strong>{t("reviewRowTitle")}</strong>
+                    <span>{policiesLoading ? t("loading") : policiesError ? policiesError : t("policiesCardText", { list: policies.map((p) => p.title).join(", ") })}</span>
+                  </span>
+                  <ChevronRight size={22} aria-hidden="true" />
+                </button>
+                {policiesError ? (
+                  <button type="button" className="fk-su__link" onClick={() => void loadPolicies()}>
+                    {t("retry")}
+                  </button>
+                ) : null}
+                <p className={`fk-su__status${acceptedVersions ? " is-ok" : ""}`} aria-live="polite">
+                  {acceptedVersions ? <CircleCheck size={16} aria-hidden="true" /> : <Circle size={14} aria-hidden="true" />}
+                  {acceptedVersions ? t("accepted", { n: acceptedVersions.length }) : t("notReviewed")}
+                </p>
 
-                <label className={`fk-reg__check${!acceptedVersions ? " is-locked" : ""}`}>
+                <label className="fk-su__check">
                   <input
                     type="checkbox"
                     checked={agree && acceptedVersions !== null}
@@ -3208,14 +3272,12 @@ export default function Register() {
                     required
                   />
                   <span>
-                    {t("agreeLabel")} <span className="fk-reg__req" aria-hidden="true">*</span>
+                    {t("agreeLabel")} <span className="fk-su__req" aria-hidden="true">*</span>
                     {!acceptedVersions ? <small id="agree-help">{t("agreeNeedsReview")}</small> : null}
                   </span>
                 </label>
 
-                <hr className="fk-reg__sep" />
-
-                <label className={`fk-reg__check fk-reg__check--optional${isTeen ? " is-locked" : ""}`}>
+                <label className={`fk-su__check fk-su__check--optional${isTeen ? " is-locked" : ""}`}>
                   <input type="checkbox" checked={marketing && !isTeen} onChange={(e) => setMarketing(e.target.checked)} disabled={isTeen} aria-describedby="marketing-help" />
                   <span>
                     {t("marketingLabel")}
@@ -3224,50 +3286,84 @@ export default function Register() {
                 </label>
 
                 {formError ? (
-                  <p className="fk-reg__form-error" role="alert">{formError}</p>
+                  <p className="fk-su__form-error" role="alert">
+                    {formError}
+                  </p>
                 ) : null}
 
-                <div className="fk-reg__nav">
-                  <button type="button" className="fk-reg__back" onClick={() => setStep(2)} disabled={loading}>
-                    ‹ {t("back")}
+                <div className="fk-su__nav">
+                  <button type="button" className="fk-su__secondary" onClick={() => setStep(2)} disabled={loading}>
+                    <ArrowLeft size={18} aria-hidden="true" /> {t("back")}
                   </button>
-                  <button type="submit" className={`btn-primary fk-reg__next${loading ? " is-loading" : ""}`} disabled={!canCreate}>
-                    <span className="spinner" />
-                    <span className="btn-label">{t("createAccount")}</span>
-                    <span className="loading-label">{t("creating")}</span>
+                  <button type="submit" className="fk-su__primary" disabled={!canCreate}>
+                    <UserPlus size={20} aria-hidden="true" /> {loading ? t("creating") : t("createAccount")}
                   </button>
                 </div>
               </form>
+            ) : null}
+
+            <p className="fk-su__login fk-su__login--form">
+              {t("haveAccount")} <Link to={withReturnTo("/login")}>{t("logIn")}</Link>
+            </p>
+          </section>
+
+          <aside className="fk-su__side">
+            <section className="fk-su__card fk-su__family" aria-labelledby="fk-su-family">
+              <div className="fk-su__card-head">
+                <span className="fk-su__card-icon" aria-hidden="true">
+                  <Users size={24} />
+                </span>
+                <div>
+                  <h2 id="fk-su-family">{t("familyTitle")}</h2>
+                  <p>{t("familySub")}</p>
+                </div>
+              </div>
+              <ul className="fk-su__family-list">
+                {(
+                  [
+                    [UserCheck, t("familyItem1")],
+                    [Lock, t("familyItem2")],
+                    [MessageCircle, t("familyItem3")],
+                    [BellOff, t("familyItem4")],
+                    [Ban, t("familyItem5")],
+                  ] as const
+                ).map(([Icon, label]) => (
+                  <li key={label}>
+                    <Icon size={18} aria-hidden="true" />
+                    {label}
+                  </li>
+                ))}
+              </ul>
+              <a className="fk-su__outline" href={CHILD_SAFETY_PATH} target="_blank" rel="noreferrer">
+                <BookOpen size={18} aria-hidden="true" /> {t("learnChildSafety")}
+              </a>
             </section>
-          ) : null}
 
-          <p className="login-link">
-            {t("haveAccount")} <Link to={withReturnTo("/login")}>{t("logIn")}</Link>
-          </p>
+            <section className="fk-su__card fk-su__ages" aria-labelledby="fk-su-ages">
+              <div className="fk-su__card-head">
+                <span className="fk-su__card-icon" aria-hidden="true">
+                  <ShieldCheck size={24} />
+                </span>
+                <div>
+                  <h2 id="fk-su-ages">{t("ageReqTitle")}</h2>
+                  <p>{t("ageReqText", { min: rules.minimumAge })}</p>
+                </div>
+              </div>
+              <ul className="fk-su__age-list">
+                {ageGroups.map(({ group, icon: Icon, title, text }) => (
+                  <li key={group} className={`fk-su__age fk-su__age--${group}${ageGroup === group ? " is-on" : ""}`}>
+                    <Icon size={30} aria-hidden="true" />
+                    <strong>{title}</strong>
+                    <span>{text}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
 
-          <ul className="fk-reg__tiles">
-            <li>
-              <IconShield />
-              <div>
-                <strong>{t("tileAgeTitle")}</strong>
-                <span>{t("tileAgeText", { min: rules.minimumAge })}</span>
-              </div>
-            </li>
-            <li>
-              <IconLock />
-              <div>
-                <strong>{t("tileSafetyTitle")}</strong>
-                <span>{t("tileSafetyText")}</span>
-              </div>
-            </li>
-            <li>
-              <IconDoc />
-              <div>
-                <strong>{t("tilePoliciesTitle")}</strong>
-                <span>{t("tilePoliciesText")}</span>
-              </div>
-            </li>
-          </ul>
+            <p className="fk-su__card fk-su__login">
+              <Info size={18} aria-hidden="true" /> {t("haveAccount")} <Link to={withReturnTo("/login")}>{t("logIn")}</Link>
+            </p>
+          </aside>
         </div>
       </div>
 
@@ -3283,619 +3379,4 @@ export default function Register() {
       />
     </div>
   );
-}
-
-// ============================================================================
-// ICONS
-// ============================================================================
-
-function IconCheck() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
-  );
-}
-
-function IconInfo() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 16v-4M12 8h.01" />
-    </svg>
-  );
-}
-
-function IconBan() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="10" />
-      <path d="m4.9 4.9 14.2 14.2" />
-    </svg>
-  );
-}
-
-function IconShield() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-      <path d="m9 12 2 2 4-4" />
-    </svg>
-  );
-}
-
-function IconDoc() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="4" y="3" width="16" height="18" rx="2" />
-      <path d="M8 8h8M8 12h8M8 16h5" />
-    </svg>
-  );
-}
-
-function IconExternal() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M7 17 17 7M8 7h9v9" />
-    </svg>
-  );
-}
-
-
-// ============================================================================
-
-
-
-function IconSearch() {
-
-  return (
-
-    <svg
-
-      viewBox="0 0 24 24"
-
-      fill="none"
-
-      stroke="currentColor"
-
-      strokeWidth={2}
-
-      strokeLinecap="round"
-
-      strokeLinejoin="round"
-
-      aria-hidden="true"
-
-    >
-
-      <circle
-
-        cx="11"
-
-        cy="11"
-
-        r="7"
-
-      />
-
-
-
-      <path d="m20 20-3.5-3.5" />
-
-    </svg>
-
-  );
-
-}
-
-
-
-function IconUser() {
-
-  return (
-
-    <svg
-
-      viewBox="0 0 24 24"
-
-      fill="none"
-
-      stroke="currentColor"
-
-      strokeWidth={2}
-
-      strokeLinecap="round"
-
-      strokeLinejoin="round"
-
-      aria-hidden="true"
-
-    >
-
-      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-
-
-
-      <circle
-
-        cx="12"
-
-        cy="7"
-
-        r="4"
-
-      />
-
-    </svg>
-
-  );
-
-}
-
-
-
-function IconMail() {
-
-  return (
-
-    <svg
-
-      viewBox="0 0 24 24"
-
-      fill="none"
-
-      stroke="currentColor"
-
-      strokeWidth={2}
-
-      strokeLinecap="round"
-
-      strokeLinejoin="round"
-
-      aria-hidden="true"
-
-    >
-
-      <rect
-
-        x="2"
-
-        y="4"
-
-        width="20"
-
-        height="16"
-
-        rx="2"
-
-      />
-
-
-
-      <path d="m22 6-10 7L2 6" />
-
-    </svg>
-
-  );
-
-}
-
-
-
-function IconGlobe() {
-
-  return (
-
-    <svg
-
-      viewBox="0 0 24 24"
-
-      fill="none"
-
-      stroke="currentColor"
-
-      strokeWidth={2}
-
-      strokeLinecap="round"
-
-      strokeLinejoin="round"
-
-      aria-hidden="true"
-
-    >
-
-      <circle
-
-        cx="12"
-
-        cy="12"
-
-        r="10"
-
-      />
-
-
-
-      <line
-
-        x1="2"
-
-        y1="12"
-
-        x2="22"
-
-        y2="12"
-
-      />
-
-
-
-      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10A15.3 15.3 0 0 1 12 2Z" />
-
-    </svg>
-
-  );
-
-}
-
-
-
-function IconLock() {
-
-  return (
-
-    <svg
-
-      viewBox="0 0 24 24"
-
-      fill="none"
-
-      stroke="currentColor"
-
-      strokeWidth={2}
-
-      strokeLinecap="round"
-
-      strokeLinejoin="round"
-
-      aria-hidden="true"
-
-    >
-
-      <rect
-
-        x="3"
-
-        y="11"
-
-        width="18"
-
-        height="11"
-
-        rx="2"
-
-      />
-
-
-
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-
-    </svg>
-
-  );
-
-}
-
-
-
-function IconEye() {
-
-  return (
-
-    <svg
-
-      viewBox="0 0 24 24"
-
-      fill="none"
-
-      stroke="currentColor"
-
-      strokeWidth={2}
-
-      strokeLinecap="round"
-
-      strokeLinejoin="round"
-
-      aria-hidden="true"
-
-    >
-
-      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-
-
-
-      <circle
-
-        cx="12"
-
-        cy="12"
-
-        r="3"
-
-      />
-
-    </svg>
-
-  );
-
-}
-
-
-
-function IconEyeOff() {
-
-  return (
-
-    <svg
-
-      viewBox="0 0 24 24"
-
-      fill="none"
-
-      stroke="currentColor"
-
-      strokeWidth={2}
-
-      strokeLinecap="round"
-
-      strokeLinejoin="round"
-
-      aria-hidden="true"
-
-    >
-
-      <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-6.5 0-10-7-10-7a18.6 18.6 0 0 1 4.22-5.06" />
-
-
-
-      <path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.16 3.19" />
-
-
-
-      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-
-
-
-      <line
-
-        x1="2"
-
-        y1="2"
-
-        x2="22"
-
-        y2="22"
-
-      />
-
-    </svg>
-
-  );
-
-}
-
-
-
-function IconUsers() {
-
-  return (
-
-    <svg
-
-      viewBox="0 0 24 24"
-
-      fill="none"
-
-      stroke="currentColor"
-
-      strokeWidth={2}
-
-      strokeLinecap="round"
-
-      strokeLinejoin="round"
-
-      aria-hidden="true"
-
-    >
-
-      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-
-
-
-      <circle
-
-        cx="9"
-
-        cy="7"
-
-        r="4"
-
-      />
-
-
-
-      <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-
-
-
-      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-
-    </svg>
-
-  );
-
-}
-
-
-
-function IconStore() {
-
-  return (
-
-    <svg
-
-      viewBox="0 0 24 24"
-
-      fill="none"
-
-      stroke="currentColor"
-
-      strokeWidth={2}
-
-      strokeLinecap="round"
-
-      strokeLinejoin="round"
-
-      aria-hidden="true"
-
-    >
-
-      <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
-
-
-
-      <path d="M3 6h18" />
-
-
-
-      <path d="M16 10a4 4 0 0 1-8 0" />
-
-    </svg>
-
-  );
-
-}
-
-
-
-function IconBuilding() {
-
-  return (
-
-    <svg
-
-      viewBox="0 0 24 24"
-
-      fill="none"
-
-      stroke="currentColor"
-
-      strokeWidth={2}
-
-      strokeLinecap="round"
-
-      strokeLinejoin="round"
-
-      aria-hidden="true"
-
-    >
-
-      <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" />
-
-
-
-      <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
-
-
-
-      <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />
-
-    </svg>
-
-  );
-
-}
-
-
-
-function IconBriefcase() {
-
-  return (
-
-    <svg
-
-      viewBox="0 0 24 24"
-
-      fill="none"
-
-      stroke="currentColor"
-
-      strokeWidth={2}
-
-      strokeLinecap="round"
-
-      strokeLinejoin="round"
-
-      aria-hidden="true"
-
-    >
-
-      <rect
-
-        x="2"
-
-        y="7"
-
-        width="20"
-
-        height="14"
-
-        rx="2"
-
-      />
-
-
-
-      <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
-
-    </svg>
-
-  );
-
-}
-
-
-
-function IconCap() {
-
-  return (
-
-    <svg
-
-      viewBox="0 0 24 24"
-
-      fill="none"
-
-      stroke="currentColor"
-
-      strokeWidth={2}
-
-      strokeLinecap="round"
-
-      strokeLinejoin="round"
-
-      aria-hidden="true"
-
-    >
-
-      <path d="M22 10 12 5 2 10l10 5 10-5Z" />
-
-
-
-      <path d="M6 12v5c0 1.5 2.5 3 6 3s6-1.5 6-3v-5" />
-
-    </svg>
-
-  );
-
 }

@@ -198,6 +198,22 @@ export class AuthRegistrationService {
 
     await this.securityService.validateNewPassword(password);
 
+    // The sign-up form promises this rule, so the server checks it too.
+    const lowered = String(password).toLowerCase();
+    const personal = [
+      normalizedFirstName,
+      normalizedLastName,
+      normalizedUsername,
+      normalizedEmail.split("@")[0] ?? "",
+    ]
+      .map((part) => part.toLowerCase())
+      .filter((part) => part.length >= 3);
+    if (personal.some((part) => lowered.includes(part))) {
+      throw new BadRequestException(
+        "Don't use your name, username or email in your password.",
+      );
+    }
+
     const hash = await bcrypt.hash(
       password,
       this.PASSWORD_BCRYPT_ROUNDS,
