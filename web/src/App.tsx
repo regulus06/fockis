@@ -26,6 +26,7 @@ import { RealestateRoutes } from "./routes/RealestateRoutes";
 import { CareersRoutes } from "./routes/CareersRoutes";
 import { HelpRoutes } from "./routes/HelpRoutes";
 import { ServicesSupportRoutes } from "./routes/ServicesSupportRoutes";
+import { PortfolioRoutes } from "./routes/PortfolioRoutes";
 import { WorkspaceRoutes } from "./routes/WorkspaceRoutes";
 import { PolicyCenterRoutes } from "./routes/PolicyCenterRoutes";
 import NotificationsPage from "./features/notifications/pages/NotificationsPage";
@@ -1092,6 +1093,9 @@ function FockisApp(): React.JSX.Element {
       ==================================================================== */}
 
       {ServicesSupportRoutes()}
+
+      {/* FOCKIS PORTFOLIO (/portfolio/*): own header, open to guests for public pages. */}
+      {PortfolioRoutes()}
 
       {/* ====================================================================
           PERSONAL WORKSPACE (/workspace/*): own navy sidebar, signed-in

@@ -5,13 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "newArchEnabled": true,
     "icon": "./assets/fockis-icon.png",
-    "splash": {
-      "image": "./assets/fockis-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#071B3A"
-    },
     "platforms": [
       "ios",
       "android",
@@ -43,6 +37,16 @@
       "eas": {
         "projectId": "7c3917a2-b39c-4086-a80f-c2edac41b7a1"
       }
-    }
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#071B3A",
+          "resizeMode": "contain",
+          "image": "./assets/fockis-icon.png"
+        }
+      ]
+    ]
   }
 }

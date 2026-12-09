@@ -271,3 +271,19 @@ export function zoneLabel(timeZone: string, at = new Date()): string {
     return timeZone;
   }
 }
+
+/**
+ * Portfolio & Career Development (Fockis Portfolio). Published, because the
+ * owner asked for this card; prices are not set here ("Free & paid options"
+ * is the note shown on the card) and are managed in the service editor.
+ */
+export const PORTFOLIO_CATEGORY = { slug: "portfolio-career", name: "Portfolio & Career Development", icon: "graduation", description: "Build your professional portfolio, showcase projects, labs, skills and certifications, and prepare for career opportunities." };
+export const PORTFOLIO_SERVICE = {
+  slug: "portfolio-career-development",
+  name: "Portfolio & Career Development",
+  icon: "graduation",
+  summary: "Build your professional portfolio, showcase projects, labs, skills and certifications, and prepare for career opportunities.",
+  description: "Create your own portfolio with Fockis Portfolio for free, or ask the Fockis team for help with setup, redesign, project documentation, your résumé and career preparation.",
+  included: ["Portfolio setup", "Portfolio redesign", "Project documentation", "Résumé assistance", "Portfolio review", "Certificate organization", "Custom domain assistance", "Career preparation", "Technical assistance"],
+  pricing: { mode: "quote", amount: null, currency: "USD", note: "Free & paid options" },
+};

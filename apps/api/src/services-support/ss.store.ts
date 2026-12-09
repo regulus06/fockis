@@ -19,7 +19,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { RolePermissions } from "../admin/rbac/role-permissions";
 import { ESCALATION_MINUTES, FINAL_STATUSES, NOTIFICATION_TYPE, REFERENCE_PREFIX, SS, STATUS_LABEL, type CaseKind } from "./ss.constants";
 import { DEFAULT_FAQS, DEFAULT_SERVICES, cleanPage, defaultPage } from "./ss.page";
-import { ADMIN_ASSISTANCE_NOTE, CATALOG_V2, INITIAL_CATALOG, slugify } from "./ss.catalog";
+import { ADMIN_ASSISTANCE_NOTE, CATALOG_V2, INITIAL_CATALOG, PORTFOLIO_CATEGORY, PORTFOLIO_SERVICE, slugify } from "./ss.catalog";
 import { SS_MODELS, type Lean } from "./ss.schemas";
 import { publicAppUrl } from "../config/public-url";
 
@@ -114,6 +114,7 @@ export class SsStore implements OnModuleInit, OnModuleDestroy {
     }
     await this.seedCatalog().catch((e) => this.logger.warn(`Catalog seeding skipped: ${String(e)}`));
     await this.seedCatalogV2().catch((e) => this.logger.warn(`Catalog v2 seeding skipped: ${String(e)}`));
+    await this.seedPortfolioService().catch((e) => this.logger.warn(`Portfolio service seeding skipped: ${String(e)}`));
     const exists = await this.page.exists({ _id: "main" });
     if (!exists) {
       const cfg = defaultPage();
@@ -191,6 +192,19 @@ export class SsStore implements OnModuleInit, OnModuleDestroy {
       }
     }
     await this.counters.create({ _id: "seed:catalog-v2", seq: 0 });
+  }
+
+  /** Adds the Portfolio & Career Development category and service once (never overwrites an edited one). */
+  async seedPortfolioService() {
+    const Cat = this.categories;
+    if (!Cat) return;
+    if (await this.counters.exists({ _id: "seed:portfolio-v1" })) return;
+    let cat = (await Cat.findOne({ slug: PORTFOLIO_CATEGORY.slug }).lean().exec()) as Lean | null;
+    if (!cat) cat = (await Cat.create({ ...PORTFOLIO_CATEGORY, order: Number(await Cat.countDocuments({})), active: true })).toObject();
+    if (!(await this.services.exists({ slug: PORTFOLIO_SERVICE.slug }))) {
+      await this.services.create({ ...PORTFOLIO_SERVICE, status: "published", available: true, categoryId: cat!._id, order: 3000, actions: ["request", "book"], deliveryMethods: ["remote"] });
+    }
+    await this.counters.create({ _id: "seed:portfolio-v1", seq: 0 });
   }
 
   async tick(now = new Date()) {

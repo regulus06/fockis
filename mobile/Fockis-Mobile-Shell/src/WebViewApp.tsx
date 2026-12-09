@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Button,
   Platform,
   StyleSheet,
   Text,
@@ -78,6 +79,12 @@ export default function WebViewApp() {
   useEffect(() => {
     if (Platform.OS === "web") return;
     let off: (() => void) | undefined;
+    const startupTimer = setTimeout(() => {
+      setBoot((current) => current ?? {
+        url: WEBSITE_URL,
+        native: JSON.stringify({ platform: Platform.OS })
+      });
+    }, 10000);
     (async () => {
       await initialNotificationCommand();
       const pending: CallCommand | null = await takePendingCommand();
@@ -86,7 +93,8 @@ export default function WebViewApp() {
         ? `${WEBSITE_URL}/messages?call=${encodeURIComponent(pending.callId)}${pending.action === "accept" || pending.action === "decline" ? `&callAction=${pending.action}` : ""}`
         : WEBSITE_URL;
       const native = JSON.stringify({ platform: Platform.OS, deviceId: device.deviceId, appVersion: device.appVersion });
-      setBoot({ url, native });
+      clearTimeout(startupTimer);
+      setBoot((current) => current ?? { url, native });
 
       await setupIos((voipToken) => {
         tokens.current.voipToken = voipToken;
@@ -101,8 +109,15 @@ export default function WebViewApp() {
         offToken();
         offForeground();
       };
-    })();
+    })().catch((error) => {
+      console.warn("[Fockis Mobile] Startup error:", error);
+      setBoot((current) => current ?? {
+        url: WEBSITE_URL,
+        native: JSON.stringify({ platform: Platform.OS })
+      });
+    });
     return () => {
+      clearTimeout(startupTimer);
       off?.();
       setCommandSink(null);
     };
@@ -112,6 +127,12 @@ export default function WebViewApp() {
 
   const onMessage = useCallback(
     async (event: WebViewMessageEvent) => {
+      try {
+        const origin = new URL(event.nativeEvent.url).origin;
+        if (!["https://fockis.com", "https://www.fockis.com"].includes(origin)) return;
+      } catch {
+        return;
+      }
       let message: { type?: string; [key: string]: unknown };
       try {
         message = JSON.parse(event.nativeEvent.data);
@@ -120,7 +141,7 @@ export default function WebViewApp() {
       }
       if (message.type === "fockis:auth") {
         signedIn.current = Boolean(message.signedIn);
-        if (typeof message.apiUrl === "string") await rememberApiUrl(message.apiUrl);
+        if (message.apiUrl === "https://fockis.onrender.com") await rememberApiUrl(message.apiUrl);
         if (signedIn.current && Platform.OS === "android" && !tokens.current.pushToken) {
           tokens.current.pushToken = (await collectAndroidToken()) ?? undefined;
         }
@@ -156,6 +177,10 @@ export default function WebViewApp() {
         <Text style={styles.errorText}>
           Check your internet connection and try again.
         </Text>
+        <Button title="Try again" onPress={() => {
+          loaded.current = false;
+          setError(false);
+        }} />
       </View>
     );
   }
@@ -182,7 +207,7 @@ export default function WebViewApp() {
       allowsInlineMediaPlayback
       allowsFullscreenVideo
       mediaPlaybackRequiresUserAction={false}
-      mediaCapturePermissionGrantType="grant"
+      mediaCapturePermissionGrantType="prompt"
       originWhitelist={["https://*", "http://*"]}
       injectedJavaScriptBeforeContentLoaded={`window.__FOCKIS_NATIVE__ = ${boot.native}; true;`}
       onMessage={onMessage}
@@ -193,6 +218,10 @@ export default function WebViewApp() {
         void pushTokensToWeb();
       }}
       onError={() => setError(true)}
+      onContentProcessDidTerminate={() => {
+        loaded.current = false;
+        setError(true);
+      }}
       onHttpError={(event) => {
         console.error(
           "[Fockis Mobile] HTTP error:",
@@ -246,3 +275,10 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
 });
+
+
+
+
+
+
+

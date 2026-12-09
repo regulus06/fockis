@@ -265,7 +265,7 @@ describe("catalog second pass", () => {
       const row = services.find((s: any) => s.name === name);
       expect(row).toBeTruthy();
     }
-    const added = services.filter((s: any) => s.order >= 2000);
+    const added = services.filter((s: any) => s.order >= 2000 && s.slug !== "portfolio-career-development");
     expect(added.every((s: any) => s.status === "draft" && s.pricing.amount === null)).toBe(true);
     const before = services.length;
     await t.store.seed();

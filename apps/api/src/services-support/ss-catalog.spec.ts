@@ -54,18 +54,31 @@ async function publish(t: any, slug: string, over: Record<string, any> = {}) {
 }
 
 describe("initial catalog", () => {
+  it("adds the published Portfolio & Career Development service once, without a price", async () => {
+    const t = await setup();
+    const s = svc(t, "portfolio-career-development");
+    expect(s).toMatchObject({ status: "published", pricing: { mode: "quote", amount: null, note: "Free & paid options" } });
+    expect(t.cats.rows.find((c: any) => c.slug === "portfolio-career")?.name).toBe("Portfolio & Career Development");
+    await t.store.seedPortfolioService();
+    expect((t.store.services as any).rows.filter((r: any) => r.slug === "portfolio-career-development")).toHaveLength(1);
+    const pub = await t.pub.catalog({});
+    expect(pub.items.map((x: any) => x.slug)).toContain("portfolio-career-development");
+    expect((await t.pub.serviceBySlug("portfolio-career-development")).name).toBe("Portfolio & Career Development");
+  });
+
   it("creates the 10 categories and their services as unpublished drafts without prices — once", async () => {
     const t = await setup();
     expect(t.cats.rows.map((c: any) => c.name).slice(0, INITIAL_CATALOG.length)).toEqual(INITIAL_CATALOG.map((c) => c.name));
     // Second pass (IT Support & Remote Assist): Account Security is added after the originals.
-    expect(t.cats.rows.map((c: any) => c.slug).slice(INITIAL_CATALOG.length)).toEqual(["account-security"]);
-    const drafts = (t.store.services as any).rows.filter((r: any) => r.categoryId);
+    expect(t.cats.rows.map((c: any) => c.slug).slice(INITIAL_CATALOG.length)).toEqual(["account-security", "portfolio-career"]);
+    // (The Portfolio & Career Development service is the one published exception.)
+    const drafts = (t.store.services as any).rows.filter((r: any) => r.categoryId && r.slug !== "portfolio-career-development");
     expect(drafts.length).toBeGreaterThan(70);
     expect(drafts.every((r: any) => r.status === "draft" && r.pricing.amount === null)).toBe(true);
     await t.store.seed();
-    expect((t.store.services as any).rows.filter((r: any) => r.categoryId)).toHaveLength(drafts.length);
+    expect((t.store.services as any).rows.filter((r: any) => r.categoryId && r.slug !== "portfolio-career-development")).toHaveLength(drafts.length);
     // The ten original published services are untouched.
-    expect((t.store.services as any).rows.filter((r: any) => r.status === "published")).toHaveLength(10);
+    expect((t.store.services as any).rows.filter((r: any) => r.status === "published" && r.slug !== "portfolio-career-development")).toHaveLength(10);
   });
 
   it("administrative assistance carries the 'not legal/medical/financial advice' notice", async () => {
@@ -77,11 +90,12 @@ describe("initial catalog", () => {
     const t = await setup();
     const before = await t.pub.catalog({});
     expect(before.items.some((x: any) => x.slug === "computer-troubleshooting")).toBe(false);
-    expect(before.categories).toEqual([]);
+    // Only the published Portfolio & Career Development category is visible before anything else is published.
+    expect(before.categories.map((c: any) => c.slug)).toEqual(["portfolio-career"]);
     await expect(t.pub.serviceBySlug("computer-troubleshooting")).rejects.toBeInstanceOf(NotFoundException);
     await publish(t, "computer-troubleshooting", { popular: true });
     const after = await t.pub.catalog({});
-    expect(after.categories.map((c: any) => c.name)).toEqual(["IT & Computer Support"]);
+    expect(after.categories.map((c: any) => c.name)).toEqual(["IT & Computer Support", "Portfolio & Career Development"]);
     expect(after.popular.map((x: any) => x.slug)).toEqual(["computer-troubleshooting"]);
   });
 });
@@ -190,7 +204,7 @@ describe("Help & Support home", () => {
     await t.pub.submit("service_request", { ...{ firstName: "Jean", lastName: "Pierre", email: "jean@example.org", customerType: "individual", description: "My computer is very slow every morning.", consents: OK }, serviceIds: [String(s._id)] }, [], { userId: CUSTOMER, ip: null });
     const guest = await t.pub.hub(null);
     expect(guest.mine).toBeNull();
-    expect(guest.categories.map((c: any) => c.name)).toEqual(["IT & Computer Support"]);
+    expect(guest.categories.map((c: any) => c.name)).toEqual(["IT & Computer Support", "Portfolio & Career Development"]);
     expect(guest.availability?.state).toBe("unavailable"); // booking not enabled yet
     const me = await t.pub.hub(CUSTOMER);
     expect(me.mine).toMatchObject({ open: 1 });

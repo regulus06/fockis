@@ -5,7 +5,7 @@
 ============================================================================ */
 
 import { Platform } from "react-native";
-import notifee from "@notifee/react-native";
+
 
 import { handleCallPush, handleNotifeeEvent } from "./nativeCalls";
 
@@ -25,10 +25,12 @@ if (Platform.OS === "android") {
   }
 
   try {
-    notifee.onBackgroundEvent(async ({ type, detail }) => {
+    (require("@notifee/react-native") as typeof import("@notifee/react-native")).default.onBackgroundEvent(async ({ type, detail }) => {
       await handleNotifeeEvent(type, detail as never);
     });
   } catch {
     /* Notifee unavailable in this build */
   }
 }
+
+
