@@ -126,7 +126,8 @@ export const portfolioApi = {
     const form = new FormData();
     form.append("file", file);
     for (const [k, v] of Object.entries(meta)) if (v !== undefined && v !== null) form.append(k, String(v));
-    return api.post("/portfolio/me/files", form, { signal, onUploadProgress: (e: { loaded: number; total?: number }) => onProgress(e.total ? Math.round((e.loaded / e.total) * 100) : 0) }).then((r: { data: PFile }) => r.data);
+    // The shared client defaults to JSON and a 15-second timeout: a file needs multipart and more time.
+    return api.post("/portfolio/me/files", form, { signal, timeout: 600_000, headers: { "Content-Type": "multipart/form-data" }, onUploadProgress: (e: { loaded: number; total?: number }) => onProgress(e.total ? Math.round((e.loaded / e.total) * 100) : 0) }).then((r: { data: PFile }) => r.data);
   },
   catalog: async (): Promise<{ fields: { key: string; name: string; icon: string }[]; templates: { key: string; name: string; description: string; field: string; accent: string; premium: boolean; isDefault: boolean }[] }> =>
     (await api.get("/portfolio/public/catalog")).data,

@@ -425,19 +425,32 @@ export default function ProjectEditor() {
 
           <section className="pf-panel">
             <h2>Cover image</h2>
-            {images.length ? (
+            <p className="pf-muted">Shown on your project card and at the top of the project page. Without a choice, your first image is used.</p>
+            <FileUploader
+              meta={{ itemId: id, category: "cover", visibility: "public" }}
+              accept=".png,.jpg,.jpeg,.webp"
+              label="Upload cover image"
+              multiple={false}
+              onUploaded={(f) => {
+                setFiles((fs) => [f, ...fs]);
+                change({ coverFileId: f.id });
+              }}
+            />
+            {images.length > 0 && (
               <div className="pf-coverpick" role="radiogroup" aria-label="Cover image">
                 <button type="button" role="radio" aria-checked={!form.coverFileId} className={!form.coverFileId ? "is-on" : undefined} onClick={() => change({ coverFileId: "" })}>
-                  <ImageIcon size={18} aria-hidden="true" /> Drawn cover
+                  <span className="pf-coverpick__auto" aria-hidden="true">
+                    <ImageIcon size={18} />
+                  </span>
+                  Automatic
                 </button>
                 {images.map((f) => (
-                  <button key={f.id} type="button" role="radio" aria-checked={form.coverFileId === f.id} className={form.coverFileId === f.id ? "is-on" : undefined} onClick={() => change({ coverFileId: f.id })}>
-                    {f.name}
+                  <button key={f.id} type="button" role="radio" aria-checked={form.coverFileId === f.id} className={form.coverFileId === f.id ? "is-on" : undefined} onClick={() => change({ coverFileId: f.id })} title={f.name}>
+                    <CoverThumb file={f} />
+                    <span>{f.name}</span>
                   </button>
                 ))}
               </div>
-            ) : (
-              <p className="pf-muted">Upload an image above to use it as the cover.</p>
             )}
           </section>
 
@@ -479,4 +492,20 @@ export default function ProjectEditor() {
       )}
     </div>
   );
+}
+
+/** Small preview of an uploaded image (owner-only signed link). */
+function CoverThumb({ file }: { file: PFile }) {
+  const [src, setSrc] = useState("");
+  useEffect(() => {
+    let live = true;
+    portfolioApi.fileUrl(file.id).then(
+      (r) => live && setSrc(r.url),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [file.id]);
+  return src ? <img src={src} alt="" className="pf-coverpick__thumb" /> : <span className="pf-coverpick__thumb" aria-hidden="true" />;
 }

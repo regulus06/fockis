@@ -329,10 +329,11 @@ export function projectItem(it: Lean, files: Map<string, Lean>, opts: { preview?
   if (it.kind === "project" || it.kind === "lab") {
     const out: Lean = { ...base, slug: it.slug, status: it.status, publishedAt: it.publishedAt ?? null };
     for (const k of PROJECT_PUBLIC_KEYS) out[k] = d[k];
-    out.cover = pick(files.get(String(d.coverFileId)));
     out.files = (it.fileIds ?? [])
       .map((id: string) => pick(files.get(String(id))))
       .filter(Boolean);
+    // The chosen cover, or else the project's first image, so cards show a picture without an extra step.
+    out.cover = pick(files.get(String(d.coverFileId))) ?? out.files.find((f: Lean) => /^image\//.test(String(f.mime ?? ""))) ?? null;
     return out;
   }
   if (it.kind === "certificate") {

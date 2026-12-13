@@ -2025,6 +2025,7 @@ article.pf-tplcard {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  margin-top: 10px;
   button {
     display: flex;
     align-items: center;
@@ -2044,7 +2045,22 @@ article.pf-tplcard {
       background: $soft;
       font-weight: 600;
     }
+    > span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
+}
+.pf-coverpick__thumb,
+.pf-coverpick__auto {
+  flex: none;
+  width: 56px;
+  height: 36px;
+  border-radius: 4px;
+  object-fit: cover;
+  background: $soft;
+  display: grid;
+  place-items: center;
 }
 .pf-table--edit {
   td {

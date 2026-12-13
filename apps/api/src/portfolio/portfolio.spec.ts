@@ -6,7 +6,7 @@ import { Types } from "mongoose";
 
 import { fakeModel } from "../org/invitations/invitations.fake";
 import { PortfolioFilesService } from "./portfolio-files.service";
-import { checkUpload, cleanItem, safeUrl, usernameProblem, youtubeId } from "./portfolio.rules";
+import { checkUpload, cleanItem, projectItem, safeUrl, usernameProblem, youtubeId } from "./portfolio.rules";
 import { PortfolioService } from "./portfolio.service";
 
 const id = () => new Types.ObjectId().toHexString();
@@ -139,6 +139,21 @@ describe("portfolio rules", () => {
     expect(d.links).toEqual([{ label: "Repo", url: "https://gitlab.com/x" }]);
     expect(d.tools).toEqual(["Packet Tracer", "Wireshark"]);
     expect(() => cleanItem("project", { title: "" })).toThrow("title");
+  });
+
+  it("uses the chosen cover, else the first public image, never a private or unchecked one", () => {
+    const f = (id: string, mime: string, extra: Record<string, unknown> = {}) => ({ _id: id, originalName: id, mime, visibility: "public", scanStatus: "sanitized", ...extra });
+    const files = new Map<string, any>([
+      ["doc", f("doc", "application/pdf", { scanStatus: "clean" })],
+      ["hidden", f("hidden", "image/png", { visibility: "private" })],
+      ["a", f("a", "image/png")],
+      ["b", f("b", "image/jpeg")],
+    ]);
+    const item = (data: Record<string, unknown>) => ({ _id: "i1", kind: "project", slug: "x", status: "completed", visibility: "public", published: true, fileIds: ["doc", "hidden", "a", "b"], data });
+    expect(projectItem(item({}), files)!.cover.id).toBe("a");
+    expect(projectItem(item({ coverFileId: "b" }), files)!.cover.id).toBe("b");
+    expect(projectItem(item({ coverFileId: "hidden" }), files)!.cover.id).toBe("a");
+    expect(projectItem({ ...item({}), fileIds: ["doc"] }, files)!.cover).toBeNull();
   });
 
   it("refuses programs and mismatched files", () => {

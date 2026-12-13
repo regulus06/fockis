@@ -121,7 +121,7 @@ export const adminGcApi = {
   uploadGiftImage: async (id: string, file: File) => {
     const f = new FormData();
     f.append("file", file);
-    return (await api.post(`/admin/gifts-coins/gifts/${id}/image`, f)).data;
+    return (await api.post(`/admin/gifts-coins/gifts/${id}/image`, f, { timeout: 120_000, headers: { "Content-Type": "multipart/form-data" } })).data;
   },
   packages: async () => (await api.get("/admin/gifts-coins/packages")).data,
   createPackage: async (body: Lean) => (await api.post("/admin/gifts-coins/packages", body)).data,
