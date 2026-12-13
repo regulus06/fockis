@@ -21,6 +21,7 @@ import {
 
 import { getToken } from "../../utils/auth";
 import { Initials } from "./PortfolioHeader";
+import { DifficultyTabs, ProjectCard as SharedProjectCard, cardFromEntry } from "./discovery";
 import { portfolioApi, publicFileUrl, type Lean, type PublicView } from "./portfolioApi";
 
 export type ViewMode = "public" | "preview" | "example";
@@ -194,21 +195,25 @@ export function Avatar({ profile, username, mode, size = 176 }: { profile: Lean;
   return url ? <img src={url} alt="" className="pf-photo" style={{ width: size, height: size }} /> : <Initials name={profile.fullName ?? ""} size={size} />;
 }
 
-export function ProjectCard({ p, username, mode, base }: { p: Lean; username: string; mode: ViewMode; base: string }) {
+/** The shared Fockis project card for a project in this portfolio (same design as the homepage). */
+export function ProjectCard({ p, username, mode, base, profile, views }: { p: Lean; username: string; mode: ViewMode; base: string; profile?: Lean; views?: number }) {
+  return <SharedProjectCard card={cardFromEntry(p, username, profile ?? {}, views)} mode={mode} to={`${base}/projects/${p.slug}`} />;
+}
+
+/** All projects with the All / Beginner / Intermediate / Advanced / Expert filter. */
+export function ProjectsByLevel({ list, username, mode, base, profile, views }: { list: Lean[]; username: string; mode: ViewMode; base: string; profile?: Lean; views?: Record<string, number> }) {
+  const [level, setLevel] = useState("");
+  const shown = list.filter((x) => !level || x.difficulty === level);
   return (
-    <Link to={`${base}/projects/${p.slug}`} className="pf-pcard">
-      <ProjectCover p={p} username={username} mode={mode} />
-      <div className="pf-pcard__body">
-        <div>
-          <strong>{p.title}</strong>
-          {p.draft && <span className="pf-tag pf-tag--draft">Not public</span>}
-          {p.summary && <p>{p.summary}</p>}
-          <span className="pf-pcard__tools">{(p.tools ?? []).slice(0, 3).join(" · ")}</span>
-          {p.difficulty && <span className="pf-tag">{DIFF[p.difficulty]}</span>}
-        </div>
-        <ArrowRight size={18} aria-hidden="true" />
+    <>
+      <DifficultyTabs value={level} onChange={setLevel} />
+      <div className="pf-cardgrid pf-cardgrid--site">
+        {shown.map((x) => (
+          <ProjectCard key={x.id} p={x} username={username} mode={mode} base={base} profile={profile} views={views?.[x.id]} />
+        ))}
       </div>
-    </Link>
+      {!shown.length && <p className="pf-muted">No projects at this level.</p>}
+    </>
   );
 }
 
@@ -255,7 +260,7 @@ const TABS: { key: string; label: string; always?: boolean }[] = [
   { key: "contact", label: "Contact" },
 ];
 
-export default function PortfolioView({ view, username, mode, owner, basePath }: { view: PublicView; username: string; mode: ViewMode; owner?: boolean; basePath: string }) {
+export default function PortfolioView({ view, username, mode, owner, basePath, views }: { view: PublicView; username: string; mode: ViewMode; owner?: boolean; basePath: string; views?: Record<string, number> }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState("overview");
   const [shared, setShared] = useState(false);
@@ -276,6 +281,8 @@ export default function PortfolioView({ view, username, mode, owner, basePath }:
     contact: !hidden.has("contact") && view.contact?.enabled === true,
   };
   const tabs = TABS.filter((t) => t.always || has[t.key]);
+  // The owner chose Featured Projects; otherwise one list of all projects.
+  const curated = (c?.featuredProjectIds ?? []).length > 0 && view.featured.length > 0;
   const order: string[] = (c?.sectionOrder ?? []).filter((s: string) => !hidden.has(s));
   const style = useMemo(() => ({ "--pf-accent": ACCENT[c?.accent ?? "navy"] ?? ACCENT.navy }) as CSSProperties, [c?.accent]);
 
@@ -324,18 +331,30 @@ export default function PortfolioView({ view, username, mode, owner, basePath }:
         return (
           <section key={key} id="pf-sec-projects" className="pf-psec">
             <div className="pf-psec__head">
-              <h2>{view.featured.length ? "Featured Projects" : "Projects"}</h2>
+              <h2>{curated ? "Featured Projects" : "Projects"}</h2>
               {view.projects.length + view.labs.length > 3 && (
                 <Link to={`${basePath}/projects`} className="pf-link">
                   View All Projects <ArrowRight size={16} aria-hidden="true" />
                 </Link>
               )}
             </div>
-            <div className="pf-grid3">
-              {(view.featured.length ? view.featured : view.projects).slice(0, 6).map((x) => (
-                <ProjectCard key={x.id} p={x} username={username} mode={mode} base={basePath} />
-              ))}
-            </div>
+            {curated ? (
+              <>
+                <div className="pf-cardgrid pf-cardgrid--site">
+                  {view.featured.slice(0, 6).map((x) => (
+                    <ProjectCard key={x.id} p={x} username={username} mode={mode} base={basePath} profile={p} views={views?.[x.id]} />
+                  ))}
+                </div>
+                {view.projects.length > 0 && (
+                  <>
+                    <h3 className="pf-psec__sub">All Projects</h3>
+                    <ProjectsByLevel list={view.projects} username={username} mode={mode} base={basePath} profile={p} views={views} />
+                  </>
+                )}
+              </>
+            ) : (
+              <ProjectsByLevel list={view.projects.length ? view.projects : view.featured} username={username} mode={mode} base={basePath} profile={p} views={views} />
+            )}
           </section>
         );
       case "labs":
@@ -344,7 +363,7 @@ export default function PortfolioView({ view, username, mode, owner, basePath }:
             <h2>Labs</h2>
             <div className="pf-grid3">
               {view.labs.map((x) => (
-                <ProjectCard key={x.id} p={x} username={username} mode={mode} base={basePath} />
+                <ProjectCard key={x.id} p={x} username={username} mode={mode} base={basePath} profile={p} views={views?.[x.id]} />
               ))}
             </div>
           </section>
@@ -630,14 +649,14 @@ export default function PortfolioView({ view, username, mode, owner, basePath }:
   );
 }
 
-function ReportDialog({ username, onClose }: { username: string; onClose: () => void }) {
+export function ReportDialog({ username, onClose, projectSlug }: { username: string; onClose: () => void; projectSlug?: string }) {
   const [reason, setReason] = useState("inappropriate");
   const [details, setDetails] = useState("");
   const [state, setState] = useState<"idle" | "sent" | "error">("idle");
   return (
     <div className="pf-modal" role="dialog" aria-modal="true" aria-labelledby="pf-report-t" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="pf-modal__box">
-        <h2 id="pf-report-t">Report this portfolio</h2>
+        <h2 id="pf-report-t">{projectSlug ? "Report this project" : "Report this portfolio"}</h2>
         {state === "sent" ? (
           <p>Thanks — Fockis will review it.</p>
         ) : (
@@ -649,6 +668,7 @@ function ReportDialog({ username, onClose }: { username: string; onClose: () => 
                 <option value="inappropriate">Inappropriate content</option>
                 <option value="copyright">Copied work</option>
                 <option value="private_information">Shares private information</option>
+                {projectSlug && <option value="misleading_difficulty">Misleading difficulty level</option>}
                 <option value="spam">Spam</option>
                 <option value="other">Other</option>
               </select>
@@ -665,7 +685,7 @@ function ReportDialog({ username, onClose }: { username: string; onClose: () => 
             Close
           </button>
           {state !== "sent" && (
-            <button type="button" className="pf-btn pf-btn--primary" onClick={() => portfolioApi.report(username, reason, details).then(() => setState("sent"), () => setState("error"))}>
+            <button type="button" className="pf-btn pf-btn--primary" onClick={() => portfolioApi.report(username, reason, details, projectSlug).then(() => setState("sent"), () => setState("error"))}>
               Send report
             </button>
           )}

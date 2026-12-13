@@ -4,9 +4,14 @@ import { Throttle } from "@nestjs/throttler";
 import type { Response } from "express";
 import { memoryStorage } from "multer";
 
+import { Permission } from "../admin/rbac/permissions.enum";
+import { Permissions } from "../admin/rbac/permissions.decorator";
+import { RbacGuard } from "../admin/rbac/rbac.guard";
+import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { OptionalJwtAuthGuard } from "../auth/optional-jwt-auth.guard";
 import { Public } from "../auth/public.decorator";
-import { actorId } from "../reports/utils/actor";
+import { actorId, hasPermission, type Actor } from "../reports/utils/actor";
+import { PortfolioAdminService } from "./portfolio-admin.service";
 import { PortfolioFilesService } from "./portfolio-files.service";
 import { PortfolioService } from "./portfolio.service";
 
@@ -127,6 +132,11 @@ export class PortfolioOwnerController {
     return this.portfolio.publishItem(me(req), id, body ?? {});
   }
 
+  @Get("item/:id/exposure")
+  exposure(@Req() req: any, @Param("id") id: string) {
+    return this.portfolio.itemExposure(me(req), id);
+  }
+
   @Post("item/:id/unpublish")
   unpublishItem(@Req() req: any, @Param("id") id: string) {
     return this.portfolio.unpublishItem(me(req), id);
@@ -176,11 +186,50 @@ export class PortfolioPublicController {
     return this.portfolio.catalog();
   }
 
+  /** Public portfolios (Discover Public Portfolios / Explore → Portfolios). */
   @Public()
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Get("explore")
   explore(@Query() q: Record<string, string>) {
     return this.portfolio.explore(q ?? {});
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Get("portfolios")
+  portfolios(@Query() q: Record<string, string>) {
+    return this.portfolio.explore(q ?? {});
+  }
+
+  /** Published projects: homepage, Explore → Projects, field pages, search. */
+  @Public()
+  @Throttle({ default: { limit: 90, ttl: 60_000 } })
+  @Get("projects")
+  projects(@Query() q: Record<string, string>) {
+    return this.portfolio.publicProjects(q ?? {});
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Get("facets")
+  facets() {
+    return this.portfolio.facets();
+  }
+
+  /** Tiny version stamp; open pages poll it and refetch only when public results changed. */
+  @Public()
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get("changes")
+  changes() {
+    return this.portfolio.changes();
+  }
+
+  /** Portfolio section of a Fockis profile (only when the owner shows it and it's public). */
+  @Public()
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get("by-user/:userId")
+  byUser(@Param("userId") userId: string) {
+    return this.portfolio.byUser(userId);
   }
 
   @Public()
@@ -215,7 +264,7 @@ export class PortfolioPublicController {
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Post("p/:username/view")
   recordView(@Req() req: any, @Param("username") username: string, @Body() body: Record<string, unknown>) {
-    return this.portfolio.recordView(username, body ?? {}, actorId(req?.user) || null, String(req?.headers?.["user-agent"] ?? ""));
+    return this.portfolio.recordView(username, body ?? {}, actorId(req?.user) || null, String(req?.headers?.["user-agent"] ?? ""), String(req?.ip ?? ""));
   }
 
   @Public()
@@ -224,5 +273,162 @@ export class PortfolioPublicController {
   @Post("p/:username/report")
   report(@Req() req: any, @Param("username") username: string, @Body() body: Record<string, unknown>) {
     return this.portfolio.report(username, body ?? {}, actorId(req?.user) || null);
+  }
+}
+
+/** Saved projects (signed-in visitors). */
+@Controller("portfolio/saved")
+export class PortfolioSavedController {
+  constructor(private readonly portfolio: PortfolioService) {}
+
+  @Get()
+  list(@Req() req: any) {
+    return this.portfolio.savedProjects(me(req));
+  }
+
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Post(":id")
+  save(@Req() req: any, @Param("id") id: string) {
+    return this.portfolio.toggleSave(me(req), id, true);
+  }
+
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Delete(":id")
+  unsave(@Req() req: any, @Param("id") id: string) {
+    return this.portfolio.toggleSave(me(req), id, false);
+  }
+}
+
+/** Admin Center → Portfolio Management. */
+@Controller("admin/portfolio")
+@UseGuards(JwtAuthGuard, RbacGuard)
+export class PortfolioAdminController {
+  constructor(private readonly admin: PortfolioAdminService) {}
+
+  /** Which Portfolio Management permissions the signed-in staff member has. */
+  @Get("me")
+  perms(@Req() req: any) {
+    const actor = (req?.user ?? {}) as Actor;
+    return { view: hasPermission(actor, Permission.PORTFOLIO_VIEW), moderate: hasPermission(actor, Permission.PORTFOLIO_MODERATE), feature: hasPermission(actor, Permission.PORTFOLIO_FEATURE), settings: hasPermission(actor, Permission.PORTFOLIO_SETTINGS_MANAGE) };
+  }
+
+  @Get("overview")
+  @Permissions(Permission.PORTFOLIO_VIEW)
+  overview() {
+    return this.admin.overview();
+  }
+
+  @Get("analytics")
+  @Permissions(Permission.PORTFOLIO_VIEW)
+  analytics(@Query("days") days: string) {
+    return this.admin.analytics(Number(days) || 30);
+  }
+
+  @Get("portfolios")
+  @Permissions(Permission.PORTFOLIO_VIEW)
+  portfolios(@Query() q: Record<string, string>) {
+    return this.admin.portfolios(q ?? {});
+  }
+
+  @Get("projects")
+  @Permissions(Permission.PORTFOLIO_VIEW)
+  projects(@Query() q: Record<string, string>) {
+    return this.admin.projects(q ?? {});
+  }
+
+  @Post("portfolios/:id/feature")
+  @Permissions(Permission.PORTFOLIO_FEATURE)
+  featurePortfolio(@Req() req: any, @Param("id") id: string, @Body() b: Record<string, unknown>) {
+    return this.admin.featurePortfolio(me(req), id, b?.featured !== false);
+  }
+
+  @Post("projects/:id/feature")
+  @Permissions(Permission.PORTFOLIO_FEATURE)
+  featureProject(@Req() req: any, @Param("id") id: string, @Body() b: Record<string, unknown>) {
+    return this.admin.featureProject(me(req), id, b?.featured !== false);
+  }
+
+  @Post("portfolios/:id/suspend")
+  @Permissions(Permission.PORTFOLIO_MODERATE)
+  suspendPortfolio(@Req() req: any, @Param("id") id: string, @Body() b: Record<string, unknown>) {
+    return this.admin.suspendPortfolio(me(req), id, b ?? {});
+  }
+
+  @Post("portfolios/:id/restore")
+  @Permissions(Permission.PORTFOLIO_MODERATE)
+  restorePortfolio(@Req() req: any, @Param("id") id: string) {
+    return this.admin.restorePortfolio(me(req), id);
+  }
+
+  @Post("projects/:id/suspend")
+  @Permissions(Permission.PORTFOLIO_MODERATE)
+  suspendProject(@Req() req: any, @Param("id") id: string, @Body() b: Record<string, unknown>) {
+    return this.admin.suspendProject(me(req), id, b ?? {});
+  }
+
+  @Post("projects/:id/restore")
+  @Permissions(Permission.PORTFOLIO_MODERATE)
+  restoreProject(@Req() req: any, @Param("id") id: string) {
+    return this.admin.restoreProject(me(req), id);
+  }
+
+  @Post("projects/:id/approve")
+  @Permissions(Permission.PORTFOLIO_MODERATE)
+  approveProject(@Req() req: any, @Param("id") id: string) {
+    return this.admin.approveProject(me(req), id);
+  }
+
+  @Post("projects/:id/difficulty")
+  @Permissions(Permission.PORTFOLIO_MODERATE)
+  difficulty(@Req() req: any, @Param("id") id: string, @Body() b: Record<string, unknown>) {
+    return this.admin.correctDifficulty(me(req), id, b ?? {});
+  }
+
+  @Get("reports")
+  @Permissions(Permission.PORTFOLIO_VIEW)
+  reports(@Query() q: Record<string, string>) {
+    return this.admin.reports(q ?? {});
+  }
+
+  @Post("reports/:id/resolve")
+  @Permissions(Permission.PORTFOLIO_MODERATE)
+  resolve(@Req() req: any, @Param("id") id: string, @Body() b: Record<string, unknown>) {
+    return this.admin.resolveReport(me(req), id, b ?? {});
+  }
+
+  @Get("settings")
+  @Permissions(Permission.PORTFOLIO_VIEW)
+  settings() {
+    return this.admin.settings();
+  }
+
+  @Patch("settings")
+  @Permissions(Permission.PORTFOLIO_SETTINGS_MANAGE)
+  updateSettings(@Req() req: any, @Body() b: Record<string, unknown>) {
+    return this.admin.updateSettings(me(req), b ?? {});
+  }
+
+  @Get("fields")
+  @Permissions(Permission.PORTFOLIO_VIEW)
+  fields() {
+    return this.admin.fields();
+  }
+
+  @Post("fields")
+  @Permissions(Permission.PORTFOLIO_SETTINGS_MANAGE)
+  createField(@Req() req: any, @Body() b: Record<string, unknown>) {
+    return this.admin.createField(me(req), b ?? {});
+  }
+
+  @Patch("fields/:key")
+  @Permissions(Permission.PORTFOLIO_SETTINGS_MANAGE)
+  updateField(@Req() req: any, @Param("key") key: string, @Body() b: Record<string, unknown>) {
+    return this.admin.updateField(me(req), key, b ?? {});
+  }
+
+  @Get("audit")
+  @Permissions(Permission.PORTFOLIO_VIEW)
+  audit(@Query() q: Record<string, string>) {
+    return this.admin.auditLog(q ?? {});
   }
 }

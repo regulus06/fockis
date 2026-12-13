@@ -254,6 +254,15 @@ export const PERMISSIONS = {
   GIFTS_AUDIT_VIEW: "gifts.audit.view",
 
   // ============================================================
+  // PORTFOLIO
+  // ============================================================
+
+  PORTFOLIO_VIEW: "portfolio.view",
+  PORTFOLIO_MODERATE: "portfolio.moderate",
+  PORTFOLIO_FEATURE: "portfolio.feature",
+  PORTFOLIO_SETTINGS_MANAGE: "portfolio.settings.manage",
+
+  // ============================================================
   // MARKETING
   // ============================================================
 

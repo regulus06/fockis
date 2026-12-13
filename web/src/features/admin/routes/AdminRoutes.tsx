@@ -29,6 +29,7 @@ import ModerationSettingsPage from "../moderation/pages/ModerationSettingsPage";
 import SupportModRoutes from "../support/SupportModRoutes";
 import ServicesSupportRoutes from "../services-support/ServicesSupportRoutes";
 import GiftsCoinsAdminRoutes from "../gifts-coins/GcAdminPages";
+import PortfolioAdminRoutes from "../portfolio/PortfolioAdminPages";
 import WorkspaceAdminRoutes from "../../workspace/admin/WorkspaceAdminRoutes";
 import AddressVerificationRoutes from "../map-addresses/AddressVerificationPages";
 import PublicPlacesReviewRoutes from "../map-addresses/PublicPlacesReviewPages";
@@ -598,6 +599,15 @@ export function AdminRoutes(): React.ReactElement {
             element={guarded(
               [P.GIFTS_VIEW, P.GIFTS_TRANSACTIONS_VIEW, P.GIFTS_WALLETS_REVIEW, P.GIFTS_AUDIT_VIEW],
               <GiftsCoinsAdminRoutes />,
+            )}
+          />
+
+          {/* Portfolio Management (Fockis Portfolio publishing and discovery). */}
+          <Route
+            path="portfolio/*"
+            element={guarded(
+              [P.PORTFOLIO_VIEW],
+              <PortfolioAdminRoutes />,
             )}
           />
 

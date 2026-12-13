@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Check, Eye, ImageIcon, Loader2, Minus, Plus, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Check, Eye, ImageIcon, Loader2, Minus, Plus, Save, Share2, Trash2 } from "lucide-react";
 
-import { bytes, errorCode, errorText, portfolioApi, type Item, type Lean, type PFile } from "./portfolioApi";
+import { DifficultyBars, LEVELS, LEVEL_INFO, ProjectCard as SharedProjectCard, cardFromEntry, isLevel, shareLink, useCatalog } from "./discovery";
+import { bytes, errorCode, errorText, portfolioApi, type Exposure, type Item, type Lean, type PFile } from "./portfolioApi";
 import { Area, Confirm, FileUploader, LABEL, ScanTag, SecretsWarning, Select, Text, Toggle, useStudio } from "./studioShared";
 
 const LIST_FIELDS = ["tools", "skills", "tags", "contributors"] as const;
@@ -56,6 +57,10 @@ export default function ProjectEditor() {
   const [saveError, setSaveError] = useState("");
   const [labOpen, setLabOpen] = useState(false);
   const [confirm, setConfirm] = useState<null | "publish" | "delete">(null);
+  const [where, setWhere] = useState<{ ifPublished: Exposure; portfolio: Lean } | null>(null);
+  const [done, setDone] = useState<null | { exposure?: Exposure; update: boolean }>(null);
+  const [copied, setCopied] = useState(false);
+  const catalog = useCatalog();
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const pending = useRef<Lean | null>(null);
@@ -139,17 +144,44 @@ export default function ProjectEditor() {
     }
   };
 
+  /** Opens the confirmation that says exactly where the project will appear. */
+  const askPublish = async () => {
+    setActionError("");
+    if (!isLevel(form?.difficulty)) {
+      setActionError("Choose a difficulty level before publishing.");
+      document.getElementById("pf-level-pick")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    setBusy(true);
+    try {
+      await flush();
+      setWhere(await portfolioApi.exposure(id));
+      setConfirm("publish");
+    } catch (e) {
+      setActionError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const publish = async (confirmed: boolean) => {
     setBusy(true);
     setActionError("");
+    const update = Boolean(item?.published);
     try {
       await flush();
-      setItem(await portfolioApi.publishItem(id, confirmed));
+      const r = await portfolioApi.publishItem(id, confirmed);
+      // Success is shown only after the server confirmed it.
+      setItem(r);
       setConfirm(null);
+      setDone({ exposure: r.exposure, update });
       void refresh();
     } catch (e) {
       if (errorCode(e) === "CONFIRM_REQUIRED") setConfirm("publish");
-      else setActionError(errorText(e));
+      else if (errorCode(e) === "DIFFICULTY_REQUIRED") {
+        setConfirm(null);
+        setActionError("Choose a difficulty level before publishing.");
+      } else setActionError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -212,6 +244,31 @@ export default function ProjectEditor() {
       </div>
     );
   if (!item || !form) return <p className="pf-loading">Loading…</p>;
+  const isProject = item.kind === "project" || item.kind === "lab";
+  const fields = catalog?.fields ?? [];
+  const portfolioField = fields.find((f) => f.key === p.profile?.field);
+  const fieldKey = form.fieldKey || portfolioField?.key || "";
+  const sensitive = fieldKey === "healthcare";
+  const publicUrl = `/portfolio/${p.username}/projects/${item.slug}`;
+  const coverId = form.coverFileId || files.find((f) => /^image\//.test(f.mime))?.id || "";
+  const previewCard = cardFromEntry(
+    { id: item.id, slug: item.slug, kind: item.kind, title: form.title, summary: form.summary || String(form.description ?? "").slice(0, 220), difficulty: form.difficulty, tools: String(form.tools ?? "").split(",").map((t: string) => t.trim()).filter(Boolean), fieldKey },
+    p.username,
+    { fullName: p.profile?.fullName ?? p.username, accountPhoto: "" },
+    item.views,
+  );
+  const reasonText: Record<string, string> = {
+    portfolio_unpublished: "Your portfolio isn't published yet — publish it from Settings to show this project to visitors.",
+    portfolio_private: "Your portfolio is private. It must be Public before the project can appear anywhere.",
+    portfolio_unlisted: "Your portfolio is unlisted, so its projects aren't shown on the homepage, Explore or field pages.",
+    portfolio_not_discoverable: "Your portfolio isn't listed in Explore. Allow it in Settings → Publishing to appear in discovery.",
+    project_unlisted: "This project is unlisted: only people with the link can open it.",
+    project_not_discoverable: "You turned off public discovery for this project.",
+    age_privacy: "For your privacy, projects of people under 18 aren't listed on the homepage, Explore or search.",
+    discovery_off: "Fockis public discovery is turned off right now.",
+    project_suspended: "This project is suspended.",
+    portfolio_suspended: "Your portfolio is suspended.",
+  };
 
   const backTo = item.kind === "lab" ? "/portfolio/studio/labs" : "/portfolio/studio/projects";
   const images = files.filter((f) => /^image\//.test(f.mime));
@@ -245,31 +302,33 @@ export default function ProjectEditor() {
           </button>
         )}
         <span className="pf-grow" />
-        <Link to={`/portfolio/${p.username}/projects/${item.slug}`} className="pf-btn pf-btn--outline pf-btn--sm" onClick={(e) => save !== "saved" && (e.preventDefault(), void leave(`/portfolio/${p.username}/projects/${item.slug}`))}>
-          <Eye size={15} aria-hidden="true" /> View page
+        <button type="button" className="pf-btn pf-btn--outline pf-btn--sm" onClick={() => void flush()} disabled={save === "saved" || save === "saving"}>
+          <Save size={15} aria-hidden="true" /> Save Draft
+        </button>
+        <Link to={publicUrl} className="pf-btn pf-btn--outline pf-btn--sm" onClick={(e) => save !== "saved" && (e.preventDefault(), void leave(publicUrl))}>
+          <Eye size={15} aria-hidden="true" /> Preview Project
         </Link>
-        {item.published ? (
-          <>
-            <button type="button" className="pf-btn pf-btn--outline pf-btn--sm" onClick={() => void unpublish()} disabled={busy}>
-              Unpublish
-            </button>
-            {p.status === "published" && (
-              <button type="button" className="pf-btn pf-btn--primary pf-btn--sm" onClick={() => setConfirm("publish")} disabled={busy}>
-                Update public page
-              </button>
-            )}
-          </>
-        ) : (
-          <button type="button" className="pf-btn pf-btn--primary pf-btn--sm" onClick={() => void publish(false)} disabled={busy || item.status === "archived"}>
-            Publish
+        {item.published && (
+          <button type="button" className="pf-btn pf-btn--outline pf-btn--sm" onClick={() => void unpublish()} disabled={busy}>
+            Unpublish
           </button>
         )}
+        <button type="button" className="pf-btn pf-btn--primary pf-btn--sm" onClick={() => void askPublish()} disabled={busy || item.status === "archived" || Boolean(item.suspended)}>
+          {item.published ? "Update Project" : "Publish Project"}
+        </button>
       </div>
       <h1 className="pf-studio__title">{form.title || "Untitled"}</h1>
       <p className="pf-muted">
         {item.published ? (p.status === "published" ? "Published — visible on your portfolio." : "Marked to publish — visible once your portfolio is published.") : "Not published — only you can see it."}
-        {item.published && p.status === "published" && " Edits here are saved privately; publish again to update the public page."}
+        {item.published && p.status === "published" && " Edits here are saved privately; choose Update Project to update every page that shows it."}
+        {item.listed && " Shown on the Fockis Portfolio homepage, Explore and its field page."}
+        {item.pendingReview && " Waiting for a Fockis review before it's listed in discovery."}
       </p>
+      {item.suspended && (
+        <p className="pf-warn" role="status">
+          Suspended by Fockis: {item.suspended.reason}
+        </p>
+      )}
       {actionError && (
         <p className="pf-error" role="alert">
           {actionError}
@@ -284,12 +343,44 @@ export default function ProjectEditor() {
             <Text label="Short summary" value={form.summary} max={300} onChange={set("summary")} hint="Shown on project cards (up to 300 characters)." />
             <div className="pf-form2">
               <Select label="Type" value={form.type} options={LABEL.type} onChange={set("type")} />
-              <Select label="Difficulty" value={form.difficulty} options={LABEL.difficulty} onChange={set("difficulty")} blank="—" />
+              {isProject && (
+                <label className="pf-field-row">
+                  <span>Professional field</span>
+                  <select value={form.fieldKey ?? ""} onChange={(e) => change({ fieldKey: e.target.value })}>
+                    <option value="">{portfolioField ? `Same as my portfolio (${portfolioField.name})` : "Choose a field"}</option>
+                    {fields.map((f) => (
+                      <option key={f.key} value={f.key}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <Text label="Start date" type="month" value={form.startDate?.slice(0, 7)} onChange={set("startDate")} />
               <Text label="Completion date" type="month" value={form.completionDate?.slice(0, 7)} onChange={set("completionDate")} />
               <Text label="Course or project number" value={form.number} max={30} onChange={set("number")} />
               <Text label="Category" value={form.category} max={80} onChange={set("category")} />
             </div>
+            {isProject && (
+              <fieldset className="pf-fieldset" id="pf-level-pick">
+                <legend>Difficulty level *</legend>
+                <p className="pf-muted">Choose the level that describes this project. It's your own classification (not a Fockis certification) and is required to publish.</p>
+                <div className="pf-levels" role="radiogroup" aria-label="Difficulty level">
+                  {LEVELS.map((l) => (
+                    <button key={l} type="button" role="radio" aria-checked={form.difficulty === l} className={`pf-level${form.difficulty === l ? " is-on" : ""}`} onClick={() => change({ difficulty: l })}>
+                      <strong>
+                        <DifficultyBars level={l} size={18} /> {LEVEL_INFO[l].label}
+                      </strong>
+                      <span>{LEVEL_INFO[l].long}</span>
+                      <span className="pf-level__ex">e.g. {LEVEL_INFO[l].examples.join(", ")}</span>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {sensitive && (
+              <p className="pf-warn">Healthcare projects: remove patient names, records, photos and any other identifying or confidential information before publishing.</p>
+            )}
             <Text label="Tools (comma separated)" value={form.tools} max={900} onChange={set("tools")} placeholder="Cisco Packet Tracer, Wireshark" />
             <Text label="Skills demonstrated (comma separated)" value={form.skills} max={900} onChange={set("skills")} />
             <Text label="Tags (comma separated)" value={form.tags} max={500} onChange={set("tags")} />
@@ -378,16 +469,47 @@ export default function ProjectEditor() {
         </div>
 
         <aside className="pf-editor__side">
+          {isProject && (
+            <section className="pf-panel">
+              <h2>Card preview</h2>
+              <p className="pf-muted">How your project card looks on the homepage, Explore and your portfolio.</p>
+              <div className="pf-cardpreview">
+                <SharedProjectCard card={{ ...previewCard, cover: coverId ? { id: coverId } : null }} mode="preview" preview />
+              </div>
+            </section>
+          )}
           <section className="pf-panel">
             <h2>Status</h2>
             <Select label="Progress" value={item.status} options={LABEL.status} onChange={(v) => void meta({ status: v })} />
-            <Toggle
-              label="Visible on portfolio"
-              checked={item.visibility === "public"}
-              onChange={(v) => void meta({ visibility: v ? "public" : "private" })}
-              hint="Turning this off hides the project immediately, even if published."
-              disabled={busy}
-            />
+            {isProject ? (
+              <>
+                <fieldset className="pf-fieldset">
+                  <legend>Visibility</legend>
+                  {(
+                    [
+                      ["public", "Public", "Anyone can see it; it can appear on the homepage, Explore and its field page."],
+                      ["unlisted", "Unlisted", "Only people with the link. Never listed anywhere."],
+                      ["private", "Private", "Only you. Hidden immediately, even if published."],
+                    ] as const
+                  ).map(([v, label, hint]) => (
+                    <label key={v} className="pf-radio">
+                      <input type="radio" name="pf-vis" checked={item.visibility === v} disabled={busy} onChange={() => void meta({ visibility: v })} />
+                      <span>
+                        <strong>{label}</strong>
+                        <small className="pf-muted">{hint}</small>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+                <Toggle label="Show in public discovery" checked={item.discoverable !== false} disabled={busy || item.visibility !== "public"} onChange={(v) => void meta({ discoverable: v })} hint="Homepage, Explore, field pages and search. Off keeps it only on your portfolio." />
+                <button type="button" className="pf-btn pf-btn--outline pf-btn--sm" disabled={busy} onClick={() => void meta({ status: item.status === "archived" ? "completed" : "archived" })}>
+                  {item.status === "archived" ? <ArchiveRestore size={15} aria-hidden="true" /> : <Archive size={15} aria-hidden="true" />} {item.status === "archived" ? "Restore project" : "Archive project"}
+                </button>
+              </>
+            ) : (
+              <Toggle label="Visible on portfolio" checked={item.visibility === "public"} onChange={(v) => void meta({ visibility: v ? "public" : "private" })} hint="Turning this off hides it immediately." disabled={busy} />
+            )}
+            {item.published && <p className="pf-muted">{Number(item.views ?? 0) === 1 ? "1 view" : `${Number(item.views ?? 0)} views`} on the public page.</p>}
           </section>
 
           <section className="pf-panel">
@@ -481,8 +603,56 @@ export default function ProjectEditor() {
       </div>
 
       {confirm === "publish" && (
-        <Confirm title={item.published ? "Update the public page?" : "Publish this project?"} confirmLabel={item.published ? "Update" : "Publish"} busy={busy} onClose={() => setConfirm(null)} onConfirm={() => void publish(true)}>
-          <p>“{form.title}” and its public files will be visible on your portfolio at fockis.com/portfolio/{p.username}.</p>
+        <Confirm title={item.published ? "Update this project?" : "Publish this project?"} confirmLabel={item.published ? "Update Project" : "Publish Project"} busy={busy} onClose={() => setConfirm(null)} onConfirm={() => void publish(true)}>
+          {where?.ifPublished.listed ? (
+            <p>Your project will appear on your public portfolio, the Fockis Portfolio homepage, Explore, and its professional field category.</p>
+          ) : where?.ifPublished.onPortfolio ? (
+            <p>
+              Your project will appear on your {item.visibility === "unlisted" ? "portfolio for people with its link" : "public portfolio"} at fockis.com/portfolio/{p.username}.
+            </p>
+          ) : (
+            <p>Your project will be marked as published. Visitors can see it once your portfolio is published.</p>
+          )}
+          {where?.ifPublished.pendingReview && <p className="pf-muted">Fockis reviews new projects before they're listed on the homepage and Explore.</p>}
+          {(where?.ifPublished.reasons ?? [])
+            .filter((r) => reasonText[r] && r !== "not_published" && !(r === "project_private"))
+            .map((r) => (
+              <p key={r} className="pf-note">
+                {reasonText[r]}
+              </p>
+            ))}
+          {item.visibility === "private" && <p className="pf-muted">This project is private now; publishing makes it Public.</p>}
+          {!item.published && where?.portfolio?.visibility === "private" && <p className="pf-muted">Publishing a project never changes your portfolio's visibility.</p>}
+        </Confirm>
+      )}
+      {done && (
+        <Confirm title={done.update ? "Project updated" : "Project published"} confirmLabel="View Public Project" cancelLabel="Close" onClose={() => setDone(null)} onConfirm={() => void leave(publicUrl)}>
+          <div className="pf-published">
+            <p className="pf-ok">
+              <Check size={16} aria-hidden="true" /> {done.update ? "Your project has been updated everywhere it appears." : "Your project has been published successfully."}
+            </p>
+            {done.exposure && !done.exposure.onPortfolio && <p className="pf-note">{reasonText.portfolio_unpublished}</p>}
+            {done.exposure && done.exposure.onPortfolio && !done.exposure.listed && !done.exposure.pendingReview && <p className="pf-muted">It's on your portfolio but not in public discovery{done.exposure.reasons[0] && reasonText[done.exposure.reasons[0]] ? `: ${reasonText[done.exposure.reasons[0]]}` : "."}</p>}
+            <div className="pf-actions pf-actions--start">
+              <button type="button" className="pf-btn pf-btn--outline pf-btn--sm" onClick={() => void leave(`/portfolio/${p.username}`)}>
+                View My Portfolio
+              </button>
+              <button
+                type="button"
+                className="pf-btn pf-btn--outline pf-btn--sm"
+                onClick={() =>
+                  void shareLink(`${window.location.origin}${publicUrl}`, form.title).then((c) => {
+                    if (c) {
+                      setCopied(true);
+                      window.setTimeout(() => setCopied(false), 1800);
+                    }
+                  })
+                }
+              >
+                {copied ? <Check size={15} aria-hidden="true" /> : <Share2 size={15} aria-hidden="true" />} {copied ? "Link copied" : "Share Project"}
+              </button>
+            </div>
+          </div>
         </Confirm>
       )}
       {confirm === "delete" && (

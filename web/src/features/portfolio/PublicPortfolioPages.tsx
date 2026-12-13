@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, Calendar, ExternalLink, Gauge, Play, Wrench } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Bookmark, BookmarkCheck, Calendar, Check, ExternalLink, Eye, Flag, Play, RefreshCw, Share2 } from "lucide-react";
 
+import { getToken } from "../../utils/auth";
 import { Initials } from "./PortfolioHeader";
-import PortfolioView, { CoverArt, FileButton, monthLabel, ProjectCard, ProjectCover, RichText, useFileSrc, type ViewMode } from "./PortfolioView";
-import { errorText, portfolioApi, type Lean, type PublicResponse, type PublicView } from "./portfolioApi";
+import PortfolioView, { CoverArt, FileButton, monthLabel, ProjectCover, ProjectsByLevel, ReportDialog, RichText, useFileSrc, type ViewMode } from "./PortfolioView";
+import { DifficultyBadge, LEVEL_INFO, PROJECT_TYPES, ProjectCard as SharedProjectCard, cardFromEntry, fmtCount, isLevel, shareLink, useCatalog } from "./discovery";
+import { errorText, portfolioApi, type Lean, type PublicResponse, type ProjectCardData, type PublicView } from "./portfolioApi";
 import { EXAMPLES } from "./portfolioExamples";
 import "./Portfolio.scss";
 
@@ -81,7 +83,7 @@ export function PublicPortfolioPage() {
   return (
     <>
       <Notice res={res} />
-      <PortfolioView view={res.view} username={res.username} mode={res.notPublic ? "preview" : "public"} owner={res.owner} basePath={`/portfolio/${res.username}`} />
+      <PortfolioView view={res.view} username={res.username} mode={res.notPublic ? "preview" : "public"} owner={res.owner} basePath={`/portfolio/${res.username}`} views={res.views} />
     </>
   );
 }
@@ -94,10 +96,10 @@ export function PublicProjectsPage() {
   if (error) return <NotFound text="This portfolio isn't available." />;
   if (!res) return <p className="pf-loading">Loading…</p>;
   const mode: ViewMode = res.notPublic ? "preview" : "public";
-  return <ProjectsList view={res.view} username={res.username} mode={mode} base={`/portfolio/${res.username}`} notice={<Notice res={res} />} />;
+  return <ProjectsList view={res.view} username={res.username} mode={mode} base={`/portfolio/${res.username}`} notice={<Notice res={res} />} views={res.views} />;
 }
 
-function ProjectsList({ view, username, mode, base, notice }: { view: PublicView; username: string; mode: ViewMode; base: string; notice?: ReactNode }) {
+function ProjectsList({ view, username, mode, base, notice, views }: { view: PublicView; username: string; mode: ViewMode; base: string; notice?: ReactNode; views?: Record<string, number> }) {
   const [filter, setFilter] = useState<"all" | "project" | "lab">("all");
   const all = [...view.projects, ...view.labs].filter((x) => filter === "all" || x.kind === filter);
   return (
@@ -115,19 +117,64 @@ function ProjectsList({ view, username, mode, base, notice }: { view: PublicView
             </button>
           ))}
         </div>
-        <div className="pf-grid3">
-          {all.map((x) => (
-            <ProjectCard key={x.id} p={x} username={username} mode={mode} base={base} />
-          ))}
-        </div>
-        {!all.length && <p className="pf-muted">Nothing here yet.</p>}
+        {all.length ? <ProjectsByLevel list={all} username={username} mode={mode} base={base} profile={view.profile} views={views} /> : <p className="pf-muted">Nothing here yet.</p>}
       </div>
     </div>
   );
 }
 
 /** One project, documented. */
-export function ProjectDetail({ project: x, profile, related, username, mode, base }: { project: Lean; profile: Lean; related: Lean[]; username: string; mode: ViewMode; base: string }) {
+export function ProjectDetail({
+  project: x,
+  profile,
+  related,
+  username,
+  mode,
+  base,
+  views,
+  relatedViews,
+  saved: savedInit = false,
+}: {
+  project: Lean;
+  profile: Lean;
+  related: Lean[];
+  username: string;
+  mode: ViewMode;
+  base: string;
+  views?: number;
+  relatedViews?: Record<string, number>;
+  saved?: boolean;
+}) {
+  const navigate = useNavigate();
+  const catalog = useCatalog();
+  const [saved, setSaved] = useState(savedInit);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [report, setReport] = useState(false);
+  const [msg, setMsg] = useState("");
+  useEffect(() => setSaved(savedInit), [savedInit]);
+  const live = mode === "public";
+  const fieldName = x.fieldName || catalog?.fields.find((f) => f.key === x.fieldKey)?.name || "";
+  const needSignIn = () => navigate(`/login?returnTo=${encodeURIComponent(window.location.pathname)}`);
+  const toggleSave = async () => {
+    if (!getToken()) return needSignIn();
+    setBusy(true);
+    setMsg("");
+    try {
+      await portfolioApi.save(x.id, !saved);
+      setSaved(!saved);
+    } catch (e) {
+      setMsg(errorText(e, "Couldn't save the project."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const share = async () => {
+    if (await shareLink(`${window.location.origin}${base}/projects/${x.slug}`, x.title)) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    }
+  };
   const yt = (() => {
     try {
       const u = new URL(x.videoUrl ?? "");
@@ -177,25 +224,71 @@ export function ProjectDetail({ project: x, profile, related, username, mode, ba
         <span>{x.title}</span>
       </nav>
       {x.draft && <p className="pf-ownerbar">Only you can see this project — it isn't published.</p>}
+      <div className="pf-detail__badges">
+        <DifficultyBadge level={x.difficulty} />
+        {fieldName && <span className="pf-tag">{fieldName}</span>}
+        {x.type && PROJECT_TYPES[x.type] && <span className="pf-tag">{PROJECT_TYPES[x.type]}</span>}
+      </div>
       <h1>{x.title}</h1>
-      <p className="pf-detail__meta">
-        <span>{profile?.fullName}</span>
-        {x.completionDate && (
-          <span>
-            <Calendar size={15} aria-hidden="true" /> {monthLabel(x.completionDate)}
+      <div className="pf-detail__author">
+        {mode === "example" ? (
+          <span className="pf-card__creator">
+            <AuthorPhoto profile={profile} username={username} mode={mode} />
+            <span>{profile?.fullName}</span>
+          </span>
+        ) : (
+          <Link to={base} className="pf-card__creator">
+            <AuthorPhoto profile={profile} username={username} mode={mode} />
+            <span>{profile?.fullName}</span>
+          </Link>
+        )}
+        {x.publishedAt && (
+          <span className="pf-muted">
+            <Calendar size={15} aria-hidden="true" /> Published {new Date(x.publishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
           </span>
         )}
-        {x.difficulty && (
-          <span>
-            <Gauge size={15} aria-hidden="true" /> {x.difficulty[0].toUpperCase() + x.difficulty.slice(1)}
+        {x.updatedAt && x.publishedAt && new Date(x.updatedAt).getTime() - new Date(x.publishedAt).getTime() > 86_400_000 && (
+          <span className="pf-muted">
+            <RefreshCw size={14} aria-hidden="true" /> Updated {new Date(x.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
           </span>
         )}
-        {(x.tools ?? []).length > 0 && (
-          <span>
-            <Wrench size={15} aria-hidden="true" /> {x.tools.join(", ")}
+        {x.completionDate && <span className="pf-muted">Completed {monthLabel(x.completionDate)}</span>}
+        {typeof views === "number" && (
+          <span className="pf-muted">
+            <Eye size={15} aria-hidden="true" /> {fmtCount(views)} {views === 1 ? "view" : "views"}
           </span>
         )}
-      </p>
+      </div>
+      {(x.tools ?? []).length > 0 && (
+        <ul className="pf-card__tools pf-detail__tools" aria-label="Technologies and tools">
+          {x.tools.map((t: string) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+      )}
+      {mode !== "example" && (
+        <div className="pf-detail__actions">
+          <Link to={base} className="pf-btn pf-btn--outline pf-btn--sm">
+            View Author&apos;s Portfolio
+          </Link>
+          <button type="button" className="pf-btn pf-btn--outline pf-btn--sm" onClick={share}>
+            {copied ? <Check size={16} aria-hidden="true" /> : <Share2 size={16} aria-hidden="true" />} {copied ? "Link copied" : "Share Project"}
+          </button>
+          {live && (
+            <button type="button" className="pf-btn pf-btn--outline pf-btn--sm" onClick={toggleSave} disabled={busy} aria-pressed={saved}>
+              {saved ? <BookmarkCheck size={16} aria-hidden="true" /> : <Bookmark size={16} aria-hidden="true" />} {saved ? "Saved" : "Save Project"}
+            </button>
+          )}
+          {live && (
+            <button type="button" className="pf-btn pf-btn--ghost pf-btn--sm" onClick={() => setReport(true)}>
+              <Flag size={16} aria-hidden="true" /> Report Project
+            </button>
+          )}
+        </div>
+      )}
+      {msg && <p className="pf-error">{msg}</p>}
+      {isLevel(x.difficulty) && <p className="pf-muted pf-detail__levelnote">Difficulty chosen by the creator: {LEVEL_INFO[x.difficulty].long}</p>}
+      {report && <ReportDialog username={username} projectSlug={x.slug} onClose={() => setReport(false)} />}
       <div className="pf-detail__cover">{x.cover || !x.coverArt ? <ProjectCover p={x} username={username} mode={mode} /> : <div className="pf-cover"><CoverArt kind={x.coverArt} /></div>}</div>
       {x.summary && <p className="pf-detail__lead">{x.summary}</p>}
 
@@ -281,15 +374,25 @@ export function ProjectDetail({ project: x, profile, related, username, mode, ba
       {related.length > 0 && (
         <section className="pf-psec">
           <h2>Related Projects</h2>
-          <div className="pf-grid3">
-            {related.map((r) => (
-              <ProjectCard key={r.id} p={r} username={username} mode={mode} base={base} />
-            ))}
+          <div className="pf-cardgrid pf-cardgrid--site">
+            {related.map((r) =>
+              r.creator ? (
+                <SharedProjectCard key={r.id} card={{ ...(r as ProjectCardData), views: relatedViews?.[r.id] }} mode={mode} to={`${base}/projects/${r.slug}`} />
+              ) : (
+                <SharedProjectCard key={r.id} card={cardFromEntry(r, username, profile)} mode={mode} to={`${base}/projects/${r.slug}`} />
+              ),
+            )}
           </div>
         </section>
       )}
     </div>
   );
+}
+
+function AuthorPhoto({ profile, username, mode }: { profile: Lean; username: string; mode: ViewMode }) {
+  const src = useFileSrc(profile?.photo, username, mode);
+  const url = src || profile?.accountPhoto || "";
+  return url ? <img src={url} alt="" className="pf-avatar" style={{ width: 34, height: 34 }} /> : <Initials name={profile?.fullName ?? ""} size={34} />;
 }
 
 function labelFor(f: Lean) {
@@ -318,7 +421,7 @@ export function PublicProjectPage() {
     portfolioApi.publicProject(username, slug).then(
       (r) => {
         setRes(r);
-        if (!r.owner) portfolioApi.track(username, "project");
+        if (!r.owner) portfolioApi.trackProject(username, slug);
       },
       (e) => setError(errorText(e, "This project isn't available.")),
     );
@@ -328,7 +431,17 @@ export function PublicProjectPage() {
   if (!res) return <p className="pf-loading">Loading…</p>;
   return (
     <div className="pf-site">
-      <ProjectDetail project={res.project} profile={res.profile} related={res.related ?? []} username={res.username} mode={res.notPublic ? "preview" : "public"} base={`/portfolio/${res.username}`} />
+      <ProjectDetail
+        project={res.project}
+        profile={res.profile}
+        related={res.related ?? []}
+        username={res.username}
+        mode={res.notPublic ? "preview" : "public"}
+        base={`/portfolio/${res.username}`}
+        views={res.notPublic ? undefined : res.views}
+        relatedViews={res.relatedViews}
+        saved={res.saved}
+      />
     </div>
   );
 }

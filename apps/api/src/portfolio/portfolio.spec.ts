@@ -5,6 +5,7 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 import { Types } from "mongoose";
 
 import { fakeModel } from "../org/invitations/invitations.fake";
+import { PortfolioAdminService } from "./portfolio-admin.service";
 import { PortfolioFilesService } from "./portfolio-files.service";
 import { checkUpload, cleanItem, projectItem, safeUrl, usernameProblem, youtubeId } from "./portfolio.rules";
 import { PortfolioService } from "./portfolio.service";
@@ -191,7 +192,7 @@ describe("portfolio service", () => {
 
   it("publishing needs confirmation and a public/unlisted choice; visitors then see only published projects", async () => {
     const t = await withPortfolio();
-    const a: any = await t.svc.createItem(OWNER, "lab", { data: { title: "VLAN Configuration and Network Segmentation", tools: ["Cisco Packet Tracer"], commands: "```\nvlan 10\n```" } });
+    const a: any = await t.svc.createItem(OWNER, "lab", { data: { title: "VLAN Configuration and Network Segmentation", tools: ["Cisco Packet Tracer"], difficulty: "beginner", commands: "```\nvlan 10\n```" } });
     await t.svc.createItem(OWNER, "project", { data: { title: "Secret draft" } });
     await t.svc.publishItem(OWNER, a.id, {});
     await expect(t.svc.publish(OWNER, { visibility: "public" })).rejects.toThrow(BadRequestException);
@@ -208,7 +209,7 @@ describe("portfolio service", () => {
 
   it("unpublished edits stay private until published again; making a project private removes it at once", async () => {
     const t = await withPortfolio();
-    const a: any = await t.svc.createItem(OWNER, "project", { data: { title: "Firewall Configuration with pfSense", summary: "v1" } });
+    const a: any = await t.svc.createItem(OWNER, "project", { data: { title: "Firewall Configuration with pfSense", summary: "v1", difficulty: "intermediate" } });
     await t.svc.publishItem(OWNER, a.id, {});
     await t.svc.publish(OWNER, { visibility: "unlisted", confirm: true });
     await t.svc.updateItem(OWNER, a.id, { data: { summary: "v2 not yet published" } });
@@ -295,7 +296,7 @@ describe("portfolio files", () => {
     const f: any = await t.files.upload(OWNER, { originalname: "report.pdf", mimetype: "application/pdf", size: PDF.length, buffer: PDF }, { category: "project_report" });
     expect(f.scanStatus).toBe("pending_scan");
     expect(f.publicReady).toBe(false);
-    const p: any = await t.svc.createItem(OWNER, "project", { data: { title: "With report" } });
+    const p: any = await t.svc.createItem(OWNER, "project", { data: { title: "With report", difficulty: "advanced" } });
     await t.svc.updateItem(OWNER, p.id, { fileIds: [f.id] });
     await t.svc.publishItem(OWNER, p.id, {});
     await t.svc.publish(OWNER, { visibility: "public", confirm: true });
@@ -311,7 +312,7 @@ describe("portfolio files", () => {
     const t = await withPortfolio();
     const f: any = await t.files.upload(OWNER, { originalname: "topology.pdf", mimetype: "application/pdf", size: PDF.length, buffer: PDF }, {});
     t.m.file.rows[0].scanStatus = "clean"; // as a scanner would mark it
-    const p: any = await t.svc.createItem(OWNER, "lab", { data: { title: "Lab" } });
+    const p: any = await t.svc.createItem(OWNER, "lab", { data: { title: "Lab", difficulty: "expert" } });
     await t.svc.updateItem(OWNER, p.id, { fileIds: [f.id] });
     await t.svc.publish(OWNER, { visibility: "public", confirm: true });
     // Not published yet → not in the public copy → refused.
@@ -357,5 +358,236 @@ describe("portfolio files", () => {
     expect(t.m.portfolio.rows).toHaveLength(0);
     expect(t.m.item.rows).toHaveLength(0);
     expect(Object.keys(t.stored)).toHaveLength(0);
+  });
+});
+
+describe("portfolio discovery (publish once, appears everywhere)", () => {
+  async function ready(opts: { discoverable?: boolean; visibility?: string } = {}) {
+    const t = setup();
+    for (const [i, f] of [["cybersecurity", "Cybersecurity"], ["it-networking", "IT & Networking"]].entries()) t.m.field.rows.push({ _id: new Types.ObjectId(), key: f[0], name: f[1], icon: "shield", order: i, active: true });
+    await t.svc.create(OWNER, { username: "elinceregulus", profile: { fullName: "Elince Regulus", title: "Cybersecurity Student", accountType: "student", field: "cybersecurity", school: "Clark State College" } });
+    t.m.config.rows[0].maxProjects = 20;
+    await t.svc.publish(OWNER, { visibility: opts.visibility ?? "public", confirm: true, discoverable: opts.discoverable ?? true });
+    const admin = new PortfolioAdminService(t.svc);
+    return { ...t, admin };
+  }
+  const project = async (t: any, data: any, body: any = {}) => {
+    const a: any = await t.svc.createItem(OWNER, "project", { data });
+    return t.svc.publishItem(OWNER, a.id, { confirm: true, ...body });
+  };
+  const listed = async (t: any, q: any = {}) => (await t.svc.publicProjects(q)).items;
+
+  it("a project can't be published without a level; drafts save without one; all four levels are kept", async () => {
+    const t = await ready();
+    const d: any = await t.svc.createItem(OWNER, "project", { data: { title: "Draft without a level" } });
+    expect(d.data.difficulty).toBe("");
+    await expect(t.svc.publishItem(OWNER, d.id, { confirm: true })).rejects.toThrow("difficulty");
+    for (const level of ["beginner", "intermediate", "advanced", "expert"]) {
+      const r: any = await project(t, { title: `Level ${level}`, difficulty: level });
+      expect(r.data.difficulty).toBe(level);
+    }
+    expect((await listed(t)).map((x: any) => x.difficulty).sort()).toEqual(["advanced", "beginner", "expert", "intermediate"]);
+    expect((await listed(t, { difficulty: "expert" })).map((x: any) => x.title)).toEqual(["Level expert"]);
+    // Nothing invents a level for old projects.
+    expect(cleanItem("project", { title: "Old", difficulty: "" }).difficulty).toBe("");
+  });
+
+  it("publishing once puts the project on the homepage, its field, its level and the owner's portfolio", async () => {
+    const t = await ready();
+    const r: any = await project(t, { title: "VLAN Configuration and Network Segmentation", summary: "Implemented VLANs", tools: ["Cisco Packet Tracer", "Networking"], difficulty: "beginner" });
+    expect(r.exposure).toMatchObject({ listed: true, onPortfolio: true });
+    const [card] = await listed(t);
+    expect(card).toMatchObject({ title: "VLAN Configuration and Network Segmentation", difficulty: "beginner", fieldKey: "cybersecurity", username: "elinceregulus", views: 0 });
+    expect(card.creator).toMatchObject({ name: "Elince Regulus", audience: "student" });
+    expect(card.searchText).toBeUndefined();
+    expect(await listed(t, { field: "cybersecurity", difficulty: "beginner" })).toHaveLength(1);
+    expect(await listed(t, { field: "it-networking" })).toHaveLength(0);
+    for (const search of ["vlan", "packet tracer", "elince", "clark"]) expect(await listed(t, { search })).toHaveLength(1);
+    expect(await listed(t, { tool: "cisco packet tracer" })).toHaveLength(1);
+    expect(await listed(t, { audience: "professional" })).toHaveLength(0);
+    const v: any = await t.svc.publicView("elinceregulus", null);
+    expect(v.view.projects.map((x: any) => x.title)).toEqual(["VLAN Configuration and Network Segmentation"]);
+    // A project's own field wins over the portfolio's.
+    const net: any = await project(t, { title: "Inter-VLAN routing", difficulty: "intermediate", fieldKey: "it-networking" });
+    expect((await listed(t, { field: "it-networking" })).map((x: any) => x.id)).toEqual([net.id]);
+    await expect(t.svc.createItem(OWNER, "project", { data: { title: "Bad field", fieldKey: "astrology" } })).rejects.toThrow(BadRequestException);
+  });
+
+  it("changing the level updates every place the project is shown (same record)", async () => {
+    const t = await ready();
+    const r: any = await project(t, { title: "Firewall", difficulty: "beginner" });
+    const v0 = (await t.svc.changes()).version;
+    await t.svc.updateItem(OWNER, r.id, { data: { difficulty: "intermediate" } });
+    // Draft edits stay private until published again.
+    expect((await listed(t))[0].difficulty).toBe("beginner");
+    await t.svc.publishItem(OWNER, r.id, { confirm: true });
+    expect((await listed(t))[0].difficulty).toBe("intermediate");
+    expect((await t.svc.publicView("elinceregulus", null)).view.projects[0].difficulty).toBe("intermediate");
+    expect(t.m.item.rows.filter((x: any) => x.kind === "project")).toHaveLength(1);
+    expect((await t.svc.changes()).version >= v0).toBe(true);
+  });
+
+  it("private, unlisted, unpublished and opted-out projects never appear in discovery", async () => {
+    const t = await ready();
+    const a: any = await project(t, { title: "Public one", difficulty: "advanced" });
+    const b: any = await project(t, { title: "Unlisted one", difficulty: "advanced" }, { visibility: "unlisted" });
+    const c: any = await project(t, { title: "Opted out", difficulty: "advanced" }, { discoverable: false });
+    expect((await listed(t)).map((x: any) => x.title)).toEqual(["Public one"]);
+    expect(b.exposure.reasons).toContain("project_unlisted");
+    expect(c.exposure.reasons).toContain("project_not_discoverable");
+    const v: any = await t.svc.publicView("elinceregulus", null);
+    // Unlisted: not in any list, but its direct link works.
+    expect(JSON.stringify(v.view)).not.toContain("Unlisted one");
+    expect((await t.svc.publicProject("elinceregulus", b.slug, null)).project.title).toBe("Unlisted one");
+    await t.svc.updateItem(OWNER, a.id, { visibility: "private" });
+    expect(await listed(t)).toHaveLength(0);
+    await expect(t.svc.publicProject("elinceregulus", a.slug, null)).rejects.toThrow(NotFoundException);
+    await t.svc.updateItem(OWNER, c.id, { discoverable: true });
+    expect((await listed(t)).map((x: any) => x.title)).toEqual(["Opted out"]);
+    await t.svc.unpublishItem(OWNER, c.id);
+    expect(await listed(t)).toHaveLength(0);
+  });
+
+  it("a private, unlisted or non-discoverable portfolio keeps its projects out of discovery", async () => {
+    const t = await ready();
+    await project(t, { title: "Shown", difficulty: "beginner" });
+    expect(await listed(t)).toHaveLength(1);
+    await t.svc.setVisibility(OWNER, { visibility: "private" });
+    expect(await listed(t)).toHaveLength(0);
+    await expect(t.svc.publicView("elinceregulus", null)).rejects.toThrow(NotFoundException);
+    const u = await ready({ visibility: "unlisted" });
+    const r: any = await project(u, { title: "In unlisted portfolio", difficulty: "beginner" });
+    expect(r.exposure.reasons).toContain("portfolio_unlisted");
+    expect(await listed(u)).toHaveLength(0);
+    const n = await ready({ discoverable: false });
+    const r2: any = await project(n, { title: "Not discoverable", difficulty: "beginner" });
+    expect(r2.exposure).toMatchObject({ listed: false, onPortfolio: true });
+    expect(await listed(n)).toHaveLength(0);
+    // A project published while the portfolio is private explains why it isn't public, and never changes the portfolio.
+    const p = setup();
+    await p.svc.create(OWNER, { username: "privateone", profile: { fullName: "Elince Regulus" } });
+    const d: any = await p.svc.createItem(OWNER, "project", { data: { title: "Private parent", difficulty: "beginner" } });
+    const res: any = await p.svc.publishItem(OWNER, d.id, {});
+    expect(res.exposure.reasons).toContain("portfolio_unpublished");
+    expect((await p.svc.me(OWNER)).portfolio!.visibility).toBe("private");
+  });
+
+  it("teens' projects are never listed (age privacy)", async () => {
+    const t = setup();
+    await t.svc.create(TEEN, { username: "tinateen", profile: { fullName: "Tina T" } });
+    const a: any = await t.svc.createItem(TEEN, "project", { data: { title: "Teen project", difficulty: "beginner" } });
+    await t.svc.publishItem(TEEN, a.id, {});
+    await t.svc.publish(TEEN, { visibility: "public", confirm: true, discoverable: true });
+    expect((await t.svc.publicProjects({})).items).toHaveLength(0);
+    expect((await t.svc.byUser(TEEN)).portfolio).toBeNull();
+  });
+
+  it("public portfolios are discoverable even without projects, with real counts", async () => {
+    const t = await ready();
+    const res: any = await t.svc.explore({ field: "cybersecurity" });
+    expect(res.items[0]).toMatchObject({ username: "elinceregulus", school: "Clark State College", projects: 0 });
+    expect((await t.svc.explore({ audience: "professional" })).items).toHaveLength(0);
+    expect((await t.svc.explore({ school: "clark" })).items).toHaveLength(1);
+    const prof: any = await t.svc.byUser(OWNER);
+    expect(prof.portfolio.username).toBe("elinceregulus");
+    await t.svc.updateProfile(OWNER, { showOnProfile: false });
+    expect((await t.svc.byUser(OWNER)).portfolio).toBeNull();
+  });
+
+  it("views are counted once per visitor (refreshes, bots and the owner don't count)", async () => {
+    const t = await ready();
+    const r: any = await project(t, { title: "Counted", difficulty: "beginner" });
+    const ua = "Mozilla/5.0";
+    await t.svc.recordView("elinceregulus", { kind: "project", slug: r.slug }, OTHER, ua);
+    await t.svc.recordView("elinceregulus", { kind: "project", slug: r.slug }, OTHER, ua);
+    await t.svc.recordView("elinceregulus", { kind: "project", slug: r.slug }, null, "Googlebot");
+    await t.svc.recordView("elinceregulus", { kind: "project", slug: r.slug }, OWNER, ua);
+    await t.svc.recordView("elinceregulus", { kind: "project", slug: r.slug }, null, ua, "1.2.3.4");
+    expect((await listed(t))[0].views).toBe(2);
+    expect((await t.svc.analytics(OWNER)).projects[0]).toMatchObject({ title: "Counted", views: 2 });
+  });
+
+  it("signed-in visitors can save visible projects only", async () => {
+    const t = await ready();
+    const r: any = await project(t, { title: "Save me", difficulty: "beginner" });
+    await t.svc.toggleSave(OTHER, r.id, true);
+    expect((await t.svc.savedProjects(OTHER)).items.map((x: any) => x.title)).toEqual(["Save me"]);
+    expect((await t.svc.publicProject("elinceregulus", r.slug, OTHER)).saved).toBe(true);
+    const hidden: any = await t.svc.createItem(OWNER, "project", { data: { title: "Hidden" } });
+    await expect(t.svc.toggleSave(OTHER, hidden.id, true)).rejects.toThrow(NotFoundException);
+    await t.svc.updateItem(OWNER, r.id, { visibility: "private" });
+    expect((await t.svc.savedProjects(OTHER)).items).toHaveLength(0);
+  });
+
+  it("visitors can report a project, including a misleading level", async () => {
+    const t = await ready();
+    const r: any = await project(t, { title: "Reported", difficulty: "expert" });
+    await t.svc.report("elinceregulus", { reason: "misleading_difficulty", projectSlug: r.slug }, null);
+    const rep: any = await t.admin.reports({ status: "open" });
+    expect(rep.items[0]).toMatchObject({ reason: "misleading_difficulty", project: { title: "Reported", difficulty: "expert" } });
+    await t.admin.resolveReport(OTHER, rep.items[0].id, { status: "reviewed", resolution: "Level is fine" });
+    expect((await t.admin.reports({ status: "open" })).items).toHaveLength(0);
+  });
+
+  it("admins feature only eligible content, suspend/restore it and never make private content public", async () => {
+    const t = await ready();
+    const r: any = await project(t, { title: "Feature me", difficulty: "advanced" });
+    const pid = (await t.svc.me(OWNER)).portfolio!.id;
+    await t.admin.featureProject(OTHER, r.id, true);
+    expect(await listed(t, { featured: "1" })).toHaveLength(1);
+    await t.admin.featurePortfolio(OTHER, pid, true);
+    expect((await t.svc.explore({ featured: "1" })).items).toHaveLength(1);
+    await t.admin.suspendProject(OTHER, r.id, { reason: "Contains a password" });
+    expect(await listed(t)).toHaveLength(0);
+    await expect(t.svc.publicProject("elinceregulus", r.slug, null)).rejects.toThrow(NotFoundException);
+    expect(t.notes.some((n) => n.title === "Project suspended")).toBe(true);
+    await t.admin.restoreProject(OTHER, r.id);
+    expect((await listed(t)).map((x: any) => x.title)).toEqual(["Feature me"]);
+    expect((await t.svc.publicProject("elinceregulus", r.slug, null)).project.title).toBe("Feature me");
+    await t.admin.suspendPortfolio(OTHER, pid, { reason: "Impersonation" });
+    expect(await listed(t)).toHaveLength(0);
+    await t.admin.restorePortfolio(OTHER, pid);
+    expect(await listed(t)).toHaveLength(1);
+    // Private portfolio: can't be featured, and restore never changes visibility.
+    await t.svc.setVisibility(OWNER, { visibility: "private" });
+    await expect(t.admin.featurePortfolio(OTHER, pid, true)).rejects.toThrow(BadRequestException);
+    await t.admin.suspendPortfolio(OTHER, pid, { reason: "Test" });
+    await t.admin.restorePortfolio(OTHER, pid);
+    expect((await t.svc.me(OWNER)).portfolio!.visibility).toBe("private");
+    expect(await listed(t)).toHaveLength(0);
+  });
+
+  it("a difficulty correction needs a reason, tells the owner and is audited", async () => {
+    const t = await ready();
+    const r: any = await project(t, { title: "Enterprise SOC", difficulty: "expert" });
+    await expect(t.admin.correctDifficulty(OTHER, r.id, { difficulty: "beginner" })).rejects.toThrow("reason");
+    await expect(t.admin.correctDifficulty(OTHER, r.id, { difficulty: "master", reason: "x".repeat(5) })).rejects.toThrow(BadRequestException);
+    await t.admin.correctDifficulty(OTHER, r.id, { difficulty: "intermediate", reason: "Single lab, not enterprise" });
+    expect((await listed(t))[0].difficulty).toBe("intermediate");
+    expect(t.notes.some((n) => /Expert to Intermediate/.test(n.message))).toBe(true);
+    const audit = (t.svc as any).connection.models.AuditLog.rows;
+    expect(audit.some((a: any) => a.action === "portfolio.admin.project.difficulty")).toBe(true);
+  });
+
+  it("with review turned on, new projects wait for approval; already listed ones stay", async () => {
+    const t = await ready();
+    await project(t, { title: "Before review", difficulty: "beginner" });
+    await t.admin.updateSettings(OTHER, { moderation: { requireProjectApproval: true }, home: { projectsCount: 9, hidden: ["templates"] } });
+    const r: any = await project(t, { title: "After review", difficulty: "beginner" });
+    expect(r.exposure.pendingReview).toBe(true);
+    expect((await listed(t)).map((x: any) => x.title)).toEqual(["Before review"]);
+    await t.admin.approveProject(OTHER, r.id);
+    expect(await listed(t)).toHaveLength(2);
+    expect((await t.svc.catalog()).home).toMatchObject({ projectsCount: 9, hidden: ["templates"] });
+    await t.admin.updateSettings(OTHER, { discoveryEnabled: false });
+    expect(await listed(t)).toHaveLength(0);
+  });
+
+  it("fields are managed by key (never renamed keys) and inactive fields can't be chosen", async () => {
+    const t = await ready();
+    await t.admin.createField(OTHER, { key: "law", name: "Law", icon: "scale" });
+    await expect(t.admin.createField(OTHER, { key: "Law!", name: "x" })).rejects.toThrow(BadRequestException);
+    await t.admin.updateField(OTHER, "law", { active: false });
+    await expect(t.svc.createItem(OWNER, "project", { data: { title: "Case study", fieldKey: "law" } })).rejects.toThrow(BadRequestException);
   });
 });

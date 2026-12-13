@@ -5,12 +5,14 @@ import { Connection, Model, Types } from "mongoose";
 import { ageGroupOf } from "../age-assurance/age.rules";
 import { NotificationsService } from "../notifications/notifications.service";
 import {
+  DIFFICULTY,
   ITEM_KINDS,
   LIFECYCLE,
   PUBLISHABLE,
   PortfolioInputError,
   buildView,
   canViewPublished,
+  cardSearchText,
   cleanContact,
   cleanCustomize,
   cleanItem,
@@ -20,7 +22,10 @@ import {
   fileIsPublic,
   isOwner,
   normalizeUsername,
+  projectCard,
+  projectExposure,
   projectItem,
+  searchRegex,
   slugify,
   usernameProblem,
   type ItemKind,
@@ -56,11 +61,11 @@ export class PortfolioService implements OnModuleInit {
     @InjectModel(PORTFOLIO_MODELS.portfolio) readonly portfolios: Model<any>,
     @InjectModel(PORTFOLIO_MODELS.item) readonly items: Model<any>,
     @InjectModel(PORTFOLIO_MODELS.file) readonly files: Model<any>,
-    @InjectModel(PORTFOLIO_MODELS.field) private readonly fields: Model<any>,
-    @InjectModel(PORTFOLIO_MODELS.template) private readonly templates: Model<any>,
-    @InjectModel(PORTFOLIO_MODELS.view) private readonly views: Model<any>,
-    @InjectModel(PORTFOLIO_MODELS.config) private readonly configs: Model<any>,
-    @InjectModel(PORTFOLIO_MODELS.report) private readonly reports: Model<any>,
+    @InjectModel(PORTFOLIO_MODELS.field) readonly fields: Model<any>,
+    @InjectModel(PORTFOLIO_MODELS.template) readonly templates: Model<any>,
+    @InjectModel(PORTFOLIO_MODELS.view) readonly views: Model<any>,
+    @InjectModel(PORTFOLIO_MODELS.config) readonly configs: Model<any>,
+    @InjectModel(PORTFOLIO_MODELS.report) readonly reports: Model<any>,
     private readonly notifications: NotificationsService,
   ) {}
 
@@ -73,6 +78,10 @@ export class PortfolioService implements OnModuleInit {
     } catch (e) {
       this.logger.warn(`Portfolio seeding skipped: ${String(e)}`);
     }
+    // Builds discovery cards for portfolios published before discovery existed (idempotent; only writes changes).
+    setTimeout(() => {
+      this.syncPublished().catch((e) => this.logger.warn(`Portfolio discovery sync skipped: ${String(e)}`));
+    }, 5_000).unref?.();
   }
 
   private get users() {
@@ -88,11 +97,11 @@ export class PortfolioService implements OnModuleInit {
     return (await this.users.findById(String(id)).select("firstName lastName username email profilePicture birthDate countryCode country city").lean().exec()) as Lean | null;
   }
 
-  private async notify(userId: unknown, title: string, message: string, link: string) {
+  async notify(userId: unknown, title: string, message: string, link: string) {
     await this.notifications.create({ recipientId: String(userId), type: "PORTFOLIO", title, message, entityType: "portfolio", entityId: "", link } as any).catch(() => undefined);
   }
 
-  private async audit(userId: string, action: string, targetId: unknown, details = "") {
+  async audit(userId: string, action: string, targetId: unknown, details = "") {
     const Audit = this.connection.models["AuditLog"];
     if (!Audit) return;
     await Audit.create({ userId, action: `portfolio.${action}`, module: "portfolio", targetId: String(targetId ?? ""), metadata: { details: details.slice(0, 200) } }).catch(() => undefined);
@@ -145,6 +154,7 @@ export class PortfolioService implements OnModuleInit {
       status: p.status,
       discoverable: p.discoverable === true,
       searchIndexing: p.searchIndexing === true,
+      showOnProfile: p.showOnProfile !== false,
       teen: p.teen === true,
       hasUnpublishedChanges: p.hasUnpublishedChanges === true,
       lastSavedAt: p.lastSavedAt,
@@ -240,6 +250,7 @@ export class PortfolioService implements OnModuleInit {
         set.photoFileId = f._id;
       }
     }
+    if (typeof body?.showOnProfile === "boolean") set.showOnProfile = body.showOnProfile;
     if (body?.resume) {
       const mode = ["none", "file", "generated"].includes(body.resume.mode) ? body.resume.mode : "none";
       let fileId = null;
@@ -290,6 +301,7 @@ export class PortfolioService implements OnModuleInit {
     };
     if (!p.firstPublishedAt) set.firstPublishedAt = now;
     await this.portfolios.updateOne({ _id: p._id }, { $set: set }).exec();
+    await this.syncListings(p._id);
     if (p.status !== "published") await this.notify(userId, "Portfolio published", `Your portfolio is now ${visibility === "public" ? "public" : "unlisted"} at fockis.com/portfolio/${p.username}.`, `/portfolio/${p.username}`);
     await this.audit(userId, "published", p._id, visibility);
     return this.me(userId);
@@ -298,6 +310,7 @@ export class PortfolioService implements OnModuleInit {
   async unpublish(userId: string) {
     const p = await this.mine(userId);
     await this.portfolios.updateOne({ _id: p._id }, { $set: { status: "draft", published: null, discoverable: false, hasUnpublishedChanges: false } }).exec();
+    await this.syncListings(p._id);
     await this.notify(userId, "Portfolio unpublished", "Your portfolio is no longer visible to visitors. Your content is kept.", "/portfolio/studio");
     await this.audit(userId, "unpublished", p._id);
     return this.me(userId);
@@ -317,6 +330,7 @@ export class PortfolioService implements OnModuleInit {
         { $set: { visibility: v, discoverable: v === "public" && !teen && body?.discoverable === true, searchIndexing: v === "public" && !teen && body?.searchIndexing === true } },
       )
       .exec();
+    await this.syncListings(p._id);
     await this.audit(userId, "visibility", p._id, v);
     return this.me(userId);
   }
@@ -345,6 +359,7 @@ export class PortfolioService implements OnModuleInit {
     await this.items.deleteMany({ portfolioId: p._id }).exec();
     await this.views.deleteMany({ portfolioId: p._id }).exec();
     await this.portfolios.deleteOne({ _id: p._id }).exec();
+    await this.configs.updateOne({ _id: "global" }, { $set: { discoveryChangedAt: new Date() } }).exec();
     await this.audit(userId, "deleted", p._id);
     return { deleted: true };
   }
@@ -377,7 +392,30 @@ export class PortfolioService implements OnModuleInit {
   }
 
   private itemView(r: Lean) {
-    return { id: String(r._id), kind: r.kind, slug: r.slug, data: r.data ?? {}, status: r.status, published: r.published === true, publishedAt: r.publishedAt, visibility: r.visibility, fileIds: (r.fileIds ?? []).map(String), order: r.order, updatedAt: r.updatedAt, createdAt: r.createdAt };
+    return {
+      id: String(r._id),
+      kind: r.kind,
+      slug: r.slug,
+      data: r.data ?? {},
+      status: r.status,
+      published: r.published === true,
+      publishedAt: r.publishedAt,
+      visibility: r.visibility,
+      discoverable: r.discoverable !== false,
+      listed: r.listed === true,
+      pendingReview: r.pendingReview === true,
+      views: Number(r.viewCount ?? 0),
+      suspended: r.suspendedAt ? { at: r.suspendedAt, reason: r.suspendedReason ?? "" } : null,
+      fileIds: (r.fileIds ?? []).map(String),
+      order: r.order,
+      updatedAt: r.updatedAt,
+      createdAt: r.createdAt,
+    };
+  }
+
+  /** Field keys must be one of the active professional fields. */
+  private async checkField(data: Lean) {
+    if (data.fieldKey && !(await this.fields.exists({ key: data.fieldKey, active: true }))) throw new BadRequestException("Choose one of the professional fields.");
   }
 
   async getItem(userId: string, id: string) {
@@ -409,6 +447,7 @@ export class PortfolioService implements OnModuleInit {
       if (projects >= Number(cfg.maxProjects)) throw new ForbiddenException({ code: "LIMIT", message: "You've reached the number of projects your plan allows. Your drafts are kept." });
     }
     await this.checkRefs(p, data);
+    await this.checkField(data);
     const last = (await this.items.findOne({ portfolioId: p._id, kind: k }).sort({ order: -1 }).select("order").lean().exec()) as Lean | null;
     const doc = await this.items.create({
       portfolioId: p._id,
@@ -417,7 +456,8 @@ export class PortfolioService implements OnModuleInit {
       slug: PUBLISHABLE.includes(k) ? await this.uniqueSlug(p._id, data.title) : "",
       data,
       status: PUBLISHABLE.includes(k) ? ((LIFECYCLE as readonly string[]).includes(body?.status) ? body.status : "draft") : "completed",
-      visibility: body?.visibility === "private" ? "private" : "public",
+      visibility: body?.visibility === "private" ? "private" : body?.visibility === "unlisted" && PUBLISHABLE.includes(k) ? "unlisted" : "public",
+      discoverable: body?.discoverable !== false,
       published: false,
       order: Number(last?.order ?? -1) + 1,
     });
@@ -440,10 +480,12 @@ export class PortfolioService implements OnModuleInit {
     if (body?.data) {
       set.data = wrap(() => cleanItem(r.kind, { ...(r.data ?? {}), ...body.data }));
       await this.checkRefs(p, set.data);
+      if (set.data.fieldKey !== r.data?.fieldKey) await this.checkField(set.data);
       if (PUBLISHABLE.includes(r.kind) && body?.regenerateSlug === true) set.slug = await this.uniqueSlug(p._id, set.data.title, r._id);
     }
     if (body?.status && (LIFECYCLE as readonly string[]).includes(body.status)) set.status = body.status;
-    if (body?.visibility === "public" || body?.visibility === "private") set.visibility = body.visibility;
+    if (body?.visibility === "public" || body?.visibility === "private" || (body?.visibility === "unlisted" && PUBLISHABLE.includes(r.kind))) set.visibility = body.visibility;
+    if (typeof body?.discoverable === "boolean" && PUBLISHABLE.includes(r.kind)) set.discoverable = body.discoverable;
     if (Array.isArray(body?.fileIds)) {
       const ids = [...new Set(body.fileIds.map(String))].filter((x) => Types.ObjectId.isValid(x)).slice(0, 60) as string[];
       const n = Number(await this.files.countDocuments({ _id: { $in: ids.map((x) => new Types.ObjectId(x)) }, portfolioId: p._id, deletedAt: null }).exec());
@@ -454,8 +496,11 @@ export class PortfolioService implements OnModuleInit {
     await this.items.updateOne({ _id: r._id }, { $set: set }).exec();
     // Making something private, or archiving it, takes it off the public copy straight away.
     if ((set.visibility === "private" || set.status === "archived") && p.status === "published") await this.removeFromPublished(p, String(r._id));
+    // Public ↔ unlisted moves the already-published entry without publishing any draft edits.
+    else if ((set.visibility === "public" || set.visibility === "unlisted") && set.visibility !== r.visibility && p.status === "published") await this.moveInPublished(p, String(r._id), set.visibility === "unlisted");
     await this.touch(p);
-    return this.itemView({ ...r, ...set });
+    if (PUBLISHABLE.includes(r.kind) && (set.visibility || set.status || set.discoverable !== undefined)) await this.syncListings(p._id);
+    return this.getItem(userId, id);
   }
 
   async deleteItem(userId: string, id: string) {
@@ -464,6 +509,7 @@ export class PortfolioService implements OnModuleInit {
     if (!r) throw new NotFoundException("That item was not found.");
     if (p.status === "published") await this.removeFromPublished(p, String(r._id));
     await this.touch(p);
+    if (PUBLISHABLE.includes(r.kind)) await this.syncListings(p._id);
     return { deleted: true };
   }
 
@@ -488,12 +534,34 @@ export class PortfolioService implements OnModuleInit {
     if (!r || !PUBLISHABLE.includes(r.kind)) throw new NotFoundException("That project was not found.");
     if (p.status === "published" && body?.confirm !== true) throw new BadRequestException({ code: "CONFIRM_REQUIRED", message: "Confirm that this project should be visible on your portfolio." });
     if (r.status === "archived") throw new BadRequestException("Restore the project before publishing it.");
+    if (r.suspendedAt) throw new ForbiddenException("This project is suspended. Contact Fockis Support.");
+    // The creator picks the level; Fockis never guesses it. Old published projects stay up until they're published again.
+    if (!(DIFFICULTY as readonly string[]).includes(r.data?.difficulty)) throw new BadRequestException({ code: "DIFFICULTY_REQUIRED", message: "Choose a difficulty level before publishing." });
+    const visibility = body?.visibility === "unlisted" ? "unlisted" : body?.visibility === "public" ? "public" : r.visibility === "unlisted" ? "unlisted" : "public";
     const now = new Date();
-    await this.items.updateOne({ _id: r._id }, { $set: { published: true, publishedAt: now, visibility: "public" } }).exec();
-    if (p.status === "published") await this.replaceInPublished(p, { ...r, published: true, publishedAt: now, visibility: "public" });
+    const set: Lean = { published: true, publishedAt: r.publishedAt ?? now, visibility };
+    if (typeof body?.discoverable === "boolean") set.discoverable = body.discoverable;
+    await this.items.updateOne({ _id: r._id }, { $set: set }).exec();
+    const fresh = { ...r, ...set, updatedAt: now };
+    if (p.status === "published") await this.replaceInPublished(p, fresh);
     await this.touch(p);
-    await this.notify(userId, "Project published", `“${r.data?.title ?? "Project"}” is published${p.status === "published" ? " on your portfolio" : ". It appears once your portfolio is published"}.`, "/portfolio/studio/projects");
-    return this.getItem(userId, id);
+    await this.syncListings(p._id);
+    const after = (await this.portfolios.findById(p._id).lean().exec()) as Lean;
+    const saved = (await this.items.findById(r._id).lean().exec()) as Lean;
+    const exposure = projectExposure(after, saved, await this.config());
+    await this.notify(userId, "Project published", `“${r.data?.title ?? "Project"}” is published${exposure.onPortfolio ? " on your portfolio" : ". It appears once your portfolio is published"}.`, "/portfolio/studio/projects");
+    return { ...this.itemView(saved), exposure, username: p.username };
+  }
+
+  /** Where a project appears now, and why not elsewhere (shown before and after publishing). */
+  async itemExposure(userId: string, id: string) {
+    const p = await this.mine(userId);
+    const r = (await this.items.findOne({ _id: oid(id), portfolioId: p._id }).lean().exec()) as Lean | null;
+    if (!r || !PUBLISHABLE.includes(r.kind)) throw new NotFoundException("That project was not found.");
+    const cfg = await this.config();
+    // As if published now (with the visibility the owner would choose).
+    const would = projectExposure(p, { ...r, published: true }, cfg);
+    return { now: projectExposure(p, r, cfg), ifPublished: would, username: p.username, portfolio: { status: p.status, visibility: p.visibility, discoverable: p.discoverable === true, teen: p.teen === true } };
   }
 
   async unpublishItem(userId: string, id: string) {
@@ -503,6 +571,7 @@ export class PortfolioService implements OnModuleInit {
     await this.items.updateOne({ _id: r._id }, { $set: { published: false } }).exec();
     if (p.status === "published") await this.removeFromPublished(p, String(r._id));
     await this.touch(p);
+    await this.syncListings(p._id);
     return this.getItem(userId, id);
   }
 
@@ -512,21 +581,89 @@ export class PortfolioService implements OnModuleInit {
     const files = (await this.files.find({ portfolioId: p._id, deletedAt: null }).lean().exec()) as Lean[];
     const view = projectItem(item, new Map(files.map((f) => [String(f._id), f])));
     const key = item.kind === "lab" ? "labs" : "projects";
-    const list = (fresh.published[key] ?? []).filter((x: Lean) => x.id !== String(item._id));
-    if (view) list.push(view);
+    const id = String(item._id);
+    const list = (fresh.published[key] ?? []).filter((x: Lean) => x.id !== id);
+    const hidden = (fresh.published.unlistedProjects ?? []).filter((x: Lean) => x.id !== id);
+    if (view && view.unlisted) hidden.push(view);
+    else if (view) list.push(view);
     list.sort((a: Lean, b: Lean) => (a.order ?? 0) - (b.order ?? 0));
-    const pub = { ...fresh.published, [key]: list };
+    const pub = { ...fresh.published, [key]: list, unlistedProjects: hidden };
     pub.featured = this.featured(pub, fresh.customize);
     await this.portfolios.updateOne({ _id: p._id }, { $set: { published: pub } }).exec();
   }
 
-  private async removeFromPublished(p: Lean, itemId: string) {
+  async removeFromPublished(p: Lean, itemId: string) {
     const fresh = (await this.portfolios.findById(p._id).lean().exec()) as Lean;
     if (!fresh?.published) return;
     const pub: Lean = { ...fresh.published };
-    for (const key of ["projects", "labs", "certificates", "education", "experience", "internships", "research", "skills"]) pub[key] = (pub[key] ?? []).filter((x: Lean) => x.id !== itemId);
+    for (const key of ["projects", "labs", "unlistedProjects", "certificates", "education", "experience", "internships", "research", "skills"]) pub[key] = (pub[key] ?? []).filter((x: Lean) => x.id !== itemId);
     pub.featured = this.featured(pub, fresh.customize);
     await this.portfolios.updateOne({ _id: p._id }, { $set: { published: pub } }).exec();
+  }
+
+  /** Moves a published entry between the listed and unlisted lists (content unchanged). */
+  private async moveInPublished(p: Lean, itemId: string, unlisted: boolean) {
+    const fresh = (await this.portfolios.findById(p._id).lean().exec()) as Lean;
+    if (!fresh?.published) return;
+    const pub: Lean = { ...fresh.published };
+    const all = [...(pub.projects ?? []), ...(pub.labs ?? []), ...(pub.unlistedProjects ?? [])];
+    const entry = all.find((x: Lean) => x.id === itemId);
+    if (!entry) return;
+    for (const key of ["projects", "labs", "unlistedProjects"]) pub[key] = (pub[key] ?? []).filter((x: Lean) => x.id !== itemId);
+    const moved = { ...entry, unlisted };
+    if (unlisted) pub.unlistedProjects.push(moved);
+    else pub[entry.kind === "lab" ? "labs" : "projects"].push(moved);
+    pub.featured = this.featured(pub, fresh.customize);
+    await this.portfolios.updateOne({ _id: p._id }, { $set: { published: pub } }).exec();
+  }
+
+  /* ================================================================ discovery listings */
+
+  async fieldNames(): Promise<Map<string, string>> {
+    const rows = (await this.fields.find({}).lean().exec()) as Lean[];
+    return new Map(rows.map((f) => [String(f.key), String(f.name)]));
+  }
+
+  /**
+   * Rebuilds the discovery card of every project in one portfolio from its
+   * published copy. Called after anything that changes what the public may see,
+   * so the homepage, Explore, field pages and search update without anyone placing projects by hand.
+   */
+  async syncListings(portfolioId: unknown) {
+    const p = (await this.portfolios.findById(portfolioId).lean().exec()) as Lean | null;
+    const rows = (await this.items.find({ portfolioId, kind: { $in: PUBLISHABLE } }).lean().exec()) as Lean[];
+    const cfg = await this.config();
+    const names = await this.fieldNames();
+    const pub = p?.published ?? {};
+    const entries = new Map<string, Lean>([...(pub.projects ?? []), ...(pub.labs ?? []), ...(pub.unlistedProjects ?? [])].map((e: Lean) => [String(e.id), e]));
+    let changed = false;
+    for (const it of rows) {
+      const ex = p ? projectExposure(p, it, cfg) : null;
+      const entry = entries.get(String(it._id));
+      let listing: Lean | null = null;
+      if (p && ex?.eligible && entry && !entry.unlisted) {
+        const card = projectCard(p, entry);
+        listing = { ...card, searchText: cardSearchText(card, names.get(card.fieldKey) ?? "") };
+      }
+      const listed = Boolean(listing && ex?.listed);
+      const pendingReview = Boolean(listing && ex?.pendingReview);
+      if (listed === (it.listed === true) && pendingReview === (it.pendingReview === true) && JSON.stringify(listing) === JSON.stringify(it.listing ?? null)) continue;
+      await this.items.updateOne({ _id: it._id }, { $set: { listed, pendingReview, listing } }).exec();
+      changed = true;
+    }
+    if (changed) await this.configs.updateOne({ _id: "global" }, { $set: { discoveryChangedAt: new Date() } }).exec();
+  }
+
+  private async syncPublished() {
+    const ids = (await this.portfolios.find({ status: "published" }).select("_id").lean().exec()) as Lean[];
+    for (const r of ids) await this.syncListings(r._id);
+  }
+
+  /** Re-lists every portfolio (after an administrator changes discovery or moderation settings). */
+  async syncAll() {
+    const ids = (await this.portfolios.find({}).select("_id").lean().exec()) as Lean[];
+    for (const r of ids) await this.syncListings(r._id);
+    await this.configs.updateOne({ _id: "global" }, { $set: { discoveryChangedAt: new Date() } }).exec();
   }
 
   private featured(pub: Lean, customize: Lean) {
@@ -542,7 +679,11 @@ export class PortfolioService implements OnModuleInit {
     const sum = (k: string) => rows.reduce((s, r) => s + Number(r[k] ?? 0), 0);
     const refs: Lean = {};
     for (const r of rows) for (const [k, v] of Object.entries(r.referrers ?? {})) refs[k] = (refs[k] ?? 0) + Number(v);
+    const projects = (await this.items.find({ portfolioId: p._id, kind: { $in: PUBLISHABLE } }).select("data.title slug viewCount listed published visibility").lean().exec()) as Lean[];
     return {
+      projects: projects
+        .map((r) => ({ id: String(r._id), title: r.data?.title ?? "", slug: r.slug, views: Number(r.viewCount ?? 0), listed: r.listed === true, published: r.published === true, visibility: r.visibility }))
+        .sort((a, b) => b.views - a.views),
       days: rows.map((r) => ({ day: r.day, portfolioViews: r.portfolioViews ?? 0, projectViews: r.projectViews ?? 0, resumeViews: r.resumeViews ?? 0, downloads: r.downloads ?? 0, contactClicks: r.contactClicks ?? 0 })),
       totals: { portfolioViews: sum("portfolioViews"), projectViews: sum("projectViews"), resumeViews: sum("resumeViews"), downloads: sum("downloads"), contactClicks: sum("contactClicks") },
       referrers: Object.entries(refs)
@@ -557,6 +698,8 @@ export class PortfolioService implements OnModuleInit {
   async catalog() {
     const [fields, templates] = await Promise.all([this.fields.find({ active: true }).sort({ order: 1 }).lean().exec(), this.templates.find({ active: true }).sort({ order: 1 }).lean().exec()]);
     return {
+      home: this.homeSettings(await this.config()),
+      difficulty: DIFFICULTY,
       fields: (fields as Lean[]).map((f) => ({ key: f.key, name: f.name, icon: f.icon })),
       templates: (templates as Lean[]).map((t) => ({ key: t.key, name: t.name, description: t.description, field: t.field, accent: t.accent, premium: t.premium === true, isDefault: t.isDefault === true })),
     };
@@ -566,6 +709,14 @@ export class PortfolioService implements OnModuleInit {
     return (await this.portfolios.findOne({ username: normalizeUsername(username) }).lean().exec()) as Lean | null;
   }
 
+  /** View counts of the projects in a published copy (real counts kept on each project). */
+  private async viewCounts(p: Lean, view: Lean) {
+    const ids = [...(view?.projects ?? []), ...(view?.labs ?? []), ...(view?.unlistedProjects ?? [])].map((x: Lean) => x.id).filter((x: string) => Types.ObjectId.isValid(x));
+    if (!ids.length) return {};
+    const rows = (await this.items.find({ _id: { $in: ids.map((x: string) => new Types.ObjectId(x)) }, portfolioId: p._id }).select("viewCount").lean().exec()) as Lean[];
+    return Object.fromEntries(rows.map((r) => [String(r._id), Number(r.viewCount ?? 0)]));
+  }
+
   /** The published portfolio for visitors; the owner also gets a notice when it isn't public yet. */
   async publicView(username: string, viewerId?: string | null) {
     const p = await this.byUsername(username);
@@ -573,18 +724,38 @@ export class PortfolioService implements OnModuleInit {
     if (!p || !canViewPublished(p, viewer)) throw new NotFoundException("This portfolio isn't available.");
     const owner = isOwner(p, viewer);
     if (owner && (!p.published || p.status !== "published" || p.visibility === "private")) {
-      return { owner: true, notPublic: true, visibility: p.visibility, status: p.status, username: p.username, view: await this.liveView(p, true) };
+      const view = await this.liveView(p, true);
+      return { owner: true, notPublic: true, visibility: p.visibility, status: p.status, username: p.username, view, views: await this.viewCounts(p, view) };
     }
-    return { owner, notPublic: false, visibility: p.visibility, status: p.status, username: p.username, suspended: Boolean(p.suspendedAt), view: p.published };
+    const { unlistedProjects: _hidden, ...view } = p.published ?? {};
+    return { owner, notPublic: false, visibility: p.visibility, status: p.status, username: p.username, suspended: Boolean(p.suspendedAt), view, views: await this.viewCounts(p, p.published) };
   }
 
   async publicProject(username: string, slug: string, viewerId?: string | null) {
-    const res = await this.publicView(username, viewerId);
-    const view = res.view ?? {};
-    const project = [...(view.projects ?? []), ...(view.labs ?? [])].find((x: Lean) => x.slug === String(slug));
+    const p = await this.byUsername(username);
+    if (!p || !canViewPublished(p, { userId: viewerId })) throw new NotFoundException("This project isn't available.");
+    const owner = isOwner(p, { userId: viewerId });
+    const notPublic = owner && (!p.published || p.status !== "published" || p.visibility === "private");
+    const view = notPublic ? await this.liveView(p, true) : (p.published ?? {});
+    const listed = [...(view.projects ?? []), ...(view.labs ?? [])];
+    // Unlisted projects open by their direct link only.
+    const project = [...listed, ...(view.unlistedProjects ?? [])].find((x: Lean) => x.slug === String(slug));
     if (!project) throw new NotFoundException("This project isn't available.");
-    const related = [...(view.projects ?? []), ...(view.labs ?? [])].filter((x: Lean) => x.slug !== project.slug && !x.draft).slice(0, 3);
-    return { owner: res.owner, notPublic: res.notPublic, username: res.username, profile: view.profile, project, related };
+    const related = listed.filter((x: Lean) => x.slug !== project.slug && !x.draft).slice(0, 3);
+    const row = Types.ObjectId.isValid(project.id) ? ((await this.items.findOne({ _id: new Types.ObjectId(project.id), portfolioId: p._id }).select("viewCount savedBy").lean().exec()) as Lean | null) : null;
+    const names = await this.fieldNames();
+    const card = projectCard({ ...p, published: view }, project);
+    return {
+      owner,
+      notPublic,
+      username: p.username,
+      profile: view.profile,
+      project: { ...project, fieldKey: card.fieldKey, fieldName: names.get(card.fieldKey) ?? "" },
+      related: related.map((x: Lean) => projectCard({ ...p, published: view }, x)),
+      views: Number(row?.viewCount ?? 0),
+      relatedViews: await this.viewCounts(p, { projects: related }),
+      saved: Boolean(viewerId && (row?.savedBy ?? []).some((x: unknown) => String(x) === String(viewerId))),
+    };
   }
 
   /** A file a visitor may open: in the published copy, passed the safety check, not deleted. */
@@ -599,28 +770,181 @@ export class PortfolioService implements OnModuleInit {
     return f;
   }
 
+  /** Public portfolios (Discover Public Portfolios, Explore → Portfolios, field pages). */
   async explore(q: Lean) {
     const cfg = await this.config();
-    if (cfg.discoveryEnabled === false) return { items: [], total: 0, page: 1 };
+    const size = Math.max(1, Math.min(48, Number(q.limit) || 24));
+    const page = Math.max(1, Math.min(200, Number(q.page) || 1));
+    if (cfg.discoveryEnabled === false) return { items: [], total: 0, page, pageSize: size };
     const filter: Lean = { status: "published", visibility: "public", discoverable: true, suspendedAt: null, teen: { $ne: true } };
     if (q.field) filter["published.profile.field"] = String(q.field).slice(0, 60);
     if (q.country) filter["published.profile.country"] = String(q.country).slice(0, 60);
     if (q.skill) filter["published.skills.name"] = String(q.skill).slice(0, 60);
-    if (q.search) filter.$text = { $search: String(q.search).slice(0, 100) };
-    const page = Math.max(1, Math.min(100, Number(q.page) || 1));
+    if (q.audience === "student") filter["published.profile.accountType"] = "student";
+    if (q.audience === "professional") filter["published.profile.accountType"] = { $ne: "student" };
+    if (q.featured === "1" || q.featured === "true") filter.featuredAt = { $ne: null };
+    const school = searchRegex(q.school);
+    if (school) filter["published.profile.school"] = new RegExp(school.source, "i");
+    const search = searchRegex(q.search);
+    if (search) filter.searchText = new RegExp(search.source, "i");
+    const sort: Lean = q.sort === "featured" ? { featuredAt: -1, publishedAt: -1 } : q.sort === "name" ? { "published.profile.fullName": 1 } : { publishedAt: -1 };
+    const [rows, total] = await Promise.all([this.portfolios.find(filter).sort(sort).skip((page - 1) * size).limit(size).lean().exec(), this.portfolios.countDocuments(filter).exec()]);
+    return { items: (rows as Lean[]).filter(discoverable).map(exploreCard), total: Number(total), page, pageSize: size };
+  }
+
+  /** Published projects for discovery: the homepage, Explore → Projects, field pages and search. */
+  async publicProjects(q: Lean) {
+    const cfg = await this.config();
+    const size = Math.max(1, Math.min(48, Number(q.limit) || 12));
+    const page = Math.max(1, Math.min(200, Number(q.page) || 1));
+    if (cfg.discoveryEnabled === false) return { items: [], total: 0, page, pageSize: size };
+    const filter: Lean = { listed: true };
+    if ((DIFFICULTY as readonly string[]).includes(q.difficulty)) filter["listing.difficulty"] = q.difficulty;
+    if (/^[a-z0-9-]{1,40}$/.test(String(q.field ?? ""))) filter["listing.fieldKey"] = String(q.field);
+    if (/^[a-z_]{1,30}$/.test(String(q.type ?? ""))) filter["listing.type"] = String(q.type);
+    if (q.creator) filter["listing.username"] = normalizeUsername(q.creator).slice(0, 30);
+    if (q.audience === "student" || q.audience === "professional") filter["listing.creator.audience"] = q.audience;
+    const tool = searchRegex(q.tool);
+    if (tool) filter["listing.tools"] = new RegExp(`^${tool.source}$`, "i");
+    const days = Number(q.since);
+    if ([7, 30, 90, 365].includes(days)) filter["listing.publishedAt"] = { $gte: new Date(Date.now() - days * 86_400_000) };
+    if (q.featured === "1" || q.featured === "true") filter.featuredAt = { $ne: null };
+    const search = searchRegex(q.search);
+    if (search) filter["listing.searchText"] = search;
+    const sort: Lean =
+      q.sort === "views" ? { viewCount: -1, "listing.publishedAt": -1 } : q.sort === "featured" ? { featuredAt: -1, "listing.publishedAt": -1 } : q.sort === "oldest" ? { "listing.publishedAt": 1 } : { "listing.publishedAt": -1 };
     const [rows, total] = await Promise.all([
-      this.portfolios.find(filter).sort({ publishedAt: -1 }).skip((page - 1) * 24).limit(24).lean().exec(),
-      this.portfolios.countDocuments(filter).exec(),
+      this.items.find(filter).select("listing viewCount featuredAt").sort(sort).skip((page - 1) * size).limit(size).lean().exec(),
+      this.items.countDocuments(filter).exec(),
     ]);
-    return { items: (rows as Lean[]).filter(discoverable).map(exploreCard), total: Number(total), page };
+    return { items: (rows as Lean[]).map((r) => this.publicCard(r)), total: Number(total), page, pageSize: size };
+  }
+
+  private publicCard(r: Lean) {
+    const { searchText: _s, ...card } = r.listing ?? {};
+    return { ...card, views: Number(r.viewCount ?? 0), featured: Boolean(r.featuredAt) };
+  }
+
+  /** Counts for field cards and the filter lists (from listed projects only). */
+  async facets() {
+    const cfg = await this.config();
+    if (cfg.discoveryEnabled === false) return { fields: {}, difficulty: {}, tools: [], types: {}, portfolios: {} };
+    const rows = (await this.items.find({ listed: true }).select("listing.fieldKey listing.difficulty listing.tools listing.type").limit(5000).lean().exec()) as Lean[];
+    const fields: Lean = {};
+    const difficulty: Lean = {};
+    const types: Lean = {};
+    const tools = new Map<string, number>();
+    for (const r of rows) {
+      const l = r.listing ?? {};
+      if (l.fieldKey) fields[l.fieldKey] = (fields[l.fieldKey] ?? 0) + 1;
+      if (l.difficulty) difficulty[l.difficulty] = (difficulty[l.difficulty] ?? 0) + 1;
+      if (l.type) types[l.type] = (types[l.type] ?? 0) + 1;
+      for (const t of l.tools ?? []) tools.set(String(t), (tools.get(String(t)) ?? 0) + 1);
+    }
+    const ports = (await this.portfolios.find({ status: "published", visibility: "public", discoverable: true, suspendedAt: null, teen: { $ne: true } }).select("published.profile.field").limit(5000).lean().exec()) as Lean[];
+    const portfolios: Lean = {};
+    for (const p of ports) {
+      const f = p.published?.profile?.field;
+      if (f) portfolios[f] = (portfolios[f] ?? 0) + 1;
+    }
+    return {
+      fields,
+      difficulty,
+      types,
+      portfolios,
+      tools: [...tools.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 40)
+        .map(([name, count]) => ({ name, count })),
+    };
+  }
+
+  /** Open pages poll this (it's tiny) and refetch only when something public changed. */
+  async changes() {
+    const cfg = await this.config();
+    return { version: cfg.discoveryChangedAt ? new Date(cfg.discoveryChangedAt).toISOString() : "" };
+  }
+
+  /** Homepage settings an administrator chose (sections, counts, default sort). */
+  homeSettings(cfg: Lean) {
+    const h = cfg.home ?? {};
+    const all = ["fields", "projects", "portfolios", "examples", "templates"];
+    const order = [...new Set([...(Array.isArray(h.order) ? h.order.filter((x: string) => all.includes(x)) : []), ...all])];
+    const hidden = Array.isArray(h.hidden) ? h.hidden.filter((x: string) => all.includes(x)) : [];
+    const n = (v: unknown, d: number) => Math.max(3, Math.min(24, Number(v) || d));
+    return { order, hidden, projectsCount: n(h.projectsCount, 6), portfoliosCount: n(h.portfoliosCount, 3), defaultSort: ["recent", "views", "featured"].includes(h.defaultSort) ? h.defaultSort : "recent" };
+  }
+
+  /** The Portfolio section of someone's Fockis profile: only a public, published portfolio the owner chose to show. */
+  async byUser(userId: string) {
+    if (!Types.ObjectId.isValid(String(userId ?? ""))) return { portfolio: null };
+    const p = (await this.portfolios.findOne({ ownerId: new Types.ObjectId(String(userId)) }).lean().exec()) as Lean | null;
+    // Teen portfolios aren't surfaced outside their own address (age privacy).
+    if (!p || p.status !== "published" || p.visibility !== "public" || p.suspendedAt || p.teen || p.showOnProfile === false || !p.published) return { portfolio: null };
+    const view = p.published;
+    const list = [...(view.projects ?? []), ...(view.labs ?? [])];
+    const featured = (view.featured ?? []).filter((x: Lean) => x && !x.unlisted);
+    const pick = (featured.length ? featured : list).slice(0, 3);
+    const views = await this.viewCounts(p, { projects: pick });
+    return {
+      portfolio: {
+        ...exploreCard(p),
+        projectCards: pick.map((x: Lean) => ({ ...projectCard(p, x), views: views[x.id] ?? 0 })),
+      },
+    };
+  }
+
+  /* ================================================================ saved projects */
+
+  /** A project the viewer can see on a public or unlisted portfolio. */
+  private async visibleProject(itemId: string, viewerId: string | null) {
+    const it = (await this.items.findOne({ _id: oid(itemId, "project"), kind: { $in: PUBLISHABLE } }).lean().exec()) as Lean | null;
+    if (!it) throw new NotFoundException("This project isn't available.");
+    const p = (await this.portfolios.findById(it.portfolioId).lean().exec()) as Lean | null;
+    if (!p || !canViewPublished(p, { userId: viewerId })) throw new NotFoundException("This project isn't available.");
+    const pub = p.published ?? {};
+    const entry = [...(pub.projects ?? []), ...(pub.labs ?? []), ...(pub.unlistedProjects ?? [])].find((x: Lean) => x.id === String(it._id));
+    if (!entry && !isOwner(p, { userId: viewerId })) throw new NotFoundException("This project isn't available.");
+    return { it, p, entry };
+  }
+
+  async toggleSave(userId: string, itemId: string, save: boolean) {
+    const { it } = await this.visibleProject(itemId, userId);
+    const uid = oid(userId, "account");
+    await this.items.updateOne({ _id: it._id }, save ? { $addToSet: { savedBy: uid } } : { $pull: { savedBy: uid } }).exec();
+    return { saved: save };
+  }
+
+  /** The viewer's saved projects that are still visible to them. */
+  async savedProjects(userId: string) {
+    const rows = (await this.items.find({ savedBy: oid(userId, "account") }).sort({ updatedAt: -1 }).limit(200).lean().exec()) as Lean[];
+    const out: Lean[] = [];
+    for (const r of rows) {
+      const p = (await this.portfolios.findById(r.portfolioId).lean().exec()) as Lean | null;
+      if (!p || !canViewPublished(p, { userId }) || p.status !== "published" || p.visibility === "private") continue;
+      const pub = p.published ?? {};
+      const entry = [...(pub.projects ?? []), ...(pub.labs ?? []), ...(pub.unlistedProjects ?? [])].find((x: Lean) => x.id === String(r._id));
+      if (entry) out.push({ ...projectCard(p, entry), views: Number(r.viewCount ?? 0) });
+    }
+    return { items: out };
   }
 
   /** Daily counts only; the owner's own visits and obvious bots aren't counted. */
-  async recordView(username: string, body: Lean, viewerId: string | null, userAgent: string) {
-    if (/bot|crawl|spider|slurp|preview|facebookexternalhit|headless/i.test(userAgent || "")) return { ok: true };
+  async recordView(username: string, body: Lean, viewerId: string | null, userAgent: string, ip = "") {
+    if (!userAgent || /bot|crawl|spider|slurp|preview|facebookexternalhit|headless|curl|wget|python|httpclient|axios|node-fetch/i.test(userAgent)) return { ok: true };
     const p = await this.byUsername(username);
     if (!p || !canViewPublished(p, { userId: viewerId }) || isOwner(p, { userId: viewerId }) || p.status !== "published") return { ok: true };
     const kind = ["portfolio", "project", "resume", "download", "contact"].includes(body?.kind) ? body.kind : "portfolio";
+    if (kind === "project" || kind === "portfolio") {
+      // One counted view per visitor per page every 6 hours: refreshing doesn't add views.
+      const who = viewerId || `${ip}|${userAgent}`.slice(0, 300);
+      if (this.seenRecently(`${who}|${p._id}|${kind}|${String(body?.slug ?? "")}`)) return { ok: true };
+    }
+    if (kind === "project" && body?.slug) {
+      const pub = p.published ?? {};
+      const entry = [...(pub.projects ?? []), ...(pub.labs ?? []), ...(pub.unlistedProjects ?? [])].find((x: Lean) => x.slug === String(body.slug));
+      if (entry && Types.ObjectId.isValid(entry.id)) await this.items.updateOne({ _id: new Types.ObjectId(entry.id), portfolioId: p._id }, { $inc: { viewCount: 1 } }).exec();
+    }
     const field = { portfolio: "portfolioViews", project: "projectViews", resume: "resumeViews", download: "downloads", contact: "contactClicks" }[kind as string]!;
     const inc: Lean = { [field]: 1 };
     if (kind === "portfolio") {
@@ -637,12 +961,29 @@ export class PortfolioService implements OnModuleInit {
     return { ok: true };
   }
 
+  private seen = new Map<string, number>();
+  private seenRecently(key: string) {
+    const now = Date.now();
+    if (this.seen.size > 50_000) for (const [k, t] of this.seen) if (now - t > 6 * 3_600_000) this.seen.delete(k);
+    const last = this.seen.get(key);
+    if (last && now - last < 6 * 3_600_000) return true;
+    this.seen.set(key, now);
+    return false;
+  }
+
   async report(username: string, body: Lean, viewerId: string | null) {
     const p = await this.byUsername(username);
-    if (!p) throw new NotFoundException("This portfolio isn't available.");
-    const reason = ["impersonation", "inappropriate", "copyright", "private_information", "spam", "other"].includes(body?.reason) ? body.reason : null;
+    if (!p || !canViewPublished(p, { userId: viewerId })) throw new NotFoundException("This portfolio isn't available.");
+    const reason = ["impersonation", "inappropriate", "copyright", "private_information", "misleading_difficulty", "spam", "other"].includes(body?.reason) ? body.reason : null;
     if (!reason) throw new BadRequestException("Choose a reason.");
-    await this.reports.create({ portfolioId: p._id, reporterId: viewerId && Types.ObjectId.isValid(viewerId) ? new Types.ObjectId(viewerId) : null, reason, details: String(body?.details ?? "").slice(0, 2000) });
+    let itemId: Types.ObjectId | null = null;
+    if (body?.projectSlug) {
+      const pub = p.published ?? {};
+      const entry = [...(pub.projects ?? []), ...(pub.labs ?? []), ...(pub.unlistedProjects ?? [])].find((x: Lean) => x.slug === String(body.projectSlug));
+      if (!entry) throw new NotFoundException("This project isn't available.");
+      itemId = new Types.ObjectId(entry.id);
+    }
+    await this.reports.create({ status: "open", portfolioId: p._id, itemId, reporterId: viewerId && Types.ObjectId.isValid(viewerId) ? new Types.ObjectId(viewerId) : null, reason, details: String(body?.details ?? "").slice(0, 2000) });
     return { received: true };
   }
 }

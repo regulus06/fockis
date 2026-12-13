@@ -13,7 +13,10 @@ export type ItemKind = (typeof ITEM_KINDS)[number];
 export const PUBLISHABLE: ItemKind[] = ["project", "lab"];
 
 export const PROJECT_TYPES = ["practical_lab", "academic", "personal", "professional", "research", "capstone", "internship", "team", "other"] as const;
+// Creator-chosen project level (not a Fockis certification). All four are kept; existing values are never changed.
 export const DIFFICULTY = ["beginner", "intermediate", "advanced", "expert"] as const;
+/** Projects can also be unlisted: open by direct link, never listed anywhere. */
+export const ITEM_VISIBILITY = ["public", "unlisted", "private"] as const;
 export const LIFECYCLE = ["draft", "in_progress", "completed", "archived"] as const;
 export const EDU_STATUS = ["enrolled", "completed", "graduated", "on_hold"] as const;
 export const EDU_LEVEL = ["high_school", "certificate", "associate", "bachelor", "master", "doctorate", "bootcamp", "other"] as const;
@@ -29,7 +32,7 @@ export const FILE_CATEGORIES = ["project_report", "lab_file", "configuration", "
 export const RESERVED = new Set([
   "create", "studio", "explore", "templates", "students", "employers", "help", "examples", "example", "new", "edit", "preview", "settings",
   "admin", "api", "public", "me", "login", "register", "search", "messages", "notifications", "resume", "projects", "about", "contact",
-  "fockis", "fockisofficial", "official", "support", "staff", "moderator", "security", "root", "system", "null", "undefined", "portfolio",
+  "fields", "saved", "fockis", "fockisofficial", "official", "support", "staff", "moderator", "security", "root", "system", "null", "undefined", "portfolio",
 ]);
 /** Names that could be used to pose as Fockis staff. */
 const IMPERSONATION = /(^|[-_.])(fockis|admin|support|official|staff|moderator)([-_.]|$)/;
@@ -143,6 +146,8 @@ export function cleanItem(kind: ItemKind, b: Lean): Lean {
     if (out.title.length < 2) throw new PortfolioInputError("Give the project a title.");
     out.type = oneOf(d.type, PROJECT_TYPES, kind === "lab" ? "practical_lab" : "personal");
     out.difficulty = oneOf(d.difficulty, DIFFICULTY, "");
+    // One of the professional field keys (checked against the active list by the service); "" = the portfolio's field.
+    out.fieldKey = /^[a-z0-9-]{1,40}$/.test(String(d.fieldKey ?? "")) ? String(d.fieldKey) : "";
     out.tools = list(d.tools, 20, 40);
     out.skills = list(d.skills, 20, 40);
     out.tags = list(d.tags, 15, 30);
@@ -296,9 +301,8 @@ export function discoverable(p: Lean) {
 }
 
 export function itemIsPublic(it: Lean) {
-  if (it.visibility !== "public") return false;
-  if (PUBLISHABLE.includes(it.kind)) return it.published === true && it.status !== "archived";
-  return true;
+  if (PUBLISHABLE.includes(it.kind)) return (it.visibility === "public" || it.visibility === "unlisted") && it.published === true && it.status !== "archived" && !it.suspendedAt;
+  return it.visibility === "public";
 }
 
 /** File may be shown to visitors: public, linked to visible content, and passed the safety check. */
@@ -308,7 +312,7 @@ export function fileIsPublic(f: Lean) {
 
 /* ------------------------------------------------------------------ public projection */
 
-const PROJECT_PUBLIC_KEYS = [...Object.keys(PROJECT_TEXT), "type", "difficulty", "tools", "skills", "tags", "contributors", "startDate", "completionDate", "links", "videoUrl", "ipTable", "customSections"];
+const PROJECT_PUBLIC_KEYS = [...Object.keys(PROJECT_TEXT), "type", "difficulty", "fieldKey", "tools", "skills", "tags", "contributors", "startDate", "completionDate", "links", "videoUrl", "ipTable", "customSections"];
 
 function fileRef(f: Lean | undefined, owner: boolean) {
   if (!f) return null;
@@ -327,7 +331,7 @@ export function projectItem(it: Lean, files: Map<string, Lean>, opts: { preview?
   const base: Lean = { id: String(it._id), kind: it.kind, draft: !visible, order: it.order ?? 0 };
   const d = it.data ?? {};
   if (it.kind === "project" || it.kind === "lab") {
-    const out: Lean = { ...base, slug: it.slug, status: it.status, publishedAt: it.publishedAt ?? null };
+    const out: Lean = { ...base, slug: it.slug, status: it.status, publishedAt: it.publishedAt ?? null, updatedAt: it.updatedAt ?? null, unlisted: it.visibility === "unlisted" };
     for (const k of PROJECT_PUBLIC_KEYS) out[k] = d[k];
     out.files = (it.fileIds ?? [])
       .map((id: string) => pick(files.get(String(id))))
@@ -378,8 +382,11 @@ export function buildView(p: Lean, items: Lean[], files: Lean[], owner: Lean | n
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const experience = byKind("experience");
   const customize = cleanCustomize(p.customize ?? {});
-  const projects = byKind("project");
-  const labs = byKind("lab");
+  // Unlisted projects open by direct link only: kept apart so no list, card or count shows them.
+  const listedOnly = (xs: Lean[]) => (opts.preview ? xs : xs.filter((x) => !x.unlisted));
+  const projects = listedOnly(byKind("project"));
+  const labs = listedOnly(byKind("lab"));
+  const unlistedProjects = opts.preview ? [] : [...byKind("project"), ...byKind("lab")].filter((x) => x.unlisted);
   const all = [...projects, ...labs];
   const featuredIds: string[] = customize.featuredProjectIds;
   const featured = featuredIds.length ? featuredIds.map((id) => all.find((x) => x.id === id)).filter(Boolean) : all.filter((x) => !x.draft).slice(0, 3);
@@ -393,6 +400,7 @@ export function buildView(p: Lean, items: Lean[], files: Lean[], owner: Lean | n
     featured,
     projects,
     labs,
+    unlistedProjects,
     certificates: byKind("certificate"),
     education: byKind("education"),
     experience: experience.filter((e) => e.type !== "internship"),
@@ -415,7 +423,7 @@ export function buildView(p: Lean, items: Lean[], files: Lean[], owner: Lean | n
   };
 }
 
-/** Explore card: only fields the owner chose to make public. */
+/** Explore card: only what the owner published (never unlisted projects). */
 export function exploreCard(p: Lean) {
   const v = p.published ?? {};
   return {
@@ -423,12 +431,81 @@ export function exploreCard(p: Lean) {
     fullName: v.profile?.fullName ?? p.username,
     title: v.profile?.title ?? "",
     field: v.profile?.field ?? "",
+    accountType: v.profile?.accountType ?? "",
+    school: v.profile?.school ?? "",
+    bio: String(v.profile?.bio ?? "").slice(0, 200),
     location: v.profile?.country ?? "",
     photo: v.profile?.photo ?? null,
     accountPhoto: v.profile?.accountPhoto ?? "",
     skills: (v.skills ?? []).slice(0, 5).map((s: Lean) => s.name),
     projects: (v.projects ?? []).length + (v.labs ?? []).length,
+    featured: Boolean(p.featuredAt),
   };
+}
+
+/* ------------------------------------------------------------------ discovery */
+
+/** Why a project is or isn't listed in public discovery (homepage, Explore, fields, search). */
+export function projectExposure(p: Lean, it: Lean, cfg: Lean = {}) {
+  const reasons: string[] = [];
+  if (!it.published) reasons.push("not_published");
+  if (it.status === "archived") reasons.push("archived");
+  if (it.visibility === "private") reasons.push("project_private");
+  if (it.visibility === "unlisted") reasons.push("project_unlisted");
+  if (it.discoverable === false) reasons.push("project_not_discoverable");
+  if (it.suspendedAt) reasons.push("project_suspended");
+  if (p.status !== "published" || !p.published) reasons.push("portfolio_unpublished");
+  else if (p.visibility === "private") reasons.push("portfolio_private");
+  else if (p.visibility === "unlisted") reasons.push("portfolio_unlisted");
+  if (p.suspendedAt) reasons.push("portfolio_suspended");
+  if (p.teen) reasons.push("age_privacy");
+  else if (p.discoverable !== true) reasons.push("portfolio_not_discoverable");
+  if (cfg.discoveryEnabled === false) reasons.push("discovery_off");
+  const eligible = reasons.length === 0;
+  const needsReview = cfg.moderation?.requireProjectApproval === true && !it.approvedAt;
+  return {
+    eligible,
+    listed: eligible && !needsReview,
+    pendingReview: eligible && needsReview,
+    // On the owner's public portfolio (direct link for unlisted projects).
+    onPortfolio: Boolean(it.published && it.status !== "archived" && it.visibility !== "private" && !it.suspendedAt && p.status === "published" && p.visibility !== "private" && !p.suspendedAt),
+    reasons,
+  };
+}
+
+const lower = (xs: unknown[]) => xs.filter(Boolean).join(" ").toLowerCase().replace(/\s+/g, " ").slice(0, 2000);
+
+/** The public card of one published project, built only from the published copy. */
+export function projectCard(p: Lean, entry: Lean) {
+  const prof = p.published?.profile ?? {};
+  const fieldKey = entry.fieldKey || (/^[a-z0-9-]{1,40}$/.test(String(prof.field ?? "")) ? String(prof.field) : "");
+  const cover = entry.cover && entry.cover.ready !== false && /^image\//.test(String(entry.cover.mime ?? "")) ? { id: String(entry.cover.id) } : null;
+  return {
+    id: String(entry.id),
+    slug: entry.slug,
+    kind: entry.kind,
+    username: p.username,
+    title: entry.title ?? "",
+    summary: entry.summary || String(entry.description ?? "").slice(0, 220),
+    difficulty: (DIFFICULTY as readonly string[]).includes(entry.difficulty) ? entry.difficulty : "",
+    fieldKey,
+    type: entry.type ?? "",
+    tools: (entry.tools ?? []).slice(0, 8),
+    cover,
+    creator: { name: prof.fullName ?? p.username, photo: prof.photo ?? null, accountPhoto: prof.accountPhoto ?? "", audience: prof.accountType === "student" ? "student" : "professional", school: prof.school ?? "" },
+    publishedAt: entry.publishedAt ?? null,
+    updatedAt: entry.updatedAt ?? entry.publishedAt ?? null,
+  };
+}
+
+export function cardSearchText(card: Lean, fieldName = "") {
+  return lower([card.title, card.summary, ...(card.tools ?? []), card.type, fieldName, card.fieldKey, card.creator?.name, card.username, card.creator?.school]);
+}
+
+/** Escaped, case-insensitive search for user text. */
+export function searchRegex(raw: unknown) {
+  const s = String(raw ?? "").trim().toLowerCase().slice(0, 100);
+  return s ? new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) : null;
 }
 
 /* ------------------------------------------------------------------ files */

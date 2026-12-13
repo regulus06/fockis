@@ -235,6 +235,15 @@ export enum Permission {
   GIFTS_AUDIT_VIEW = "gifts.audit.view",
 
   // ========================================================================
+  // PORTFOLIO (Admin Center → Portfolio Management)
+  // ========================================================================
+
+  PORTFOLIO_VIEW = "portfolio.view",
+  PORTFOLIO_MODERATE = "portfolio.moderate",
+  PORTFOLIO_FEATURE = "portfolio.feature",
+  PORTFOLIO_SETTINGS_MANAGE = "portfolio.settings.manage",
+
+  // ========================================================================
   // AI
   // ========================================================================
 

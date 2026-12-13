@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  FolderKanban,
   Bot,
   Briefcase,
   BriefcaseBusiness,
@@ -261,6 +262,18 @@ export const ADMIN_NAV: AdminNavItem[] = [
       { label: "Employers", path: "/admin/careers/employers", anyOf: [P.CAREERS_VIEW] },
       { label: "Jobs", path: "/admin/careers/jobs", anyOf: [P.CAREERS_VIEW] },
       { label: "Employer Plans", path: "/admin/careers/plans", anyOf: [P.CAREERS_VIEW] },
+    ],
+  },
+  {
+    label: "Portfolio",
+    icon: FolderKanban,
+    path: "/admin/portfolio",
+    children: [
+      { label: "Overview", path: "/admin/portfolio", anyOf: [P.PORTFOLIO_VIEW] },
+      { label: "Published Portfolios", path: "/admin/portfolio/portfolios", anyOf: [P.PORTFOLIO_VIEW] },
+      { label: "Published Projects", path: "/admin/portfolio/projects", anyOf: [P.PORTFOLIO_VIEW] },
+      { label: "Reported Content", path: "/admin/portfolio/reports", anyOf: [P.PORTFOLIO_VIEW] },
+      { label: "Homepage & Discovery", path: "/admin/portfolio/settings", anyOf: [P.PORTFOLIO_VIEW] },
     ],
   },
   {

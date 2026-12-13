@@ -2,7 +2,7 @@ import { Outlet, Route } from "react-router-dom";
 
 import PortfolioHome from "../features/portfolio/PortfolioHome";
 import PortfolioWizard from "../features/portfolio/PortfolioWizard";
-import { PortfolioExplorePage, PortfolioTemplatesPage } from "../features/portfolio/PortfolioExplore";
+import { PortfolioExplorePage, PortfolioFieldPage, PortfolioFieldsPage, PortfolioTemplatesPage, SavedProjectsPage } from "../features/portfolio/PortfolioExplore";
 import { StudioLayout, StudioOverview, StudioSection } from "../features/portfolio/PortfolioStudio";
 import ProjectEditor from "../features/portfolio/ProjectEditor";
 import PortfolioServicePage from "../features/portfolio/PortfolioServicePage";
@@ -39,6 +39,9 @@ export function PortfolioRoutes() {
         <Route path="/portfolio/create" element={<PortfolioWizard />} />
         <Route path="/portfolio/explore" element={<PortfolioExplorePage />} />
         <Route path="/portfolio/templates" element={<PortfolioTemplatesPage />} />
+        <Route path="/portfolio/fields" element={<PortfolioFieldsPage />} />
+        <Route path="/portfolio/fields/:key" element={<PortfolioFieldPage />} />
+        <Route path="/portfolio/saved" element={<SavedProjectsPage />} />
         <Route path="/portfolio/examples/:key" element={<ExamplePortfolioPage />} />
         <Route path="/portfolio/examples/:key/projects" element={<ExampleProjectsPage />} />
         <Route path="/portfolio/examples/:key/projects/:slug" element={<ExamplePortfolioPage />} />

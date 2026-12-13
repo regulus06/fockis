@@ -833,6 +833,30 @@ export const ADMIN_PERMISSION_CATALOG: AdminPermissionDefinition[] = [
     module: "gifts",
   },
   {
+    key: "portfolio.view",
+    label: "View Portfolio Management",
+    description: "See published portfolios and projects, reports, analytics and the portfolio audit log.",
+    module: "portfolio",
+  },
+  {
+    key: "portfolio.moderate",
+    label: "Moderate Portfolios",
+    description: "Review reports, suspend or restore portfolios and projects, approve projects and correct difficulty levels (the owner is notified).",
+    module: "portfolio",
+  },
+  {
+    key: "portfolio.feature",
+    label: "Feature Portfolios & Projects",
+    description: "Feature or unfeature eligible public portfolios and projects on the Portfolio homepage.",
+    module: "portfolio",
+  },
+  {
+    key: "portfolio.settings.manage",
+    label: "Manage Portfolio Settings",
+    description: "Homepage sections and counts, professional fields, public discovery and moderation settings.",
+    module: "portfolio",
+  },
+  {
     key: "services_support.view",
     label: "View Services & Support",
     description: "See official Fockis service requests, support tickets, consultations, contact inquiries and customer records.",

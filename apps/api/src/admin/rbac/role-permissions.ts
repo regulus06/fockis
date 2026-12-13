@@ -155,6 +155,12 @@ export const RolePermissions: Record<Role, Permission[]> = {
     Permission.GIFTS_VIEW,
     Permission.GIFTS_AUDIT_VIEW,
 
+    // Portfolio: reviewing, moderating and featuring public content. Discovery
+    // and homepage settings stay with super admins or a custom role.
+    Permission.PORTFOLIO_VIEW,
+    Permission.PORTFOLIO_MODERATE,
+    Permission.PORTFOLIO_FEATURE,
+
     // Official Fockis Services & Support (publishing the public page and its
     // settings stay with super admins or a custom role).
     Permission.SERVICES_SUPPORT_VIEW,

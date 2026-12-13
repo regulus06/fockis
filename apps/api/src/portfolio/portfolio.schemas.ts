@@ -1,6 +1,6 @@
 import { Schema } from "mongoose";
 
-import { ACCOUNT_TYPES, FILE_CATEGORIES, ITEM_KINDS, LIFECYCLE, VISIBILITY } from "./portfolio.rules";
+import { ACCOUNT_TYPES, FILE_CATEGORIES, ITEM_KINDS, ITEM_VISIBILITY, LIFECYCLE, VISIBILITY } from "./portfolio.rules";
 
 /**
  * Fockis Portfolio collections (new; nothing existing is changed):
@@ -11,7 +11,12 @@ import { ACCOUNT_TYPES, FILE_CATEGORIES, ITEM_KINDS, LIFECYCLE, VISIBILITY } fro
  *  - fockis_portfolio_templates templates (the reference design is the default)
  *  - fockis_portfolio_views     daily view counts (no visitor identities)
  *  - fockis_portfolio_config    global switches and limits (one document)
- *  - fockis_portfolio_reports   "Report Portfolio" from visitors
+ *  - fockis_portfolio_reports   "Report Portfolio" / "Report Project" from visitors
+ *
+ * Discovery (homepage, Explore, field pages, search) reads the `listing` card kept
+ * on each project document. It is rebuilt from the owner's published copy whenever
+ * publishing, visibility or moderation changes, so there is one record per project
+ * and no separate copy to keep in step. New fields are optional; old documents work as they are.
  */
 export const PORTFOLIO_MODELS = {
   portfolio: "FockisPortfolio",
@@ -62,10 +67,15 @@ export const PortfolioSchema = new Schema(
     suspendedAt: { type: Date, default: null },
     suspendedReason: { type: String, default: "" },
     searchText: { type: String, default: "" },
+    // Shown in the Portfolio section of the owner's Fockis profile (owner setting).
+    showOnProfile: { type: Boolean, default: true },
+    // Set by an administrator; only eligible public portfolios can be featured.
+    featuredAt: { type: Date, default: null },
   },
   { timestamps: true, collection: "fockis_portfolios" },
 );
 PortfolioSchema.index({ status: 1, visibility: 1, discoverable: 1 });
+PortfolioSchema.index({ status: 1, visibility: 1, discoverable: 1, featuredAt: -1 });
 PortfolioSchema.index({ searchText: "text" });
 
 export const PortfolioItemSchema = new Schema(
@@ -78,12 +88,32 @@ export const PortfolioItemSchema = new Schema(
     status: { type: String, enum: LIFECYCLE, default: "draft" },
     published: { type: Boolean, default: false },
     publishedAt: { type: Date, default: null },
-    visibility: { type: String, enum: ["public", "private"], default: "public" },
+    visibility: { type: String, enum: ITEM_VISIBILITY, default: "public" },
     fileIds: { type: [Schema.Types.ObjectId], default: [] },
     order: { type: Number, default: 0 },
+    // Owner preference: false keeps a public project off discovery (it stays on the portfolio).
+    discoverable: { type: Boolean, default: true },
+    // Discovery card, rebuilt from the published copy (see above). `listed` = shown in discovery now.
+    listed: { type: Boolean, default: false },
+    pendingReview: { type: Boolean, default: false },
+    listing: { type: Schema.Types.Mixed, default: null },
+    viewCount: { type: Number, default: 0 },
+    savedBy: { type: [Schema.Types.ObjectId], default: [] },
+    featuredAt: { type: Date, default: null },
+    approvedAt: { type: Date, default: null },
+    suspendedAt: { type: Date, default: null },
+    suspendedReason: { type: String, default: "" },
+    // The published entry at suspension, put back on restore.
+    suspendedEntry: { type: Schema.Types.Mixed, default: null },
   },
   { timestamps: true, collection: "fockis_portfolio_items" },
 );
+PortfolioItemSchema.index({ listed: 1, "listing.publishedAt": -1 });
+PortfolioItemSchema.index({ listed: 1, "listing.fieldKey": 1, "listing.publishedAt": -1 });
+PortfolioItemSchema.index({ listed: 1, "listing.difficulty": 1, "listing.publishedAt": -1 });
+PortfolioItemSchema.index({ listed: 1, viewCount: -1 });
+PortfolioItemSchema.index({ listed: 1, featuredAt: -1 });
+PortfolioItemSchema.index({ savedBy: 1 });
 PortfolioItemSchema.index({ portfolioId: 1, kind: 1, order: 1 });
 PortfolioItemSchema.index({ portfolioId: 1, slug: 1 }, { unique: true, partialFilterExpression: { slug: { $gt: "" } } });
 
@@ -161,6 +191,12 @@ export const PortfolioConfigSchema = new Schema(
     maxItems: { type: Number, default: 500 },
     storageBytes: { type: Number, default: 500 * 1024 * 1024 },
     maxFileBytes: { type: Number, default: 50 * 1024 * 1024 },
+    // Homepage sections, counts and default sort (Admin Center → Portfolio → Homepage).
+    home: { type: Schema.Types.Mixed, default: {} },
+    // e.g. { requireProjectApproval: false } — ordinary publishing is automatic unless turned on.
+    moderation: { type: Schema.Types.Mixed, default: {} },
+    // Changes whenever public discovery changes; open pages poll it to refresh.
+    discoveryChangedAt: { type: Date, default: null },
   },
   { timestamps: true, collection: "fockis_portfolio_config" },
 );
@@ -168,10 +204,15 @@ export const PortfolioConfigSchema = new Schema(
 export const PortfolioReportSchema = new Schema(
   {
     portfolioId: { type: Schema.Types.ObjectId, required: true, index: true },
+    // Set when a single project was reported.
+    itemId: { type: Schema.Types.ObjectId, default: null, index: true },
     reporterId: { type: Schema.Types.ObjectId, default: null },
     reason: { type: String, required: true },
     details: { type: String, default: "" },
     status: { type: String, enum: ["open", "reviewed", "dismissed"], default: "open", index: true },
+    resolvedBy: { type: Schema.Types.ObjectId, default: null },
+    resolvedAt: { type: Date, default: null },
+    resolution: { type: String, default: "" },
   },
   { timestamps: true, collection: "fockis_portfolio_reports" },
 );

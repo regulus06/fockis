@@ -67,6 +67,7 @@ import FockisProfilePosts from "../components/FockisProfilePosts";
 import FockisProfileFriends from "../components/FockisProfileFriends";
 import FockisProfileAbout from "../components/FockisProfileAbout";
 import FockisProfileSettings from "../components/FockisProfileSettings";
+import ProfilePortfolioSection from "../../../portfolio/ProfilePortfolioSection";
 
 import {
   fockisFriendsApi,
@@ -3216,6 +3217,8 @@ function FockisProfilePageInner() {
                       <div className="fk-profile-page__tab-content fk-profile-page__posts-layout">
                         <aside className="fk-profile-page__posts-aside" aria-label="Profile overview">
                           <FockisProfileAbout user={profile.user} />
+
+                          <ProfilePortfolioSection userId={profileOwnerId} />
 
                           {ownerPosts.some((post) => (post.images || []).length > 0) && (
                             <div className="fk-profile-page__aside-card">

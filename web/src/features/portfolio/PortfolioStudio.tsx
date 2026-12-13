@@ -38,6 +38,7 @@ import {
 import { getToken } from "../../utils/auth";
 import PortfolioHeader, { Initials } from "./PortfolioHeader";
 import PortfolioView from "./PortfolioView";
+import { DifficultyBadge } from "./discovery";
 import { TemplateThumb } from "./PortfolioExplore";
 import { useUsernameCheck } from "./PortfolioWizard";
 import { bytes, errorCode, errorText, KIND_LABEL, portfolioApi, type Item, type ItemKind, type Lean, type MeResponse, type PFile, type PublicView, type Visibility } from "./portfolioApi";
@@ -148,7 +149,8 @@ function StatusChip() {
 export function PublishDialog({ onClose }: { onClose: () => void }) {
   const { p, setMe } = useStudio();
   const [vis, setVis] = useState<Visibility>(p.visibility === "private" ? "public" : p.visibility);
-  const [disc, setDisc] = useState(p.discoverable);
+  // First publish: public discovery is on by default (the owner sees and can change it here).
+  const [disc, setDisc] = useState(p.status === "published" ? p.discoverable : !p.teen);
   const [index, setIndex] = useState(p.searchIndexing);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -192,7 +194,13 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
       </div>
       {vis === "public" && (
         <>
-          <Toggle label="List in Explore" checked={disc && !p.teen} disabled={p.teen} onChange={setDisc} hint={p.teen ? "Not available for members under 18." : "Lets people find you on fockis.com/portfolio/explore."} />
+          <Toggle
+            label="Show in public discovery"
+            checked={disc && !p.teen}
+            disabled={p.teen}
+            onChange={setDisc}
+            hint={p.teen ? "Not available for members under 18." : "Your portfolio and its public projects appear on the Fockis Portfolio homepage, Explore, field pages and search."}
+          />
           <Toggle label="Allow search engines" checked={index && !p.teen} disabled={p.teen} onChange={setIndex} hint={p.teen ? "Not available for members under 18." : "Google and others may show your portfolio in results."} />
         </>
       )}
@@ -401,7 +409,9 @@ function ItemRow({ it, onChanged, grid }: { it: Item; onChanged: () => void; gri
         </span>
       </button>
       <span className="pf-itemrow__tags">
-        {it.published && it.visibility === "public" ? <span className="pf-tag pf-tag--ok">Published</span> : <span className="pf-tag pf-tag--draft">{it.visibility === "private" ? "Hidden" : "Not published"}</span>}
+        <DifficultyBadge level={it.data.difficulty} />
+        {it.published && it.visibility !== "private" ? <span className="pf-tag pf-tag--ok">{it.visibility === "unlisted" ? "Published · Unlisted" : "Published"}</span> : <span className="pf-tag pf-tag--draft">{it.visibility === "private" ? "Hidden" : "Not published"}</span>}
+        {it.listed && <span className="pf-tag">In discovery</span>}
       </span>
       <div className="pf-more" ref={box}>
         <button type="button" className="pf-icon-btn" aria-label={`More actions for ${it.data.title}`} aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
@@ -1400,6 +1410,25 @@ function AnalyticsSection() {
             )}
           </section>
           <section className="pf-panel">
+            <h2>Projects</h2>
+            {!(data.projects ?? []).length ? (
+              <p className="pf-muted">No projects yet.</p>
+            ) : (
+              <ul className="pf-entryrows">
+                {(data.projects as Lean[]).map((r) => (
+                  <li key={r.id}>
+                    <span>
+                      <Link to={`/portfolio/studio/item/${r.id}`}>{r.title || "Untitled"}</Link>{" "}
+                      <small className="pf-muted">{!r.published ? "Draft" : r.listed ? "In public discovery" : r.visibility === "unlisted" ? "Unlisted" : r.visibility === "private" ? "Private" : "On your portfolio"}</small>
+                    </span>
+                    <strong>{r.views === 1 ? "1 view" : `${r.views} views`}</strong>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="pf-muted">All-time views of each project page (one per visitor every 6 hours).</p>
+          </section>
+          <section className="pf-panel">
             <h2>Where visitors came from</h2>
             {!data.referrers.length ? (
               <p className="pf-muted">No referrers recorded.</p>
@@ -1454,7 +1483,7 @@ function SettingsSection() {
         </p>
         <ul className="pf-plain">
           <li>
-            Listed in Explore: <strong>{p.discoverable ? "Yes" : "No"}</strong>
+            Public discovery (homepage, Explore, fields): <strong>{p.discoverable ? "On" : "Off"}</strong>
           </li>
           <li>
             Search engines: <strong>{p.searchIndexing ? "Allowed" : "Not allowed"}</strong>
@@ -1471,6 +1500,19 @@ function SettingsSection() {
             </button>
           )}
         </div>
+      </section>
+      <section className="pf-panel">
+        <h2>Fockis profile</h2>
+        <Toggle
+          label="Show my portfolio on my Fockis profile"
+          checked={p.showOnProfile !== false}
+          disabled={busy}
+          onChange={(v) => {
+            setBusy(true);
+            portfolioApi.update({ showOnProfile: v }).then(setMe, (e) => setError(errorText(e))).finally(() => setBusy(false));
+          }}
+          hint="Adds a Portfolio section with your public projects to your profile. Only a published, public portfolio is shown; private and unlisted projects never are."
+        />
       </section>
       <section className="pf-panel">
         <h2>Your data</h2>

@@ -130,6 +130,7 @@ export function Confirm({
   title,
   children,
   confirmLabel,
+  cancelLabel = "Cancel",
   danger,
   busy,
   disabled,
@@ -139,6 +140,7 @@ export function Confirm({
   title: string;
   children: ReactNode;
   confirmLabel: string;
+  cancelLabel?: string;
   danger?: boolean;
   busy?: boolean;
   disabled?: boolean;
@@ -155,7 +157,7 @@ export function Confirm({
         <div className="pf-modal__body">{children}</div>
         <div className="pf-actions">
           <button type="button" className="pf-btn pf-btn--outline" onClick={onClose} disabled={busy}>
-            Cancel
+            {cancelLabel}
           </button>
           <button type="button" className={`pf-btn ${danger ? "pf-btn--danger" : "pf-btn--primary"}`} onClick={onConfirm} disabled={busy || disabled}>
             {busy && <Loader2 size={16} className="pf-spin" aria-hidden="true" />} {confirmLabel}
