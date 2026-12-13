@@ -222,7 +222,8 @@ import "./my-live/styles/viewer.scss";
 // ============================================================================
 
 import GiftStorePage from "./features/gifts/pages/GiftStorePage";
-import GiftHistoryPage from "./features/gifts/pages/GiftHistoryPage";
+import GiftsCoinsSettingsPage from "./features/gifts-coins/GiftsCoinsSettingsPage";
+import { BuyCoinsPage as GcBuyCoinsPage, GiftHistoryPage, SpendingLimitsPage, WalletTransactionsPage } from "./features/gifts-coins/GcUserPages";
 
 // ============================================================================
 // EARNINGS
@@ -253,7 +254,6 @@ import SubscriptionPlanManagementPage from "./features/subscriptions/pages/Subsc
 // WALLET
 // ============================================================================
 
-import BuyCoinsPage from "./features/wallet/pages/BuyCoinsPage";
 
 // ============================================================================
 // FOCKIS MUSIC
@@ -2372,6 +2372,9 @@ function FockisApp(): React.JSX.Element {
         <Route path="/settings/family" element={<FamilyCenterPage />} />
         <Route path="/settings/family/:section" element={<FamilyCenterPage />} />
 
+        {/* Settings → Gifts & Coins (receiving, sending, features, audience, privacy). */}
+        <Route path="/settings/gifts-coins" element={<GiftsCoinsSettingsPage />} />
+
         {/* Settings → Age Assurance (own account). */}
         <Route
           path="/settings/age-assurance"
@@ -2870,18 +2873,22 @@ function FockisApp(): React.JSX.Element {
 
         <Route
           path="/wallet"
-          element={<BuyCoinsPage />}
+          element={<GcBuyCoinsPage />}
         />
 
         <Route
           path="/wallet/buy"
-          element={<BuyCoinsPage />}
+          element={<GcBuyCoinsPage />}
         />
 
         <Route
           path="/wallet/buy-coins"
-          element={<BuyCoinsPage />}
+          element={<GcBuyCoinsPage />}
         />
+
+        {/* Gifts & Coins: wallet ledger and personal spending limits. */}
+        <Route path="/wallet/transactions" element={<WalletTransactionsPage />} />
+        <Route path="/wallet/spending-limits" element={<SpendingLimitsPage />} />
 
         {/* ==================================================================
             UNIVERSAL CHECKOUT

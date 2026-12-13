@@ -25,6 +25,7 @@ import {
 
 import type { FockisUser } from "../types/fockisprofiletypes";
 import FockisDomainBadge from "../../../account/fockis-domain/FockisDomainBadge";
+import ProfileGiftButton from "../../../gifts-coins/ProfileGiftButton";
 
 import "../../../../styles/FockisProfileHeader.scss";
 
@@ -265,7 +266,17 @@ export default function FockisProfileHeader({
             </ul>
           )}
 
-          {actions && <div className="fk-profile-hero__actions">{actions}</div>}
+          {(actions || user) && (
+            <div className="fk-profile-hero__actions">
+              {actions}
+              {user && (
+                <ProfileGiftButton
+                  userId={String(user.id || user._id || "")}
+                  name={user.fullName || user.name || [user.firstName, user.lastName].filter(Boolean).join(" ") || user.username || "this person"}
+                />
+              )}
+            </div>
+          )}
           {notices}
         </div>
       </div>

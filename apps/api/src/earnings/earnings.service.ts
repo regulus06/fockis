@@ -461,283 +461,183 @@ export class EarningsService {
   // ==========================================================================
 
   async recordGiftEarning(
-
     params: {
-
       creatorId: string;
-
       coins: number;
-
       giftId?: string;
-
       giftTransactionId?: string;
-
       sourceType?:
-
         | "live"
-
         | "post"
-
         | "video"
-
         | "photo"
-
         | "profile"
-
         | "other";
-
       sourceId?: string;
-
       giftName?: string;
-
+      /**
+       * Gifts & Coins: exact creator share in integer cents, the
+       * commission policy used and when it can be paid out. When
+       * missing, the legacy rate (100 coins = $1) is used.
+       */
+      amountCents?: number;
+      policyVersion?: number;
+      feature?: string;
+      availableAt?: Date;
     },
-
   ) {
-
     const {
-
       creatorId,
-
       coins,
-
       giftId,
-
       giftTransactionId,
-
       sourceType = "other",
-
       sourceId,
-
       giftName,
-
     } = params;
 
-    this.validateUserId(
+    this.validateUserId(creatorId);
 
-      creatorId,
+    if (!Number.isInteger(coins) || coins <= 0) {
+      throw new BadRequestException("Invalid coin amount.");
+    }
 
+    // Integer cents; never floating-point balances.
+    const cents =
+      Number.isInteger(params.amountCents) && (params.amountCents as number) >= 0
+        ? (params.amountCents as number)
+        : Math.floor((coins * 100) / this.COINS_PER_DOLLAR);
+
+    const value = cents / 100;
+    const creatorObjectId = new Types.ObjectId(creatorId);
+    const giftTxId =
+      giftTransactionId && Types.ObjectId.isValid(giftTransactionId)
+        ? new Types.ObjectId(giftTransactionId)
+        : null;
+
+    // 1. The earning record first. A unique index on giftTransactionId means a
+    //    retried send can never create a second earning for the same gift.
+    let transaction: EarningsTransactionDocument;
+    try {
+      transaction = await this.transactionModel.create({
+        creatorId: creatorObjectId,
+        type: "gift_received",
+        amount: value,
+        amountCents: cents,
+        coins,
+        sourceType,
+        sourceId: sourceId && Types.ObjectId.isValid(sourceId) ? new Types.ObjectId(sourceId) : null,
+        giftId: giftId && Types.ObjectId.isValid(giftId) ? new Types.ObjectId(giftId) : null,
+        giftTransactionId: giftTxId,
+        description: giftName ? `Gift received: ${giftName}` : "Gift received",
+        currency: "usd",
+        feature: params.feature ?? null,
+        policyVersion: params.policyVersion ?? null,
+        availableAt: params.availableAt ?? new Date(),
+      });
+    } catch (error: any) {
+      if (error?.code === 11000 && giftTxId) {
+        const existing = await this.transactionModel.findOne({ type: "gift_received", giftTransactionId: giftTxId });
+        const account = await this.getOrCreateAccount(creatorId);
+        return { account, transaction: existing, alreadyRecorded: true };
+      }
+      throw error;
+    }
+
+    // 2. Atomic increments (no read-modify-write, so concurrent gifts can't overwrite each other).
+    await this.getOrCreateAccount(creatorId);
+    const account = await this.earningModel.findOneAndUpdate(
+      { creatorId: creatorObjectId },
+      {
+        $inc: {
+          coinsReceived: coins,
+          grossEarnings: value,
+          pendingBalance: value,
+          lifetimeEarnings: value,
+        },
+      },
+      { new: true },
     );
 
-    if (
-
-      !Number.isFinite(coins) ||
-
-      coins <= 0 ||
-
-      !Number.isInteger(coins)
-
-    ) {
-
-      throw new BadRequestException(
-
-        "Invalid coin amount.",
-
-      );
-
-    }
-
-    const creatorObjectId =
-
-      new Types.ObjectId(
-
-        creatorId,
-
-      );
-
-    const value =
-
-      Number(
-
-        (
-
-          coins /
-
-          this.COINS_PER_DOLLAR
-
-        ).toFixed(2),
-
-      );
-
-    if (
-
-      !Number.isFinite(value) ||
-
-      value <= 0
-
-    ) {
-
-      throw new BadRequestException(
-
-        "Invalid creator earning value.",
-
-      );
-
-    }
-
-    const account =
-
-      await this.getOrCreateAccount(
-
-        creatorId,
-
-      );
-
-    account.coinsReceived +=
-
-      coins;
-
-    account.grossEarnings +=
-
-      value;
-
-    account.pendingBalance +=
-
-      value;
-
-    account.lifetimeEarnings +=
-
-      value;
-
-    await account.save();
-
-    const transaction =
-
-      await this.transactionModel.create({
-
-        creatorId:
-
-          creatorObjectId,
-
-        type:
-
-          "gift_received",
-
-        amount:
-
-          value,
-
-        coins,
-
-        sourceType,
-
-        sourceId:
-
-          sourceId &&
-
-          Types.ObjectId.isValid(
-
-            sourceId,
-
-          )
-
-            ? new Types.ObjectId(
-
-                sourceId,
-
-              )
-
-            : null,
-
-        giftId:
-
-          giftId &&
-
-          Types.ObjectId.isValid(
-
-            giftId,
-
-          )
-
-            ? new Types.ObjectId(
-
-                giftId,
-
-              )
-
-            : null,
-
-        giftTransactionId:
-
-          giftTransactionId &&
-
-          Types.ObjectId.isValid(
-
-            giftTransactionId,
-
-          )
-
-            ? new Types.ObjectId(
-
-                giftTransactionId,
-
-              )
-
-            : null,
-
-        description:
-
-          giftName
-
-            ? `Gift received: ${giftName}`
-
-            : "Gift received",
-
-        currency: "usd",
-
-      });
-
     return {
-
       account,
-
       transaction,
-
     };
-
   }
 
   // ==========================================================================
-
   // SETTLE PENDING EARNINGS
-
+  //
+  // Only earnings whose holding period has passed move to "available".
+  // Each earning is claimed once (settledAt), so calling this repeatedly or
+  // concurrently can't move the same money twice.
   // ==========================================================================
 
   async settlePendingEarnings(
-
     userId: string,
-
   ) {
-
     this.validateUserId(userId);
 
-    const account =
+    const creatorId = new Types.ObjectId(userId);
+    await this.getOrCreateAccount(userId);
 
-      await this.getOrCreateAccount(
+    const now = new Date();
+    const legacyCutoff = new Date(now.getTime() - this.holdDaysValue * 86_400_000);
 
-        userId,
+    const due = await this.transactionModel
+      .find({
+        creatorId,
+        type: "gift_received",
+        settledAt: null,
+        $or: [
+          { availableAt: { $lte: now } },
+          // Older earnings without a date: available once the holding period has passed.
+          { availableAt: null, createdAt: { $lte: legacyCutoff } },
+        ],
+      })
+      .select("_id amount amountCents")
+      .limit(500)
+      .lean();
 
+    for (const tx of due as any[]) {
+      const cents = Number.isInteger(tx.amountCents) ? tx.amountCents : Math.round(Number(tx.amount ?? 0) * 100);
+      const claimed = await this.transactionModel.findOneAndUpdate({ _id: tx._id, settledAt: null }, { $set: { settledAt: now } });
+      if (!claimed || cents <= 0) continue;
+      const value = cents / 100;
+      const moved = await this.earningModel.findOneAndUpdate(
+        { creatorId, pendingBalance: { $gte: value - 0.000001 } },
+        { $inc: { pendingBalance: -value, availableBalance: value } },
+        { new: true },
       );
-
-    if (
-
-      account.pendingBalance <= 0
-
-    ) {
-
-      return account;
-
+      if (!moved) {
+        // The pending total doesn't cover this earning (older records): leave it unsettled for review.
+        await this.transactionModel.updateOne({ _id: tx._id }, { $set: { settledAt: null } });
+      }
     }
 
-    account.availableBalance +=
+    return this.getOrCreateAccount(userId);
+  }
 
-      account.pendingBalance;
+  // ==========================================================================
+  // GIFTS & COINS HOOKS
+  // ==========================================================================
 
-    account.pendingBalance = 0;
+  /** Holding period before gift earnings can be paid out (set from Gifts & Coins settings). */
+  private holdDaysValue = 7;
 
-    await account.save();
+  setHoldDays(days: number) {
+    if (Number.isInteger(days) && days >= 0 && days <= 180) this.holdDaysValue = days;
+  }
 
-    return account;
+  /**
+   * Payout requests can be paused platform-wide, and an administrator can
+   * place an earnings hold on one account. Turning gifts off never removes
+   * earnings or payout access on its own.
+   */
+  private payoutGate: ((userId: string) => Promise<string | null>) | null = null;
 
+  setPayoutGate(gate: (userId: string) => Promise<string | null>) {
+    this.payoutGate = gate;
   }
 
   // ==========================================================================
@@ -2275,6 +2175,13 @@ export class EarningsService {
     // GET CREATOR ACCOUNT
 
     // ------------------------------------------------------------------------
+
+    if (this.payoutGate) {
+      const blocked = await this.payoutGate(userId);
+      if (blocked) {
+        throw new BadRequestException(blocked);
+      }
+    }
 
     let account =
 

@@ -5,10 +5,12 @@ import {
 } from "@nestjs/common";
 
 import {
+  InjectConnection,
   InjectModel,
 } from "@nestjs/mongoose";
 
 import {
+  Connection,
   Model,
   Types,
 } from "mongoose";
@@ -30,6 +32,7 @@ import {
   COIN_PACKAGES,
   getCoinPackage,
 } from "./config/coin-packages";
+import { packageOffered, packageView } from "../gifts-coins/gc.rules";
 
 @Injectable()
 export class WalletService {
@@ -41,6 +44,9 @@ export class WalletService {
 
     @InjectModel(CoinTransaction.name)
     private readonly coinTransactionModel: Model<CoinTransactionDocument>,
+
+    @InjectConnection()
+    private readonly connection: Connection,
   ) {
     const secretKey =
       process.env.STRIPE_SECRET_KEY;
@@ -128,18 +134,50 @@ export class WalletService {
   // GET AVAILABLE COIN PACKAGES
   // ============================================================
 
-  getCoinPackages() {
+  async getCoinPackages(country = "") {
     return {
       success: true,
-      packages: COIN_PACKAGES,
+      packages: await this.activePackages("web", country),
     };
+  }
+
+  /**
+   * Coin packages come from the Admin Center (fockis_gc_packages). The
+   * configuration file is only used before the first start has copied it
+   * into the database, so prices are never hardcoded in production.
+   */
+  private packageModel(): Model<any> | null {
+    return (this.connection?.models?.FockisGcPackage as Model<any>) ?? null;
+  }
+
+  private async activePackages(platform: "web" | "ios" | "android", country: string) {
+    const model = this.packageModel();
+    if (model) {
+      const rows = (await model.find({ status: "active" }).sort({ order: 1, priceCents: 1 }).lean()) as any[];
+      if (rows.length) return rows.filter((p) => packageOffered(p, platform, country)).map(packageView);
+      if ((await model.estimatedDocumentCount()) > 0) return [];
+    }
+    return COIN_PACKAGES.map((p) => ({ id: p.id, name: p.name, coins: p.coins, bonus: p.bonus ?? 0, totalCoins: p.coins + (p.bonus ?? 0), priceCents: Math.round(p.price * 100), price: p.price, currency: (p.currency ?? "usd").toUpperCase(), popular: p.popular === true }));
+  }
+
+  private async findPackage(key: string) {
+    const offered = await this.activePackages("web", "");
+    return offered.find((p) => p.id === key) ?? null;
+  }
+
+  /** Global switch and account checks before taking money. */
+  private purchaseGate: ((userId: string) => Promise<string | null>) | null = null;
+
+  setPurchaseGate(gate: (userId: string) => Promise<string | null>) {
+    this.purchaseGate = gate;
   }
 
   // ============================================================
   // CREATE COIN PURCHASE
   //
-  // Stripe creates the payment.
-  // Coins are NOT credited here.
+  // Stripe creates the payment. Coins are NOT credited here.
+  // The coins and price are written into the payment by the
+  // server, so the later credit never trusts the browser.
   // ============================================================
 
   async createCoinPurchase(
@@ -149,80 +187,49 @@ export class WalletService {
     this.validateUserId(userId);
 
     if (!packageId) {
-      throw new BadRequestException(
-        "Package ID is required.",
-      );
+      throw new BadRequestException("Package ID is required.");
     }
 
-    const coinPackage =
-      getCoinPackage(packageId);
+    if (this.purchaseGate) {
+      const blocked = await this.purchaseGate(userId);
+      if (blocked) throw new BadRequestException(blocked);
+    }
 
+    const coinPackage = await this.findPackage(String(packageId));
     if (!coinPackage) {
-      throw new NotFoundException(
-        "Coin package not found.",
-      );
+      throw new NotFoundException("Coin package not found.");
     }
 
-    const amountInCents =
-      Math.round(
-        coinPackage.price * 100,
-      );
-
-    const paymentIntent =
-      await this.stripe.paymentIntents.create({
-        amount:
-          amountInCents,
-
-        currency:
-          coinPackage.currency.toLowerCase(),
-
-        automatic_payment_methods: {
-          enabled: true,
-        },
-
+    const paymentIntent = await this.stripe.paymentIntents.create(
+      {
+        amount: coinPackage.priceCents,
+        currency: coinPackage.currency.toLowerCase(),
+        automatic_payment_methods: { enabled: true },
         metadata: {
-          type:
-            "coin_purchase",
-
+          type: "coin_purchase",
           userId,
-
-          packageId:
-            coinPackage.id,
-
-          coins:
-            String(
-              coinPackage.coins,
-            ),
-
-          bonus:
-            String(
-              coinPackage.bonus ?? 0,
-            ),
+          packageId: coinPackage.id,
+          baseCoins: String(coinPackage.coins),
+          bonusCoins: String(coinPackage.bonus),
+          totalCoins: String(coinPackage.totalCoins),
+          priceCents: String(coinPackage.priceCents),
         },
-
-        description:
-          `Fockis ${coinPackage.name} Coin Package - ${coinPackage.coins} coins`,
-      });
+        description: `Fockis ${coinPackage.name} Coin Package - ${coinPackage.totalCoins} coins`,
+      },
+      // A double click can't create two charges for the same intent.
+      { idempotencyKey: `coins-${userId}-${coinPackage.id}-${Math.floor(Date.now() / 10_000)}` },
+    );
 
     return {
       success: true,
-
-      clientSecret:
-        paymentIntent.client_secret,
-
-      paymentIntentId:
-        paymentIntent.id,
-
-      package:
-        coinPackage,
+      clientSecret: paymentIntent.client_secret,
+      paymentIntentId: paymentIntent.id,
+      package: coinPackage,
     };
   }
 
   // ============================================================
-  // CONFIRM COIN PURCHASE
-  //
-  // Stripe PaymentIntent must be succeeded before coins
-  // are credited.
+  // CONFIRM COIN PURCHASE (browser, after Stripe confirms)
   // ============================================================
 
   async confirmCoinPurchase(
@@ -231,219 +238,148 @@ export class WalletService {
   ) {
     this.validateUserId(userId);
 
-    if (
-      !paymentIntentId ||
-      !paymentIntentId.startsWith("pi_")
-    ) {
-      throw new BadRequestException(
-        "Invalid Stripe payment intent.",
-      );
+    if (!paymentIntentId || !paymentIntentId.startsWith("pi_")) {
+      throw new BadRequestException("Invalid Stripe payment intent.");
     }
 
-    const paymentIntent =
-      await this.stripe.paymentIntents.retrieve(
-        paymentIntentId,
-      );
+    const paymentIntent = await this.stripe.paymentIntents.retrieve(paymentIntentId);
 
-    if (
-      paymentIntent.metadata?.userId !==
-      userId
-    ) {
-      throw new BadRequestException(
-        "This payment does not belong to this account.",
-      );
+    if (paymentIntent.metadata?.userId !== userId) {
+      throw new BadRequestException("This payment does not belong to this account.");
     }
 
-    if (
-      paymentIntent.metadata?.type !==
-      "coin_purchase"
-    ) {
-      throw new BadRequestException(
-        "This payment is not a coin purchase.",
-      );
+    return this.creditCoinPurchase(paymentIntent);
+  }
+
+  // ============================================================
+  // CREDIT COIN PURCHASE
+  //
+  // Shared by the browser confirmation and the Stripe webhook.
+  // The ledger entry is written first; a unique index on its
+  // reference means a replayed confirmation or webhook can never
+  // credit the same payment twice, even if both arrive at once.
+  // ============================================================
+
+  async creditCoinPurchase(paymentIntent: Stripe.PaymentIntent) {
+    const meta = paymentIntent.metadata ?? {};
+    const userId = String(meta.userId ?? "");
+    this.validateUserId(userId);
+
+    if (meta.type !== "coin_purchase") {
+      throw new BadRequestException("This payment is not a coin purchase.");
     }
 
-    if (
-      paymentIntent.status !==
-      "succeeded"
-    ) {
-      throw new BadRequestException(
-        `Payment has not completed. Stripe status: ${paymentIntent.status}`,
-      );
+    if (paymentIntent.status !== "succeeded") {
+      throw new BadRequestException(`Payment has not completed. Stripe status: ${paymentIntent.status}`);
     }
 
-    const packageId =
-      paymentIntent.metadata?.packageId;
-
-    if (!packageId) {
-      throw new BadRequestException(
-        "Coin package information is missing from the payment.",
-      );
+    // Snapshot written by the server when the payment was created; older
+    // payments (before this release) fall back to the package definition.
+    let totalCoins = Number(meta.totalCoins);
+    let baseCoins = Number(meta.baseCoins);
+    let bonusCoins = Number(meta.bonusCoins ?? 0);
+    let priceCents = Number(meta.priceCents);
+    if (!Number.isInteger(totalCoins) || totalCoins <= 0) {
+      const legacy = getCoinPackage(String(meta.packageId ?? ""));
+      if (!legacy) throw new BadRequestException("Coin package information is missing from the payment.");
+      baseCoins = legacy.coins;
+      bonusCoins = legacy.bonus ?? 0;
+      totalCoins = baseCoins + bonusCoins;
+      priceCents = Math.round(legacy.price * 100);
     }
 
-    const coinPackage =
-      getCoinPackage(packageId);
-
-    if (!coinPackage) {
-      throw new BadRequestException(
-        "Coin package no longer exists.",
-      );
+    if (paymentIntent.amount !== priceCents) {
+      throw new BadRequestException("Payment amount does not match the selected coin package.");
     }
 
-    const bonus =
-      coinPackage.bonus ?? 0;
+    const objectUserId = new Types.ObjectId(userId);
 
-    const totalCoins =
-      coinPackage.coins + bonus;
-
-    const expectedAmount =
-      Math.round(
-        coinPackage.price * 100,
-      );
-
-    if (
-      paymentIntent.amount !==
-      expectedAmount
-    ) {
-      throw new BadRequestException(
-        "Payment amount does not match the selected coin package.",
-      );
-    }
-
-    // ==========================================================
-    // PREVENT DOUBLE CREDIT
-    // ==========================================================
-
-    const existingTransaction =
-      await this.coinTransactionModel.findOne({
-        userId:
-          new Types.ObjectId(userId),
-
-        referenceId:
-          paymentIntent.id,
-
-        type:
-          CoinTransactionType.PURCHASE,
+    let transaction: CoinTransactionDocument;
+    try {
+      transaction = await this.coinTransactionModel.create({
+        userId: objectUserId,
+        amount: totalCoins,
+        type: CoinTransactionType.PURCHASE,
+        description: bonusCoins > 0 ? `Purchased ${baseCoins} Fockis Coins + ${bonusCoins} bonus coins` : `Purchased ${baseCoins} Fockis Coins`,
+        referenceId: paymentIntent.id,
+        meta: { packageId: meta.packageId ?? null, baseCoins, bonusCoins, priceCents, currency: paymentIntent.currency, platform: "web" },
       });
-
-    if (existingTransaction) {
-      const wallet =
-        await this.getWallet(userId);
-
-      return {
-        success: true,
-
-        alreadyProcessed: true,
-
-        message:
-          "Coin purchase was already processed.",
-
-        coins:
-          wallet.wallet?.coins ?? 0,
-
-        transaction:
-          existingTransaction,
-      };
+    } catch (error: any) {
+      if (error?.code === 11000) {
+        const wallet = await this.getWallet(userId);
+        return { success: true, alreadyProcessed: true, message: "Coin purchase was already processed.", coins: wallet.wallet?.coins ?? 0, balance: wallet.wallet?.coins ?? 0 };
+      }
+      throw error;
     }
 
-    // ==========================================================
-    // GET / CREATE WALLET
-    // ==========================================================
-
-    const objectUserId =
-      new Types.ObjectId(userId);
-
-    let wallet =
-      await this.walletModel.findOne({
-        userId:
-          objectUserId,
-      });
-
-    if (!wallet) {
-      wallet =
-        await this.walletModel.create({
-          userId:
-            objectUserId,
-
-          coins:
-            0,
-
-          totalPurchased:
-            0,
-
-          totalSpent:
-            0,
-
-          totalReceived:
-            0,
-        });
+    // Older databases may not have the unique index yet: a second ledger row for
+    // the same payment means another request got here first. Ours has not
+    // credited anything yet, so removing it is a rollback of an unfinished write,
+    // not an edit of a completed record.
+    const duplicates = await this.coinTransactionModel.countDocuments({ type: CoinTransactionType.PURCHASE, referenceId: paymentIntent.id });
+    if (duplicates > 1) {
+      const first = await this.coinTransactionModel.findOne({ type: CoinTransactionType.PURCHASE, referenceId: paymentIntent.id }).sort({ _id: 1 }).lean();
+      if (first && String((first as any)._id) !== String(transaction._id)) {
+        await this.coinTransactionModel.deleteOne({ _id: transaction._id });
+        const wallet = await this.getWallet(userId);
+        return { success: true, alreadyProcessed: true, message: "Coin purchase was already processed.", coins: wallet.wallet?.coins ?? 0, balance: wallet.wallet?.coins ?? 0 };
+      }
     }
 
-    // ==========================================================
-    // CREDIT COINS
-    // ==========================================================
-
-    wallet.coins +=
-      totalCoins;
-
-    wallet.totalPurchased +=
-      totalCoins;
-
-    await wallet.save();
-
-    // ==========================================================
-    // RECORD PURCHASE
-    // ==========================================================
-
-    const transaction =
-      await this.coinTransactionModel.create({
-        userId:
-          objectUserId,
-
-        amount:
-          totalCoins,
-
-        type:
-          CoinTransactionType.PURCHASE,
-
-        description:
-          bonus > 0
-            ? `Purchased ${coinPackage.coins} Fockis Coins + ${bonus} bonus coins`
-            : `Purchased ${coinPackage.coins} Fockis Coins`,
-
-        referenceId:
-          paymentIntent.id,
-      });
+    const wallet = await this.walletModel.findOneAndUpdate(
+      { userId: objectUserId },
+      {
+        $inc: { coins: totalCoins, totalPurchased: totalCoins },
+        $setOnInsert: { totalSpent: 0, totalReceived: 0 },
+      },
+      { new: true, upsert: true },
+    );
 
     return {
       success: true,
-
-      message:
-        "Coins purchased successfully.",
-
-      package:
-        coinPackage,
-
-      baseCoins:
-        coinPackage.coins,
-
-      bonusCoins:
-        bonus,
-
-      addedCoins:
-        totalCoins,
-
-      coins:
-        wallet.coins,
-
-      balance:
-        wallet.coins,
-
-      totalPurchased:
-        wallet.totalPurchased,
-
+      message: "Coins purchased successfully.",
+      package: { id: meta.packageId ?? null, coins: baseCoins, bonus: bonusCoins, totalCoins, priceCents },
+      baseCoins,
+      bonusCoins,
+      addedCoins: totalCoins,
+      coins: wallet?.coins ?? 0,
+      balance: wallet?.coins ?? 0,
+      totalPurchased: wallet?.totalPurchased ?? 0,
       transaction,
     };
+  }
+
+  /** Stripe client for the coin webhook (signature verification). */
+  get stripeClient(): Stripe {
+    return this.stripe;
+  }
+
+  // ============================================================
+  // RETURN COINS FOR A GIFT THAT COULD NOT BE COMPLETED
+  //
+  // Compensating entry: the original debit stays in the ledger.
+  // Unique per gift, so coins can't be returned twice.
+  // ============================================================
+
+  async refundGiftDebit(userId: string, amount: number, giftReference: string, description = "Gift not sent — coins returned") {
+    this.validateUserId(userId);
+    if (!Number.isInteger(amount) || amount <= 0) {
+      throw new BadRequestException("Invalid coin amount.");
+    }
+    try {
+      await this.coinTransactionModel.create({
+        userId: new Types.ObjectId(userId),
+        amount,
+        type: CoinTransactionType.REFUND,
+        description,
+        referenceId: giftReference,
+      });
+    } catch (error: any) {
+      if (error?.code === 11000) return { alreadyRefunded: true };
+      throw error;
+    }
+    await this.walletModel.updateOne({ userId: new Types.ObjectId(userId) }, { $inc: { coins: amount, totalSpent: -amount } });
+    return { refunded: true };
   }
 
   // ============================================================
@@ -1448,4 +1384,4 @@ export class WalletService {
       );
     }
   }
-}
+}

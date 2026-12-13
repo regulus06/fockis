@@ -36,6 +36,7 @@ import {
 
   Globe,
 
+  Gift,
 } from "lucide-react";
 
 import api from "../../../api/api";
@@ -1605,6 +1606,25 @@ export default function AccountSettingsPage() {
               ========================================================== */}
 
               <FamilySettingsCard idPrefix={idPrefix} />
+
+              {/* GIFTS & COINS (receiving, sending, features, spending limits) */}
+
+              <section className="fk-account-settings__card" aria-labelledby={`${idPrefix}-gifts-title`}>
+                <div className="fk-account-settings__card-heading">
+                  <span className="fk-account-settings__icon fk-account-settings__icon--blue" aria-hidden="true">
+                    <Gift size={22} />
+                  </span>
+                  <div>
+                    <h2 id={`${idPrefix}-gifts-title`}>Gifts &amp; Coins</h2>
+                    <p>Choose whether people can send you gifts, where, and who can; manage your wallet and spending limits.</p>
+                  </div>
+                </div>
+                <div className="fk-account-settings__actions">
+                  <button type="button" className="fk-account-settings__primary" onClick={() => navigate("/settings/gifts-coins")}>
+                    Gifts &amp; Coins settings
+                  </button>
+                </div>
+              </section>
 
               {/* ==========================================================
 

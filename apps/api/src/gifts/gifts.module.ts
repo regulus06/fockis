@@ -28,10 +28,6 @@ import {
   GiftTransactionSchema,
 } from "./schemas/gift-transaction.schema";
 
-import {
-  CreatorEarning,
-  CreatorEarningSchema,
-} from "./schemas/creator-earning.schema";
 
 import {
   WalletModule,
@@ -114,11 +110,6 @@ import {
         schema: GiftTransactionSchema,
       },
 
-      {
-        name: CreatorEarning.name,
-        schema: CreatorEarningSchema,
-      },
-
     ]),
 
   ],
@@ -162,4 +153,4 @@ import {
 
 })
 
-export class GiftsModule {}
+export class GiftsModule {}

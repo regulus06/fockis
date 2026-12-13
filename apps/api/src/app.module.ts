@@ -124,6 +124,7 @@ import { NotificationsModule } from "./notifications/notifications.module";
 import { SavedModule } from "./saved/saved.module";
 import { MarketingModule } from "./marketing/marketing.module";
 import { GiftsModule } from "./gifts/gifts.module";
+import { GiftsCoinsModule } from "./gifts-coins/gc.module";
 
 // ============================================================================
 // MEETINGS / LIVE / MAP
@@ -463,6 +464,9 @@ import {
     SavedModule,
     MarketingModule,
     GiftsModule,
+
+    // Gifts & Coins: eligibility, secured sending, Admin Center controls.
+    GiftsCoinsModule,
 
     // ========================================================================
     // MEETINGS / LIVE / MAP

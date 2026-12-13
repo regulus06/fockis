@@ -14,14 +14,13 @@ import FockisRichText from "./FockisRichText";
 import { ImageOff, Play } from "lucide-react";
 import { IconRepost } from "./FockisIcons";
 
-import GiftModal from "../../features/gifts/components/GiftModal";
+import SendGiftDialog from "../../features/gifts-coins/SendGiftDialog";
+import { clearGiftCache, useCanGift } from "../../features/gifts-coins/useCanGift";
 import ReportDialog from "../../features/reports/components/ReportDialog";
 import GiftSendersModal from "../../features/gifts/components/GiftSendersModal";
-import { useGifts } from "../../features/gifts/hooks/useGifts";
 
 import {
   giftsApi,
-  type Gift,
   type PostGiftSender,
 } from "../../features/gifts/services/giftsApi";
 
@@ -1741,17 +1740,12 @@ export default function FockisPostCard({
     setGiftModalOpen,
   ] = useState(false);
 
-  const [
-    selectedGift,
-    setSelectedGift,
-  ] = useState<Gift | null>(
-    null,
+  // Gift button only when the owner accepts gifts here (the server re-checks on send).
+  const canGift = useCanGift(
+    post.userId && String(post.userId) !== String(getUserId() ?? "")
+      ? { contentType: "post", contentId: String(post.id) }
+      : null,
   );
-
-  const [
-    sendingGift,
-    setSendingGift,
-  ] = useState(false);
 
   const [
     postGiftsCount,
@@ -1777,9 +1771,6 @@ export default function FockisPostCard({
     setGiftSendersLoading,
   ] = useState(false);
 
-  const {
-    gifts,
-  } = useGifts();
 
 
   /* ==========================================================================
@@ -1921,7 +1912,6 @@ export default function FockisPostCard({
         return;
       }
 
-      setSelectedGift(null);
       setGiftModalOpen(true);
     };
 
@@ -1931,12 +1921,7 @@ export default function FockisPostCard({
 
   const closeGiftModal =
     () => {
-      if (sendingGift) {
-        return;
-      }
-
       setGiftModalOpen(false);
-      setSelectedGift(null);
     };
 
   /* ==========================================================================
@@ -1978,104 +1963,6 @@ export default function FockisPostCard({
   const closeGiftSendersModal =
     () => {
       setGiftSendersOpen(false);
-    };
-
-  /* ==========================================================================
-     SEND GIFT
-  ========================================================================== */
-
-  const handleSendGift =
-    async (): Promise<void> => {
-      const senderId =
-        getUserId();
-
-      const receiverId =
-        post.userId;
-
-      if (!senderId) {
-        console.error(
-          "[FockisPostCard] Cannot send gift: no logged-in user ID.",
-        );
-
-        return;
-      }
-
-      if (!receiverId) {
-        console.error(
-          "[FockisPostCard] Cannot send gift: post owner ID is missing.",
-        );
-
-        return;
-      }
-
-      if (!selectedGift) {
-        console.warn(
-          "[FockisPostCard] Cannot send gift: no gift selected.",
-        );
-
-        return;
-      }
-
-      if (
-        String(senderId) ===
-        String(receiverId)
-      ) {
-        console.warn(
-          "[FockisPostCard] Cannot gift yourself.",
-        );
-
-        return;
-      }
-
-      try {
-        setSendingGift(true);
-
-        const result =
-          await giftsApi.sendGift({
-            senderId:
-              String(senderId),
-
-            receiverId:
-              String(receiverId),
-
-            giftId:
-              String(
-                selectedGift._id,
-              ),
-
-            postId:
-              String(post.id),
-          });
-
-        console.log(
-          "[FockisPostCard] Post gift sent successfully:",
-          result,
-        );
-
-        if (
-          typeof result?.postGiftsCount ===
-          "number"
-        ) {
-          setPostGiftsCount(
-            result.postGiftsCount,
-          );
-        } else {
-          setPostGiftsCount(
-            (current) =>
-              current + 1,
-          );
-        }
-
-        setGiftModalOpen(false);
-        setSelectedGift(null);
-      } catch (error) {
-        console.error(
-          "[FockisPostCard] Post gift failed:",
-          error,
-        );
-      } finally {
-        setSendingGift(false);
-      }
     };
 
   /* ==========================================================================
@@ -2720,7 +2607,7 @@ export default function FockisPostCard({
           onShareX
         }
         onGift={
-          openGiftModal
+          canGift ? openGiftModal : undefined
         }
         onViewGiftSenders={
           openGiftSendersModal
@@ -3095,7 +2982,7 @@ export default function FockisPostCard({
             onShare
           }
           onGift={
-            openGiftModal
+            canGift ? openGiftModal : undefined
           }
         />
       )}
@@ -3104,28 +2991,17 @@ export default function FockisPostCard({
           POST GIFT MODAL
       ===================================================================== */}
 
-      <GiftModal
-        open={
-          giftModalOpen
-        }
-        gifts={
-          gifts ?? []
-        }
-        selectedGift={
-          selectedGift
-        }
-        onClose={
-          closeGiftModal
-        }
-        onSelect={
-          setSelectedGift
-        }
-        onSend={
-          handleSendGift
-        }
-        sending={
-          sendingGift
-        }
+      <SendGiftDialog
+        open={giftModalOpen}
+        onClose={closeGiftModal}
+        target={{ contentType: "post", contentId: String(post.id) }}
+        recipient={{ id: String(post.userId ?? ""), name: post.user || "this creator", photo: getPostAuthorPhoto(post) || undefined }}
+        onSent={(result) => {
+          clearGiftCache();
+          setPostGiftsCount((current) =>
+            typeof result?.postGiftsCount === "number" ? result.postGiftsCount : current + Number(result?.quantity ?? 1),
+          );
+        }}
       />
 
       {/* ====================================================================

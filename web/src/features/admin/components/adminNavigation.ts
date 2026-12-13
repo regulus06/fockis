@@ -146,7 +146,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
         anyOf: [P.SUBSCRIPTIONS_VIEW, P.FINANCE_VIEW],
       },
       { label: "Manage Plans", path: "/admin/subscription-plans", anyOf: [P.SUBSCRIPTIONS_VIEW] },
-      { label: "Gifts", path: "/admin/gifts", anyOf: [P.GIFTS_VIEW] },
+      { label: "Gifts & Coins", path: "/admin/gifts-coins", anyOf: [P.GIFTS_VIEW, P.GIFTS_TRANSACTIONS_VIEW, P.GIFTS_WALLETS_REVIEW, P.GIFTS_AUDIT_VIEW] },
     ],
   },
   {

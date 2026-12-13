@@ -21,6 +21,8 @@ import type {
 
 import { formatCount, formatRelativeTime } from "../utils";
 import { ViewerActions } from "./ViewerActions";
+import SendGiftDialog from "../../features/gifts-coins/SendGiftDialog";
+import { useCanGift } from "../../features/gifts-coins/useCanGift";
 
 // ============================================================================
 // PROPS
@@ -78,6 +80,10 @@ export const ViewerStage = forwardRef<HTMLInputElement, ViewerStageProps>(functi
    * Direct playback URL is only a fallback for streams that are not
    * delivered through LiveKit. LiveKit streams attach via videoRef.
    */
+  // Gifts during a live: only when the host accepts them (checked again on send).
+  const [giftOpen, setGiftOpen] = useState(false);
+  const canGift = useCanGift(stream.status === "live" ? { contentType: "live", contentId: stream.id } : null);
+
   const usesLiveKit = Boolean(stream.token || stream.roomName);
   const fallbackUrl = usesLiveKit ? "" : stream.playbackUrl || stream.streamUrl || "";
 
@@ -202,6 +208,7 @@ export const ViewerStage = forwardRef<HTMLInputElement, ViewerStageProps>(functi
         )}
 
         <ViewerActions
+          onGift={canGift ? () => setGiftOpen(true) : undefined}
           likes={stream.likes}
           liked={liked}
           comments={messages.length}
@@ -268,6 +275,12 @@ export const ViewerStage = forwardRef<HTMLInputElement, ViewerStageProps>(functi
           </form>
         </div>
       </div>
+      <SendGiftDialog
+        open={giftOpen}
+        onClose={() => setGiftOpen(false)}
+        target={{ contentType: "live", contentId: stream.id }}
+        recipient={{ name: stream.displayName || stream.username || "the host", photo: stream.avatarUrl }}
+      />
     </section>
   );
 });

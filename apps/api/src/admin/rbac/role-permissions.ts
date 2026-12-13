@@ -149,6 +149,12 @@ export const RolePermissions: Record<Role, Permission[]> = {
     Permission.SUPPORT_SETTINGS,
     Permission.HELP_CONTENT_MANAGE,
 
+    // Gifts & Coins: read-only overview for administrators. Prices, payouts,
+    // restrictions, wallets and exports need a custom role (or super admin),
+    // so regular staff never get financial powers automatically.
+    Permission.GIFTS_VIEW,
+    Permission.GIFTS_AUDIT_VIEW,
+
     // Official Fockis Services & Support (publishing the public page and its
     // settings stay with super admins or a custom role).
     Permission.SERVICES_SUPPORT_VIEW,

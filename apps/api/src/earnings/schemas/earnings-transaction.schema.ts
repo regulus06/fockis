@@ -111,9 +111,42 @@ export class EarningsTransaction {
     default: "usd",
   })
   currency!: string;
+
+  // GIFTS & COINS (optional; older records keep working)
+
+  /** Exact earning in integer cents (amount above is kept for compatibility). */
+  @Prop({ type: Number, default: null })
+  amountCents?: number | null;
+
+  /** Fockis feature the gift came from. */
+  @Prop({ type: String, default: null })
+  feature?: string | null;
+
+  /** Commission policy version used for this earning. */
+  @Prop({ type: Number, default: null })
+  policyVersion?: number | null;
+
+  /** When this earning can move from pending to available (refund / fraud window). */
+  @Prop({ type: Date, default: null })
+  availableAt?: Date | null;
+
+  /** When it was moved to available. */
+  @Prop({ type: Date, default: null })
+  settledAt?: Date | null;
 }
 
 export const EarningsTransactionSchema =
   SchemaFactory.createForClass(
     EarningsTransaction,
   );
+
+// A gift can only create one earning, even if the send is retried.
+EarningsTransactionSchema.index(
+  { giftTransactionId: 1 },
+  {
+    name: "unique_gift_earning",
+    unique: true,
+    partialFilterExpression: { type: "gift_received", giftTransactionId: { $type: "objectId" } },
+  },
+);
+EarningsTransactionSchema.index({ creatorId: 1, type: 1, settledAt: 1, availableAt: 1 });

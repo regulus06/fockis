@@ -19,6 +19,8 @@ interface ViewerActionsProps {
   onComment: () => void;
   onShare: () => void;
   onToggleMute: () => void;
+  /** Opens the Send Gift panel; the button is hidden when gifts aren't available on this live. */
+  onGift?: () => void;
 }
 
 /**
@@ -34,6 +36,7 @@ export function ViewerActions({
   onComment,
   onShare,
   onToggleMute,
+  onGift,
 }: ViewerActionsProps) {
   return (
     <div className="viewer-rail" role="group" aria-label="Live actions">
@@ -80,16 +83,17 @@ export function ViewerActions({
         <span>{muted ? "Sound" : "Mute"}</span>
       </button>
 
-      <button
-        className="viewer-rail__btn viewer-rail__btn--gift"
-        type="button"
-        disabled
-        title="Sending gifts from the web player isn't available yet"
-        aria-label="Gifts (not available yet)"
-      >
-        <Gift size={32} aria-hidden="true" />
-        <span>Gift</span>
-      </button>
+      {onGift && (
+        <button
+          className="viewer-rail__btn viewer-rail__btn--gift"
+          type="button"
+          onClick={onGift}
+          aria-label="Send a gift"
+        >
+          <Gift size={32} aria-hidden="true" />
+          <span>Gift</span>
+        </button>
+      )}
     </div>
   );
 }

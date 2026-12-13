@@ -216,6 +216,25 @@ export enum Permission {
     "finance.subscriptions.view",
 
   // ========================================================================
+  // GIFTS & COINS (Admin Center → Gifts & Coins Management)
+  // Financial actions are separate permissions so duties can be split.
+  // ========================================================================
+
+  GIFTS_VIEW = "gifts.view",
+  GIFTS_SETTINGS_MANAGE = "gifts.settings.manage",
+  GIFTS_FEATURES_MANAGE = "gifts.features.manage",
+  GIFTS_CATALOG_MANAGE = "gifts.catalog.manage",
+  GIFTS_PACKAGES_MANAGE = "gifts.packages.manage",
+  GIFTS_WALLETS_REVIEW = "gifts.wallets.review",
+  GIFTS_USERS_RESTRICT = "gifts.users.restrict",
+  GIFTS_TRANSACTIONS_VIEW = "gifts.transactions.view",
+  GIFTS_COMMISSIONS_MANAGE = "gifts.commissions.manage",
+  GIFTS_RISK_REVIEW = "gifts.risk.review",
+  GIFTS_RECONCILIATION_VIEW = "gifts.reconciliation.view",
+  GIFTS_REPORTS_EXPORT = "gifts.reports.export",
+  GIFTS_AUDIT_VIEW = "gifts.audit.view",
+
+  // ========================================================================
   // AI
   // ========================================================================
 

@@ -196,9 +196,68 @@ export class GiftTransaction {
     default: false,
   })
   fullScreenAnimation!: boolean;
+
+  /*
+   * ============================================================
+   * GIFTS & COINS LEDGER FIELDS
+   *
+   * Optional so older records stay valid. Older records are
+   * treated as completed, quantity 1.
+   * ============================================================
+   */
+
+  /** pending → completed, or failed (coins returned / never taken). */
+  @Prop({ type: String, enum: ["pending", "completed", "failed", "reversed"], default: "completed", index: true })
+  status!: "pending" | "completed" | "failed" | "reversed";
+
+  @Prop({ type: Number, default: 1, min: 1 })
+  quantity!: number;
+
+  /** Coin cost of one gift at the time it was sent. */
+  @Prop({ type: Number, default: null })
+  unitCoins?: number | null;
+
+  /** Fockis feature (home, waves, live, profile, ...). */
+  @Prop({ type: String, default: null, index: true })
+  feature?: string | null;
+
+  @Prop({ type: String, default: null })
+  contentType?: string | null;
+
+  @Prop({ type: String, default: null })
+  contentId?: string | null;
+
+  /** Human-readable reference shown to people and support, e.g. GFT-8K2M9Q4X. */
+  @Prop({ type: String, default: null })
+  reference?: string | null;
+
+  /** Client-provided key so a retried request can't send the same gift twice. */
+  @Prop({ type: String, default: null })
+  idempotencyKey?: string | null;
+
+  /** Money in integer cents, using the commission policy in force when sent. */
+  @Prop({ type: Number, default: null })
+  grossCents?: number | null;
+
+  @Prop({ type: Number, default: null })
+  creatorCents?: number | null;
+
+  @Prop({ type: Number, default: null })
+  platformCents?: number | null;
+
+  @Prop({ type: Number, default: null })
+  policyVersion?: number | null;
+
+  @Prop({ type: String, default: null })
+  failureReason?: string | null;
 }
 
 export const GiftTransactionSchema =
   SchemaFactory.createForClass(
     GiftTransaction,
   );
+
+GiftTransactionSchema.index({ reference: 1 }, { unique: true, partialFilterExpression: { reference: { $type: "string" } } });
+GiftTransactionSchema.index({ senderId: 1, idempotencyKey: 1 }, { unique: true, partialFilterExpression: { idempotencyKey: { $type: "string" } } });
+GiftTransactionSchema.index({ senderId: 1, createdAt: -1 });
+GiftTransactionSchema.index({ receiverId: 1, createdAt: -1 });

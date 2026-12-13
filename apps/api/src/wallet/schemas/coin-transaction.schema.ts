@@ -117,6 +117,19 @@ export class CoinTransaction {
     index: true,
   })
   referenceId!: string;
+
+  // ============================================================
+  // DETAILS (optional)
+  //
+  // Snapshot of what was bought or sent at the time, so history
+  // stays correct when prices or the catalog change later.
+  // ============================================================
+
+  @Prop({
+    type: Object,
+    default: undefined,
+  })
+  meta?: Record<string, unknown>;
 }
 
 // ============================================================
@@ -127,3 +140,32 @@ export const CoinTransactionSchema =
   SchemaFactory.createForClass(
     CoinTransaction,
   );
+
+// One credit per payment and one debit per gift, even if a request or a
+// Stripe webhook is replayed. (Index creation is skipped by MongoDB if older
+// duplicates exist; the admin reconciliation report lists those.)
+CoinTransactionSchema.index(
+  { type: 1, referenceId: 1 },
+  {
+    name: "unique_purchase_reference",
+    unique: true,
+    partialFilterExpression: { type: CoinTransactionType.PURCHASE, referenceId: { $gt: "" } },
+  },
+);
+CoinTransactionSchema.index(
+  { type: 1, referenceId: 1 },
+  {
+    name: "unique_gift_debit_reference",
+    unique: true,
+    partialFilterExpression: { type: CoinTransactionType.GIFT_SENT, referenceId: { $gt: "" } },
+  },
+);
+CoinTransactionSchema.index(
+  { type: 1, referenceId: 1 },
+  {
+    name: "unique_refund_reference",
+    unique: true,
+    partialFilterExpression: { type: CoinTransactionType.REFUND, referenceId: { $gt: "" } },
+  },
+);
+CoinTransactionSchema.index({ userId: 1, type: 1, createdAt: -1 });

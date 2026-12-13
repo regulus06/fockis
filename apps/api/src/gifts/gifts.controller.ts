@@ -4,7 +4,13 @@ import {
   Get,
   Param,
   Post,
+  UseGuards,
 } from "@nestjs/common";
+
+import { JwtAuthGuard } from "../auth/jwt-auth.guard";
+import { Permission } from "../admin/rbac/permissions.enum";
+import { Permissions } from "../admin/rbac/permissions.decorator";
+import { RbacGuard } from "../admin/rbac/rbac.guard";
 
 import {
   GiftsService,
@@ -14,9 +20,6 @@ import {
   CreateGiftDto,
 } from "./dto/create-gift.dto";
 
-import {
-  SendGiftDto,
-} from "./dto/send-gift.dto";
 
 
 @Controller("gifts")
@@ -96,12 +99,15 @@ export class GiftsController {
   // ============================================================
   // CREATE GIFT
   //
-  // ADMIN
+  // ADMIN ONLY (gifts.catalog.manage). The Admin Center's
+  // Gifts & Coins → Gift Catalog is the full editor.
   //
   // POST /gifts/create
   // ============================================================
 
   @Post("create")
+  @UseGuards(JwtAuthGuard, RbacGuard)
+  @Permissions(Permission.GIFTS_CATALOG_MANAGE)
   async createGift(
     @Body()
     dto: CreateGiftDto,
@@ -114,34 +120,8 @@ export class GiftsController {
   }
 
 
-  // ============================================================
-  // SEND LIVE GIFT
-  //
-  // POST /gifts/send
-  //
-  // Flow:
-  //
-  // 1. Validate sender
-  // 2. Validate receiver
-  // 3. Find gift
-  // 4. Atomically deduct sender coins
-  // 5. Create gift transaction
-  // 6. Credit receiver coins
-  // 7. Update creator earnings
-  // 8. Persist giftsCount on the post
-  // 9. Broadcast LIVE animation
-  // ============================================================
+  // POST /gifts/send is handled by Gifts & Coins
+  // (gifts-coins/gc.controller.ts): the sender comes from the
+  // sign-in, never from the request body.
 
-  @Post("send")
-  async sendGift(
-    @Body()
-    dto: SendGiftDto,
-  ) {
-
-    return this.giftsService.sendGift(
-      dto,
-    );
-
-  }
-
-}
+}

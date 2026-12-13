@@ -380,9 +380,9 @@ export const NAV_SECTIONS: NavSection[] = [
   // ============================================================
 
   {
-    label: "Gifts",
-    path: "/admin/gifts",
-    anyOf: [P.GIFTS_VIEW],
+    label: "Gifts & Coins",
+    path: "/admin/gifts-coins",
+    anyOf: [P.GIFTS_VIEW, P.GIFTS_TRANSACTIONS_VIEW, P.GIFTS_WALLETS_REVIEW, P.GIFTS_AUDIT_VIEW],
   },
 
   // ============================================================

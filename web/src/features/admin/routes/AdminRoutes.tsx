@@ -28,6 +28,7 @@ import ModerationCaseDetailsPage from "../moderation/pages/ModerationCaseDetails
 import ModerationSettingsPage from "../moderation/pages/ModerationSettingsPage";
 import SupportModRoutes from "../support/SupportModRoutes";
 import ServicesSupportRoutes from "../services-support/ServicesSupportRoutes";
+import GiftsCoinsAdminRoutes from "../gifts-coins/GcAdminPages";
 import WorkspaceAdminRoutes from "../../workspace/admin/WorkspaceAdminRoutes";
 import AddressVerificationRoutes from "../map-addresses/AddressVerificationPages";
 import PublicPlacesReviewRoutes from "../map-addresses/PublicPlacesReviewPages";
@@ -589,14 +590,14 @@ export function AdminRoutes(): React.ReactElement {
             )}
           />
 
+          {/* Gifts & Coins Management (the old /admin/gifts address opens it). */}
+          <Route path="gifts" element={<Navigate to="/admin/gifts-coins" replace />} />
+
           <Route
-            path="gifts"
+            path="gifts-coins/*"
             element={guarded(
-              [P.GIFTS_VIEW],
-              <ModulePendingPage
-                title="Gifts"
-                description="Gift catalog and transactions."
-              />,
+              [P.GIFTS_VIEW, P.GIFTS_TRANSACTIONS_VIEW, P.GIFTS_WALLETS_REVIEW, P.GIFTS_AUDIT_VIEW],
+              <GiftsCoinsAdminRoutes />,
             )}
           />
 
