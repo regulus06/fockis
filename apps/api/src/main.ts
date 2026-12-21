@@ -337,6 +337,11 @@ async function bootstrap() {
       "Pragma",
       "Range",
 
+      // Sent after a password re-check for sensitive actions (Family
+      // Management, admin security tools). Without it here, browsers block
+      // those requests before they reach the API.
+      "X-Fockis-Reauth",
+
     ],
 
 
