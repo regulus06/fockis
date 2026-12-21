@@ -9,6 +9,11 @@ import {
 
 import { MessageAdminService } from '../services/message-admin.service';
 
+import { Roles } from '../../admin/rbac/roles.decorator';
+import { Role } from '../../admin/rbac/roles.enum';
+
+// Platform administrators only (super admins pass automatically).
+@Roles(Role.ADMIN)
 @Controller('admin/messages')
 export class MessageAdminController {
   constructor(

@@ -1,8 +1,11 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+
+import Stripe from "stripe";
 
 import {
   InjectModel,
@@ -335,6 +338,7 @@ export class ContentPurchaseService {
   async completePurchase(
     purchaseId: string,
     paymentReference?: string,
+    actorUserId?: string,
   ) {
     if (
       !Types.ObjectId.isValid(
@@ -354,6 +358,22 @@ export class ContentPurchaseService {
     if (!purchase) {
       throw new NotFoundException(
         "Purchase not found",
+      );
+    }
+
+    // ==========================================================
+    // BUYER ONLY
+    //
+    // When a signed-in user completes a purchase, it must be their
+    // own. (Internal callers such as webhooks pass no actor.)
+    // ==========================================================
+
+    if (
+      actorUserId !== undefined &&
+      String(purchase.buyerId ?? "") !== String(actorUserId)
+    ) {
+      throw new ForbiddenException(
+        "You can only complete your own purchases.",
       );
     }
 
@@ -492,6 +512,11 @@ export class ContentPurchaseService {
           "Stripe payment reference is required.",
         );
       }
+
+      await this.verifyStripePayment(
+        purchase,
+        paymentReference,
+      );
 
       purchase.stripePaymentIntentId =
         paymentReference;
@@ -681,5 +706,99 @@ export class ContentPurchaseService {
       .sort({
         createdAt: -1,
       });
+  }
+
+  // ============================================================
+  // VERIFY STRIPE PAYMENT
+  //
+  // A Stripe purchase is only completed when Stripe itself confirms
+  // that the PaymentIntent succeeded for this purchase's amount and
+  // currency, and that it hasn't already paid for another purchase.
+  // ============================================================
+
+  private async verifyStripePayment(
+    purchase: any,
+    paymentIntentId: string,
+  ) {
+    if (!/^pi_[A-Za-z0-9]+$/.test(String(paymentIntentId))) {
+      throw new BadRequestException(
+        "Invalid Stripe payment reference.",
+      );
+    }
+
+    const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
+
+    if (!secretKey) {
+      throw new BadRequestException(
+        "Stripe is not configured.",
+      );
+    }
+
+    const stripe = new Stripe(secretKey);
+
+    let intent: Stripe.PaymentIntent;
+
+    try {
+      intent = await stripe.paymentIntents.retrieve(paymentIntentId);
+    } catch {
+      throw new BadRequestException(
+        "Stripe payment could not be verified.",
+      );
+    }
+
+    if (intent.status !== "succeeded") {
+      throw new BadRequestException(
+        "Stripe payment has not succeeded.",
+      );
+    }
+
+    const metadataPurchaseId =
+      intent.metadata?.purchaseId ?? intent.metadata?.purchase_id;
+
+    if (
+      metadataPurchaseId &&
+      String(metadataPurchaseId) !== String(purchase._id)
+    ) {
+      throw new BadRequestException(
+        "Stripe payment belongs to a different purchase.",
+      );
+    }
+
+    const currency = String(purchase.currency || "").toLowerCase();
+
+    if (currency && intent.currency !== currency) {
+      throw new BadRequestException(
+        "Stripe payment currency does not match.",
+      );
+    }
+
+    const zeroDecimal = new Set([
+      "bif", "clp", "djf", "gnf", "jpy", "kmf", "krw", "mga",
+      "pyg", "rwf", "ugx", "vnd", "vuv", "xaf", "xof", "xpf",
+    ]);
+
+    const expectedMinorUnits = zeroDecimal.has(intent.currency)
+      ? Math.round(Number(purchase.amount))
+      : Math.round(Number(purchase.amount) * 100);
+
+    if (
+      !Number.isFinite(expectedMinorUnits) ||
+      intent.amount_received < expectedMinorUnits
+    ) {
+      throw new BadRequestException(
+        "Stripe payment amount does not match the purchase.",
+      );
+    }
+
+    const reused = await this.purchaseModel.exists({
+      _id: { $ne: purchase._id },
+      stripePaymentIntentId: paymentIntentId,
+    });
+
+    if (reused) {
+      throw new BadRequestException(
+        "This Stripe payment was already used for another purchase.",
+      );
+    }
   }
 }

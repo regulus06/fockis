@@ -25,7 +25,7 @@ import {
   UploadedFile,
 
   BadRequestException,
-
+  UnauthorizedException,
 } from '@nestjs/common';
 
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -38,6 +38,14 @@ import { PostsService } from './posts.service';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
+/** ID of the signed-in user, taken from the verified login token. */
+function callerIdOf(req: any): string {
+  const id = req?.user?.userId ?? req?.user?.id ?? req?.user?.sub;
+  if (!id) {
+    throw new UnauthorizedException("Authentication required.");
+  }
+  return String(id);
+}
 import { AccountRestrictionsService } from '../reports/services/account-restrictions.service';
 
 @Controller('posts')
@@ -574,39 +582,21 @@ export class PostsController {
   // ============================================================
 
   @Patch(':id')
-
   async update(
-
     @Param('id') id: string,
-
     @Body()
-
     body: {
-
-      userId: string;
-
+      userId?: string;
       content?: string;
-
       audience?: string;
-
       media?: string;
-
       userPhoto?: string;
-
     },
-
+    @Req() req: any,
   ) {
-
-    if (!body.userId) {
-
-      throw new BadRequestException(
-
-        'User ID is required',
-
-      );
-
-    }
-
+    // The editor is always the signed-in user; a userId sent in the body
+    // is ignored so nobody can edit someone else's post.
+    body.userId = callerIdOf(req);
     if (
 
       typeof body.content === 'string' &&
@@ -646,33 +636,15 @@ export class PostsController {
   // ============================================================
 
   @Delete(':id')
-
   delete(
-
     @Param('id') id: string,
-
-    @Body('userId') userId: string,
-
+    @Req() req: any,
   ) {
-
-    if (!userId) {
-
-      throw new BadRequestException(
-
-        'User ID is required',
-
-      );
-
-    }
-
+    // Only the signed-in user's own post can be deleted.
     return this.postsService.delete(
-
       id,
-
-      userId,
-
+      callerIdOf(req),
     );
-
   }
 
   // ============================================================

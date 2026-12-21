@@ -16,6 +16,11 @@ import { UpdateAiToolDto } from "./dto/update-ai-tool.dto";
 import { UpdateAiConversationDto } from "./dto/update-ai-conversation.dto";
 import { EmergencyDisableDto } from "./dto/emergency-disable.dto";
 
+import { Roles } from "../../admin/rbac/roles.decorator";
+import { Role } from "../../admin/rbac/roles.enum";
+
+// Platform administrators only (super admins pass automatically).
+@Roles(Role.ADMIN)
 @Controller("admin/ai")
 export class AiAdminController {
   constructor(private readonly service: AiAdminService) {}

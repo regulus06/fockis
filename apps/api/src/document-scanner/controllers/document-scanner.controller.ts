@@ -15,6 +15,21 @@ import {
 import { FileInterceptor } from "@nestjs/platform-express";
 
 import { diskStorage } from "multer";
+import { BadRequestException } from "@nestjs/common";
+
+/*
+ * Only these file types may be scanned. The stored extension comes from
+ * this map, never from the uploader's file name, so a file can't be saved
+ * as .html/.svg and then opened as a page from /uploads.
+ */
+const SCAN_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+  "image/heic": ".heic",
+  "image/heif": ".heif",
+  "application/pdf": ".pdf",
+};
 import path from "path";
 import fs from "fs";
 
@@ -65,9 +80,7 @@ export class DocumentScannerController {
           callback,
         ) => {
           const extension =
-            path.extname(
-              file.originalname,
-            );
+            SCAN_EXTENSIONS[file.mimetype] ?? ".bin";
 
           const name =
             `${Date.now()}-${Math.round(
@@ -80,6 +93,22 @@ export class DocumentScannerController {
       limits: {
         fileSize:
           25 * 1024 * 1024,
+      },
+      fileFilter: (
+        _req,
+        file,
+        callback,
+      ) => {
+        if (!SCAN_EXTENSIONS[file.mimetype]) {
+          callback(
+            new BadRequestException(
+              "Only JPEG, PNG, WebP, HEIC and PDF files can be scanned.",
+            ),
+            false,
+          );
+          return;
+        }
+        callback(null, true);
       },
     }),
   )

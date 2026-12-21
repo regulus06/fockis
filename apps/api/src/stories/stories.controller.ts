@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  Req,
+  UnauthorizedException,
   Body,
   Controller,
   Delete,
@@ -10,6 +12,14 @@ import {
 
 import { StoriesService } from "./stories.service";
 
+/** ID of the signed-in user, taken from the verified login token. */
+function callerIdOf(req: any): string {
+  const id = req?.user?.userId ?? req?.user?.id ?? req?.user?.sub;
+  if (!id) {
+    throw new UnauthorizedException("Authentication required.");
+  }
+  return String(id);
+}
 @Controller("stories")
 export class StoriesController {
   constructor(
@@ -32,13 +42,9 @@ export class StoriesController {
   // ==========================================================================
 
   @Post()
-  async createStory(@Body() body: any) {
-    if (!body.userId) {
-      throw new BadRequestException(
-        "User ID is required",
-      );
-    }
-
+  async createStory(@Body() body: any, @Req() req: any) {
+    // Stories are always created as the signed-in user.
+    body.userId = callerIdOf(req);
     if (!body.media) {
       throw new BadRequestException(
         "Story media is required",
@@ -70,16 +76,10 @@ export class StoriesController {
 
   @Delete("user/all")
   async deleteAllStories(
-    @Body() body: any,
+    @Req() req: any,
   ) {
-    if (!body.userId) {
-      throw new BadRequestException(
-        "User ID is required",
-      );
-    }
-
     return this.storiesService.deleteAll({
-      userId: String(body.userId),
+      userId: callerIdOf(req),
     });
   }
 
@@ -91,18 +91,12 @@ export class StoriesController {
   @Delete(":id")
   async deleteStory(
     @Param("id") id: string,
-    @Body() body: any,
+    @Req() req: any,
   ) {
-    if (!body.userId) {
-      throw new BadRequestException(
-        "User ID is required",
-      );
-    }
-
     return this.storiesService.delete(
       id,
       {
-        userId: String(body.userId),
+        userId: callerIdOf(req),
       },
     );
   }

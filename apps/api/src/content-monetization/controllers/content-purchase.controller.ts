@@ -113,10 +113,19 @@ export class ContentPurchaseController {
     body: {
       paymentReference?: string;
     },
+    @Req() req: Request,
   ) {
+    const userId = String(
+      (req as any).user?.userId ??
+        (req as any).user?.sub ??
+        (req as any).user?.id ??
+        "",
+    );
+    // Only the buyer may complete their own purchase.
     return this.purchaseService.completePurchase(
       purchaseId,
       body.paymentReference,
+      userId,
     );
   }
 }

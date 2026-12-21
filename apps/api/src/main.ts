@@ -427,10 +427,23 @@ async function bootstrap() {
 
   app.use((req, res, next) => {
 
-    const requestPath = String(req.path || "")
+    /*
+     * Decode the path and collapse repeated slashes the same way the static
+     * file server does, so "/uploads/%6Dusic/..." or "/uploads//music/..."
+     * can't slip past this check. A path that can't be decoded is refused.
+     */
+    let decodedPath: string;
 
+    try {
+      decodedPath = decodeURIComponent(String(req.path || ""));
+    } catch {
+      res.status(400).json({ statusCode: 400, message: "Invalid path." });
+      return;
+    }
+
+    const requestPath = decodedPath
       .replace(/\\/g, "/")
-
+      .replace(/\/{2,}/g, "/")
       .toLowerCase();
 
 
@@ -494,6 +507,31 @@ async function bootstrap() {
     setHeaders: (res, filePath) => {
 
       const lowerPath = filePath.toLowerCase();
+
+      /* ======================================================================
+         UPLOAD SAFETY
+         Uploaded files are user content served from the app's own domain.
+         The sandbox policy stops any script inside them (HTML, SVG) from
+         running with access to fockis.com, and anything that isn't a known
+         media type is downloaded instead of opened as a page.
+      ====================================================================== */
+
+      // PDFs are left out because browsers refuse to show a sandboxed PDF.
+      if (!lowerPath.endsWith(".pdf")) {
+        res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'");
+      }
+      res.setHeader("X-Content-Type-Options", "nosniff");
+
+      const inlineExtensions = [
+        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".pdf",
+        ".mp4", ".webm", ".mov", ".mkv",
+        ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac",
+      ];
+
+      if (!inlineExtensions.some((extension) => lowerPath.endsWith(extension))) {
+        res.setHeader("Content-Type", "application/octet-stream");
+        res.setHeader("Content-Disposition", "attachment");
+      }
 
 
 

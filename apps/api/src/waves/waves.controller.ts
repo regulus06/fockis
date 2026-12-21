@@ -5,10 +5,20 @@ import {
   Body,
   Param,
   Query,
+  Req,
+  UnauthorizedException,
 } from '@nestjs/common';
 
 import { WavesService } from './waves.service';
 
+/** ID of the signed-in user, taken from the verified login token. */
+function callerIdOf(req: any): string {
+  const id = req?.user?.userId ?? req?.user?.id ?? req?.user?.sub;
+  if (!id) {
+    throw new UnauthorizedException("Authentication required.");
+  }
+  return String(id);
+}
 @Controller('waves')
 export class WavesController {
   constructor(private readonly wavesService: WavesService) {}
@@ -17,7 +27,11 @@ export class WavesController {
   // CREATE
   // =========================
   @Post()
-  createWave(@Body() body: any) {
+  createWave(@Body() body: any, @Req() req: any) {
+    // The author is always the signed-in user.
+    const callerId = callerIdOf(req);
+    body.userId = callerId;
+    if ('user' in body) body.user = callerId;
     return this.wavesService.createWave(body);
   }
 
@@ -79,10 +93,11 @@ export class WavesController {
   repost(
     @Param('id') id: string,
     @Body() body: any,
+    @Req() req: any,
   ) {
     return this.wavesService.repostWave({
       waveId: id,
-      userId: body.userId,
+      userId: callerIdOf(req),
       type: body.type || 'profile', // profile | group | feed
       groupId: body.groupId,
     });
@@ -95,10 +110,11 @@ export class WavesController {
   quote(
     @Param('id') id: string,
     @Body() body: any,
+    @Req() req: any,
   ) {
     return this.wavesService.quoteWave({
       waveId: id,
-      userId: body.userId,
+      userId: callerIdOf(req),
       text: body.text,
     });
   }
